@@ -35,6 +35,6 @@
   ],
   "actions": [
     {"name": "actions/checkout", "revision": "3d3c42e5aac5ba805825da76410c181273ba90b1", "version_hint": "v7.0.1", "source": "https://github.com/actions/checkout"},
-    {"name": "actions/setup-go", "revision": "b7ad1dad31e06c5925ef5d2fc7ad053ef454303e", "version_hint": "v7.0.0", "source": "https://github.com/actions/setup-go"}
+    {"name": "actions/setup-go", "revision": "d8cbb8045d7f43706b9177cceb36c1f91a6644d5", "version_hint": "v7.1.0", "source": "https://github.com/actions/setup-go"}
   ]
 }

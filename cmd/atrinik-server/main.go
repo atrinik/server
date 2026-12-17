@@ -57,7 +57,7 @@ func parseConfig(arguments []string, stderr io.Writer) (config.Config, error) {
 	flags := flag.NewFlagSet("atrinik-server", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.StringVar(&settings.ListenAddress, "listen", settings.ListenAddress, "gameplay listener address")
-	flags.StringVar(&settings.StateDirectory, "state", settings.StateDirectory, "wrapper-owned mutable state directory")
+	flags.StringVar(&settings.StateDirectory, "state", settings.StateDirectory, "operator-owned mutable state directory (relative path)")
 	flags.StringVar(&settings.LogFormat, "log-format", settings.LogFormat, "json or human")
 	flags.IntVar(&settings.QueueCapacity, "queue-capacity", settings.QueueCapacity, "bounded simulation queue capacity")
 	flags.IntVar(&settings.CommandsPerTick, "commands-per-tick", settings.CommandsPerTick, "bounded simulation work per tick")
