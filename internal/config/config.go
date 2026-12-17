@@ -87,7 +87,8 @@ type RedactedPublisherConfig struct {
 	ChangeDebounce        string `json:"change_debounce"`
 }
 
-// Default returns conservative development defaults. The wrapper overrides state.
+// Default returns conservative development defaults. Operators set the state
+// directory for their deployment with -state.
 func Default() Config {
 	return Config{
 		ListenAddress:   "127.0.0.1:13327",
@@ -118,7 +119,7 @@ func (configuration Config) Validate() error {
 		return errors.New("listen address must contain a host and port")
 	}
 	if configuration.StateDirectory == "" || len(configuration.StateDirectory) > 4_096 || strings.ContainsRune(configuration.StateDirectory, 0) || isPortableAbsolute(configuration.StateDirectory) || hasParentSegment(configuration.StateDirectory) {
-		return errors.New("state directory must be a relative wrapper-owned path without traversal")
+		return errors.New("state directory must be a relative operator-owned path without traversal")
 	}
 	if configuration.LogFormat != "json" && configuration.LogFormat != "human" {
 		return errors.New("log format must be json or human")

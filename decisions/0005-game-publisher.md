@@ -38,3 +38,11 @@ signature binding, replay recovery, persistence, cadence, redaction, and
 failure classification. Production enablement and live canary/rollback remain
 deployment gates owned with the broader server operations and metaserver
 cutover.
+
+## Update 2026-12-17: workspace wrapper retired
+
+The `atrinik/atrinik` workspace wrapper that this record calls the owner of
+server state is retired. The decision is unchanged; only the owner moves. The
+operator's deployment now owns the state directory (`-state`), the private
+key and sequence ledger inside it, the one-process-per-state-directory rule,
+and their backup and restore. The text above is kept as it was accepted.
