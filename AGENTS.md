@@ -15,10 +15,10 @@
 - `atrinik/content-toolkit` owns authored parsing/catalogs/compilation. Load
   only bounded versioned artifacts; do not parse classic source formats or
   execute source scripts here. Content/media keep their individual licenses.
-- Client/editor/renderer own presentation and authoring. The wrapper owns
-  checkout composition, runtime state, locks, supervision, and classic/
-  replacement coexistence. Do not recreate those concerns or add Go-to-Rust
-  FFI, submodules, or a second contract owner.
+- Client/editor/renderer own presentation and authoring. Deployment owns
+  runtime state, locks and supervision (the `atrinik/atrinik` workspace wrapper
+  that used to compose checkouts is retired). Do not add Go-to-Rust FFI,
+  submodules, or a second contract owner.
 
 ## Deterministic simulation and state
 
@@ -39,9 +39,9 @@
   transactional migrations, typed repositories, checkpoints/backups, restore
   validation, content-version association, and failure injection. Never persist
   wire messages or implementation pointers as the domain model.
-- Keep mutable state outside source and under wrapper isolation. A content
-  transition is explicit and transactional; never mutate authored catalogs or
-  reinterpret saved state silently.
+- Keep mutable state outside source, in a state directory the caller
+  supplies. A content transition is explicit and transactional; never mutate
+  authored catalogs or reinterpret saved state silently.
 
 ## Protocol, authorization, and security
 
@@ -92,10 +92,10 @@
   selected fuzz smoke tests, dependency/license checks, and other documented
   gates. Add deterministic, property, replay, boundary, failure-injection, and
   fuzz coverage appropriate to the changed trust boundary.
-- Wrapper replacement build/runtime adapters are not available yet. Use
-  repository validation for this Go server and do not route it through classic
-  C code. Commits and pull-request titles use Conventional Commits;
-  semantic-release owns releases and tags.
+- Build, test and run this Go server directly with its repository validation;
+  the workspace wrapper is retired. Do not route it through classic C code.
+  Commits and pull-request titles use Conventional Commits; semantic-release
+  owns releases and tags.
 - Dependency review is advisory, including operational errors. Before merge, the
   implementing Codex must inspect the latest run for the current PR head and
   read its job summary even when a bot comment exists, fix actionable introduced
