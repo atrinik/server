@@ -81,7 +81,7 @@ endpoint.
 Publication is disabled when `-publish-origin` is empty, which is the default.
 The production origin is `https://publish.meta.atrinik.org`. When enabled, the
 server reads `-identity-certificate` and `-identity-private-key` relative to
-the wrapper-owned state directory, derives the server ID from the exact leaf
+the operator-supplied state directory, derives the server ID from the exact leaf
 DER certificate, and sends the protocol-owned one-request signed body. HTTP
 redirects are forbidden and ordinary Go HTTPS certificate verification remains
 mandatory.
