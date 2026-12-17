@@ -15,10 +15,11 @@
 - `atrinik/content-toolkit` owns authored parsing/catalogs/compilation. Load
   only bounded versioned artifacts; do not parse classic source formats or
   execute source scripts here. Content/media keep their individual licenses.
-- Client/editor/renderer own presentation and authoring. Deployment owns
-  runtime state, locks and supervision (the `atrinik/atrinik` workspace wrapper
-  that used to compose checkouts is retired). Do not add Go-to-Rust FFI,
-  submodules, or a second contract owner.
+- Client/editor/renderer own presentation and authoring. The operator's
+  deployment owns runtime state, locks and supervision (the `atrinik/atrinik`
+  workspace wrapper that used to compose checkouts is retired). Do not
+  reimplement those concerns here or add Go-to-Rust FFI, submodules, or a
+  second contract owner.
 
 ## Deterministic simulation and state
 
@@ -92,8 +93,8 @@
   selected fuzz smoke tests, dependency/license checks, and other documented
   gates. Add deterministic, property, replay, boundary, failure-injection, and
   fuzz coverage appropriate to the changed trust boundary.
-- Build, test and run this Go server directly with its repository validation;
-  the workspace wrapper is retired. Do not route it through classic C code.
+- Build and test with `tools/validate.sh` and run the binary directly; the
+  workspace wrapper is retired. Do not route it through classic C code.
   Commits and pull-request titles use Conventional Commits; semantic-release
   owns releases and tags.
 - Dependency review is advisory, including operational errors. Before merge, the
