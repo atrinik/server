@@ -24,8 +24,8 @@ var sequenceMagic = [8]byte{'A', 'T', 'R', 'P', 'S', 'E', 'Q', '1'}
 
 // SequenceStore is an append-only, fsync-before-return high-water ledger.
 // A truncated final record is safely discarded on restart; any interior
-// corruption fails closed. The store takes no lock: the operator's deployment
-// must run one process per state directory.
+// corruption fails closed. The store takes no file or inter-process lock: the
+// operator's deployment must run one process per state directory.
 type SequenceStore struct {
 	mu            sync.Mutex
 	file          *os.File
