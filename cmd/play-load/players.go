@@ -57,7 +57,7 @@ func playOne(ctx context.Context, settings settings, number int) error {
 	if settings.items {
 		features = append(features, playv1alpha1.Feature_FEATURE_CHARACTERS, playv1alpha1.Feature_FEATURE_ITEMS, playv1alpha1.Feature_FEATURE_SPEED)
 	}
-	hands := &hands{random: rand.New(rand.NewPCG(4, uint64(number))), carried: make(map[uint32]bool), lying: make(map[uint32]bool)}
+	hands := &hands{random: rand.New(rand.NewPCG(4, uint64(number))), carried: make(map[uint32]bool), lying: make(map[uint32]bool), inside: make(map[uint32]bool)}
 	group.Go(func() error {
 		if err := send(ctx, socket, &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Hello{Hello: &playv1alpha1.ClientHello{
 			Features: features}}}); err != nil {
@@ -139,11 +139,13 @@ func send(ctx context.Context, socket *websocket.Conn, message *playv1alpha1.Cli
 	return socket.Write(ctx, websocket.MessageBinary, data)
 }
 
-// hands takes and drops things. It knows what is carried and what lies about.
+// hands takes and drops things, also out of open heaps and chests. It knows what
+// is carried, what lies about and what is inside.
 type hands struct {
 	mu             sync.Mutex
 	random         *rand.Rand
 	carried, lying map[uint32]bool
+	inside         map[uint32]bool
 	self           *playv1alpha1.Position // on arrival
 	isWaiting      bool
 	request        uint32
@@ -156,6 +158,7 @@ func (hands *hands) hear(message *playv1alpha1.ServerMessage) {
 	case *playv1alpha1.ServerMessage_Arrived:
 		hands.self = kind.Arrived.GetSelf().GetPosition()
 		clear(hands.lying)
+		clear(hands.inside)
 	case *playv1alpha1.ServerMessage_Inventory:
 		for _, item := range kind.Inventory.GetItems() {
 			hands.carried[item.GetId()] = true
@@ -163,6 +166,18 @@ func (hands *hands) hear(message *playv1alpha1.ServerMessage) {
 		for _, id := range kind.Inventory.GetGone() {
 			delete(hands.carried, id)
 		}
+	case *playv1alpha1.ServerMessage_Contents:
+		if kind.Contents.GetIsStart() {
+			clear(hands.inside)
+		}
+		for _, item := range kind.Contents.GetItems() {
+			hands.inside[item.GetId()] = true
+		}
+		for _, id := range kind.Contents.GetGone() {
+			delete(hands.inside, id)
+		}
+	case *playv1alpha1.ServerMessage_Closed:
+		clear(hands.inside)
 	case *playv1alpha1.ServerMessage_Sight:
 		for _, thing := range kind.Sight.GetThings() {
 			// The others are out of reach, at least for a crowd.
@@ -201,7 +216,17 @@ func (hands *hands) next() *playv1alpha1.ClientMessage {
 	if item := pick(hands.carried); item != 0 && hands.random.IntN(2) == 0 {
 		return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Drop{Drop: &playv1alpha1.Drop{Request: request, Item: item}}}
 	}
-	return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Take{Take: &playv1alpha1.Take{Request: request, What: &playv1alpha1.Take_Thing{Thing: cmp.Or(pick(hands.lying), 1)}}}}
+	// Equal things lie in one stack, which is too heavy for one.
+	count := 1 + hands.random.Uint32N(3)
+	if item := pick(hands.inside); item != 0 {
+		return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Take{Take: &playv1alpha1.Take{Request: request, What: &playv1alpha1.Take_Item{Item: item}, Count: count}}}
+	}
+	// One that is not there is refused.
+	thing := cmp.Or(pick(hands.lying), 1)
+	if hands.random.IntN(2) == 0 {
+		return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Take{Take: &playv1alpha1.Take{Request: request, What: &playv1alpha1.Take_Thing{Thing: thing}, Count: count}}}
+	}
+	return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Open{Open: &playv1alpha1.Open{Request: request, Thing: thing}}}
 }
 
 func takeAndDrop(ctx context.Context, socket *websocket.Conn, hands *hands) error {
