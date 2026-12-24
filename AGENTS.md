@@ -9,8 +9,8 @@
 - Preserve product behavior owned by issues; a technical replacement does not
   authorize redesigning progression, combat, quests, maps, dialogue, economy,
   or presentation.
-- `atrinik/protocol` owns Game Protocol 1 schemas, framing specifications,
-  generated Go/Rust contracts, and conformance fixtures. Consume released
+- `atrinik/protocol` owns the message schemas, framing specifications,
+  generated contracts, and conformance fixtures. Consume released
   generated packages; never duplicate schemas or hand-edit generated code.
 - `atrinik/content-toolkit` owns authored parsing/catalogs/compilation. Load
   only bounded versioned artifacts; do not parse classic source formats or
@@ -55,13 +55,9 @@
   out-of-order, or impossible data before effects. Bound observability
   cardinality and keep credentials, account/private state, tokens, and network
   identities out of logs, traces, fixtures, panics, and snapshots.
-- Metaserver publication consumes the released Game Protocol 1 contract and
-  the persistent QUIC leaf identity. Reserve its monotonic sequence durably
-  before network I/O, retain the owner-local rolling request ceiling across
-  restart, and recover restored state only through the authenticated replay
-  minimum. Publish no inferred address; a direct endpoint is an explicit
-  canonical DNS hostname/port pair. Keep response credentials ephemeral until
-  a separately reviewed rendezvous consumer exists.
+- Browsers speak the released `atrinik.play` messages. Keep the order and the limits
+  of its `spec/play.md`, and count every limit that refuses something. Listen beyond
+  this computer only with encryption or behind a named proxy.
 - There is no Python runtime or CPython plugin ABI. CEL may run only in a
   versioned, typed, pure, deterministic, resource-bounded environment over
   immutable inputs. Starlark is not a baseline dependency and requires the

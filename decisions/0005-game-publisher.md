@@ -1,6 +1,7 @@
 # ADR 0005: certificate-bound Game Protocol 1 publication
 
-Status: accepted for the metaserver publisher foundation.
+Status: ended on 2026-12-24. The publisher was removed with the first PR of
+[ADR 0006](0006-walk-around.md). The text below is kept as it was accepted.
 
 The replacement server publishes presence through the released Game Protocol 1
 contract. The publisher is an outbound adapter: generated protocol types stop

@@ -40,7 +40,17 @@ if grep -Eiq '(^|[,;[:space:]])(AGPL|GPL)-?[123](\.[0-9])?([+-]|$|[,;[:space:]])
   exit 1
 fi
 
-while IFS=, read -r _module _source license; do
+while IFS=, read -r module _source license; do
+  # go-licenses does not recognize every license text. A module may name the
+  # digest of the text that a person has read; any other text is refused.
+  if [[ ${license} == Unknown ]]; then
+    reviewed=$(jq -r --arg name "${module}" '.modules[] | select(.name == $name) | .reviewed_license_sha256 // empty' policy/dependencies.json)
+    directory=$(go list -m -f '{{.Dir}}' "${module}" 2>/dev/null || true)
+    if [[ -n ${reviewed} && -f ${directory}/LICENSE ]] &&
+      sha256sum --check --status <<<"${reviewed}  ${directory}/LICENSE"; then
+      continue
+    fi
+  fi
   if ! jq -e --arg license "${license}" '.allowed_spdx | index($license) != null' policy/dependencies.json >/dev/null; then
     echo "dependency has an unapproved or unknown license: ${license}" >&2
     exit 1

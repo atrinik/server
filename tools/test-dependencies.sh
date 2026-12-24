@@ -43,6 +43,10 @@ if [[ "$*" == *'.Version'* ]]; then
   echo "dependency policy requested a module version" >&2
   exit 1
 fi
+if [[ "${2:-}" == "-m" ]]; then
+  printf '%s\n' "${MOCK_MODULE_DIRECTORY:-}"
+  exit 0
+fi
 cat modules.txt
 if [[ "${GOOS:-}" == "windows" ]]; then
   cat windows-modules.txt
@@ -79,6 +83,29 @@ fixture_path="${fixture}/bin:${PATH}"
     exit 1
   fi
   grep -Fq 'reciprocal dependency license is not approved' <<<"${output}"
+
+  if output=$(PATH="${fixture_path}" MOCK_LICENSE_OVERRIDE=Unknown \
+      tools/check-dependencies.sh 2>&1); then
+    echo "unknown dependency license unexpectedly passed" >&2
+    exit 1
+  fi
+  grep -Fq 'unapproved or unknown license: Unknown' <<<"${output}"
+
+  # Only the reviewed license text of the module passes, and no other.
+  mkdir reviewed && printf 'reviewed text\n' >reviewed/LICENSE
+  jq --arg digest "$(sha256sum reviewed/LICENSE | cut -d' ' -f1)" \
+    '.modules |= map(.reviewed_license_sha256 = $digest)' policy/dependencies.json >policy/reviewed.json
+  cp policy/dependencies.json policy/original.json
+  mv policy/reviewed.json policy/dependencies.json
+  PATH="${fixture_path}" MOCK_MODULE_DIRECTORY="${fixture}/reviewed" MOCK_LICENSE_OVERRIDE=Unknown \
+    tools/check-dependencies.sh
+  printf 'changed text\n' >reviewed/LICENSE
+  if PATH="${fixture_path}" MOCK_MODULE_DIRECTORY="${fixture}/reviewed" MOCK_LICENSE_OVERRIDE=Unknown \
+      tools/check-dependencies.sh >/dev/null 2>&1; then
+    echo "changed license text unexpectedly passed" >&2
+    exit 1
+  fi
+  mv policy/original.json policy/dependencies.json
 
   jq '.modules += [{
     "name": "github.com/atrinik/classic/bridge",

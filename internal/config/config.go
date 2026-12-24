@@ -24,17 +24,19 @@ type Config struct {
 	CommandsPerTick int           `json:"commands_per_tick"`
 	ShutdownTimeout time.Duration `json:"shutdown_timeout"`
 	AdminToken      string        `json:"-"`
+	Play            PlayConfig    `json:"play"`
 }
 
 // RedactedConfig is safe for logs and operator output.
 type RedactedConfig struct {
-	ListenAddress   string `json:"listen_address"`
-	StateDirectory  string `json:"state_directory"`
-	LogFormat       string `json:"log_format"`
-	QueueCapacity   int    `json:"queue_capacity"`
-	CommandsPerTick int    `json:"commands_per_tick"`
-	ShutdownTimeout string `json:"shutdown_timeout"`
-	AdminToken      string `json:"admin_token"`
+	ListenAddress   string     `json:"listen_address"`
+	StateDirectory  string     `json:"state_directory"`
+	LogFormat       string     `json:"log_format"`
+	QueueCapacity   int        `json:"queue_capacity"`
+	CommandsPerTick int        `json:"commands_per_tick"`
+	ShutdownTimeout string     `json:"shutdown_timeout"`
+	AdminToken      string     `json:"admin_token"`
+	Play            PlayConfig `json:"play"`
 }
 
 // Default returns conservative development defaults. Operators set the state
@@ -47,6 +49,7 @@ func Default() Config {
 		QueueCapacity:   1_024,
 		CommandsPerTick: 256,
 		ShutdownTimeout: 10 * time.Second,
+		Play:            defaultPlay(),
 	}
 }
 
@@ -56,6 +59,9 @@ func (configuration Config) Validate() error {
 	portNumber, portErr := strconv.Atoi(port)
 	if err != nil || host == "" || strings.TrimSpace(host) != host || portErr != nil || portNumber < 1 || portNumber > 65_535 {
 		return errors.New("listen address must contain a host and port")
+	}
+	if !isLoopback(host) {
+		return errors.New("the server has no encryption yet, so it can only listen on this computer, such as 127.0.0.1")
 	}
 	if configuration.StateDirectory == "" || len(configuration.StateDirectory) > 4_096 || strings.ContainsRune(configuration.StateDirectory, 0) || isPortableAbsolute(configuration.StateDirectory) || hasParentSegment(configuration.StateDirectory) {
 		return errors.New("state directory must be a relative operator-owned path without traversal")
@@ -75,7 +81,7 @@ func (configuration Config) Validate() error {
 	if configuration.AdminToken != "" && (len(configuration.AdminToken) < 32 || len(configuration.AdminToken) > 4_096) {
 		return errors.New("admin token is outside supported bounds")
 	}
-	return nil
+	return configuration.Play.validate()
 }
 
 func isPortableAbsolute(path string) bool {
@@ -106,6 +112,6 @@ func (configuration Config) Redacted() RedactedConfig {
 		ListenAddress: configuration.ListenAddress, StateDirectory: configuration.StateDirectory,
 		LogFormat: configuration.LogFormat, QueueCapacity: configuration.QueueCapacity,
 		CommandsPerTick: configuration.CommandsPerTick, ShutdownTimeout: configuration.ShutdownTimeout.String(),
-		AdminToken: redacted,
+		AdminToken: redacted, Play: configuration.Play,
 	}
 }

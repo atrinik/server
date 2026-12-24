@@ -4,20 +4,22 @@ Report vulnerabilities privately through GitHub Security Advisories for
 `atrinik/server`. Do not include credentials, private player data, packet
 payloads, or production state in a public issue.
 
-The M1 shell binds no gameplay, metrics, diagnostics, or profiling endpoint.
-Future adapters must retain the architecture, input bounds, and fail-closed
-configuration contracts. Diagnostics require a configured token, constant-time
-comparison, and a local console or localhost-only authenticated adapter.
+The server listens for players on its own computer only, because it has no encryption
+yet. It serves nothing else: no metrics, diagnostics or profiling. Diagnostics require a
+configured token, constant-time comparison, and a local console or localhost-only
+authenticated adapter.
 
-Metaserver publication uses the exact persistent P-256 QUIC leaf identity and
-the released protocol signature profile. The private key, signatures, nonces,
-sequences, certificates, response token, request source, endpoint candidates,
-and server metadata are prohibited from logs and metric labels. Publication is
-disabled by default, never follows redirects, and accepts only an explicit
-HTTPS origin plus an optional operator-configured DNS endpoint.
-Publisher key and sequence files require owner-only POSIX modes or a protected
-current-user-only Windows DACL. Permission metadata that cannot prove that
-boundary is rejected rather than approximated from portable mode bits.
+- **Passwords** are stored with Argon2id (19 MiB, 2 passes) and a salt of their own. A wrong
+  password and an unknown name get the same answer after the same work.
+- **Tokens** for coming back are random, are kept only as a hash and only in memory, and
+  change each time. A login with the password ends all earlier ones.
+- **The accounts directory** must belong to the server's user alone: owner-only modes on
+  POSIX, a protected DACL for the current user on Windows. Otherwise the server does not
+  start.
+- **Pages** must be on an exact list. The same host name is not enough, because any
+  name can be made to point to the player's own computer.
+- **Every limit refuses or ends**; none waits without a bound or lets a queue grow. An address is
+  one IPv4 address or an IPv6 /64.
 
 Logs and traces exclude passwords, tokens, salts, private keys, unrestricted
 chat/dialog, account/player names, raw network addresses, arbitrary errors, and
@@ -27,6 +29,6 @@ gameplay state. Mutable state directories are supplied by the operator;
 adapters must use secure rooted file operations and must not follow untrusted
 links outside that root.
 
-The replacement launches as a fresh world. It does not read classic databases,
-import classic credentials, or mutate classic state. Operational rollback keeps
+The server does not read classic databases, import classic credentials, or mutate
+classic state. Whether players keep their Classic characters is still open. Operational rollback keeps
 the two worlds separate.

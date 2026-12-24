@@ -1,8 +1,10 @@
 package config
 
 import (
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRedactedNeverContainsToken(t *testing.T) {
@@ -35,5 +37,67 @@ func TestRejectsTraversalAndUnboundedWork(t *testing.T) {
 	configuration.AdminToken = "weak"
 	if err := configuration.Validate(); err == nil {
 		t.Fatal("accepted weak diagnostics token")
+	}
+}
+
+func TestListensOnThisComputerOnly(t *testing.T) {
+	t.Parallel()
+	for address, allowed := range map[string]bool{
+		"127.0.0.1:1": true, "127.8.9.1:1": true, "[::1]:1": true, "localhost:1": true,
+		"0.0.0.0:1": false, "[::]:1": false, "192.0.2.1:1": false, "example.org:1": false, "localhost.example.org:1": false, ":1": false, "127.0.0.1:0": false,
+	} {
+		configuration := Default()
+		configuration.ListenAddress = address
+		if err := configuration.Validate(); (err == nil) != allowed {
+			t.Errorf("%s: %v", address, err)
+		}
+	}
+}
+
+func TestPlaySettings(t *testing.T) {
+	t.Parallel()
+	configuration := Default()
+	if err := configuration.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if origins := configuration.Origins(); !slices.Equal(origins, []string{"http://localhost:13327", "http://127.0.0.1:13327", "http://[::1]:13327"}) {
+		t.Fatal(origins)
+	}
+	configuration.ListenAddress = "127.0.0.1:80"
+	if origins := configuration.Origins(); origins[0] != "http://localhost" {
+		t.Fatal(origins)
+	}
+	configuration.Play.AllowedOrigins = []string{"https://play.example.org", "http://[::1]:5173"}
+	if err := configuration.Validate(); err != nil || len(configuration.Origins()) != 2 {
+		t.Fatal(err, configuration.Origins())
+	}
+	for index, mutate := range []func(*PlayConfig){
+		func(play *PlayConfig) { play.MaxConnections = 0 },
+		func(play *PlayConfig) { play.MaxPerAddress = play.MaxConnections + 1 },
+		func(play *PlayConfig) { play.MaxWaitingPerAddress = play.MaxPerAddress + 1 },
+		func(play *PlayConfig) { play.FailedLoginsPerName = 0 },
+		func(play *PlayConfig) { play.FailedLoginsPerAddress = 1_001 },
+		func(play *PlayConfig) { play.MaxMessageBytes = 4_095 },
+		func(play *PlayConfig) { play.MaxMessageBytes = 65_537 },
+		func(play *PlayConfig) { play.MessagesPerSecond = 0 },
+		func(play *PlayConfig) { play.MessageBurst = 0 },
+		func(play *PlayConfig) { play.LoginTimeout = 1500 * time.Millisecond },
+		func(play *PlayConfig) { play.ResumeWindow = 0 },
+		func(play *PlayConfig) { play.SilenceTimeout = 2 * time.Hour },
+		func(play *PlayConfig) { play.AliveInterval = 8 * time.Second },
+		func(play *PlayConfig) { play.WriteTimeout = 0 },
+		func(play *PlayConfig) { play.AllowedOrigins = []string{"*"} },
+		func(play *PlayConfig) { play.AllowedOrigins = []string{"https://*.example.org"} },
+		func(play *PlayConfig) { play.AllowedOrigins = []string{"null"} },
+		func(play *PlayConfig) { play.AllowedOrigins = []string{"https://play.example.org/"} },
+		func(play *PlayConfig) { play.AllowedOrigins = []string{"https://Play.example.org"} },
+		func(play *PlayConfig) { play.AllowedOrigins = []string{"https://user@play.example.org"} },
+		func(play *PlayConfig) { play.AllowedOrigins = make([]string, 33) },
+	} {
+		invalid := Default()
+		mutate(&invalid.Play)
+		if err := invalid.Validate(); err == nil {
+			t.Errorf("setting %d was accepted", index)
+		}
 	}
 }

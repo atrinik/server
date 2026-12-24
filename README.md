@@ -34,15 +34,10 @@ the review.
 
 ## Foundation status
 
-M1 supplies the independent build, lifecycle, architecture, provenance, state,
-behavior-inventory, and observability contracts. It intentionally does not yet
-listen for gameplay traffic. A running M1 shell therefore reports that gameplay
-readiness and simulation liveness are false.
-
-The optional Game Protocol 1 publisher is implemented as a separate adapter. It
-does not make the gameplay foundation production-ready: it publishes only when
-an operator explicitly configures the canonical HTTPS origin and the same
-P-256 certificate/private-key identity that the future QUIC listener will use.
+The server lets players connect, log in, and come back after the connection broke.
+There is no game world yet, so it reports that it is not ready, and the web client
+does not use it yet. The
+[walk-around design](decisions/0006-walk-around.md) says what comes next.
 
 ```text
 transport/storage/content/telemetry adapters
@@ -76,60 +71,41 @@ M1 exposes an authenticated, bounded immutable diagnostics snapshot API for the
 future local console/sidecar. It does not expose a remote HTTP or profiling
 endpoint.
 
-## Game Protocol 1 publication
+## Try logging in
 
-Publication is disabled when `-publish-origin` is empty, which is the default.
-The production origin is `https://publish.meta.atrinik.org`. When enabled, the
-server reads `-identity-certificate` and `-identity-private-key` relative to
-the operator-supplied state directory, derives the server ID from the exact leaf
-DER certificate, and sends the protocol-owned one-request signed body. HTTP
-redirects are forbidden and ordinary Go HTTPS certificate verification remains
-mandatory.
+Create an account, start the server, and log in from a second terminal. Each command
+asks for the password; a script can give it as the first line of its input.
 
-Admission metadata uses `-access-required` (default `false`) independently of
-`-server-public`. Public open servers need no code; public protected servers
-advertise that a code is required. Private servers stay out of public listings
-regardless of their admission policy. The obsolete `-password-required` flag is
-rejected. These flags describe the future gameplay admission policy: the M1
-foundation still has no gameplay listener, token administration, or private
-rendezvous consumer, and setting a flag does not implement those services.
+```sh
+go run ./cmd/atrinik-server account add someone
+go run ./cmd/atrinik-server serve
+```
 
-The publisher consumes the protocol-owned Game publisher v2 body and
-`accessRequired` field. This publisher advertises GP1 version 1.1; explicit
-older or future minor versions are rejected before publication. Publisher identity remains SHA-256 of the exact DER leaf
-certificate. The future QUIC transport's SPKI fingerprint is a distinct value;
-reissuing a certificate for the same key changes the publisher identity and must
-not silently rebind access routes.
+```sh
+go run ./cmd/play-client -name someone
+```
 
-The non-secret publish sequence is durably reserved before every request in
-`state/metaserver/publish-sequence-v1.log`. Ambiguous attempts consume their
-sequence. A valid replay response raises the local high-water mark before one
-bounded retry. The append-only ledger is owner-only, checksummed, bounded to
-64 MiB, and belongs in state backup/restore with the identity. Restoring an old
-copy is safe only through the authenticated `minimumNextSequence` recovery
-contract; sequence exhaustion requires operator recovery and never wraps.
-On POSIX systems owner-only means no group or other mode bits. On Windows the
-ledger is created with, and both the ledger and private key are validated
-against, a protected DACL containing exactly one full-control entry for the
-current user; inherited or additional grants fail closed.
+Then type `cut` to lose the connection, `back` to return without the password, and
+`quit`. After more than 30 seconds, `back` is refused and the player has to log in again.
+The client is for trying things only and is not part of a release.
 
-Startup publishes once. Visible updates supplied to the adapter coalesce behind
-the configured debounce, and unchanged liveness uses a jittered multi-hour
-heartbeat. The configured interval is at most three and a half hours; its
-15-minute jitter therefore stays strictly inside the four-hour production
-listing lifetime. Transient failures use bounded exponential backoff,
-`Retry-After` is honored, and the process attempts at most 47 publications in a
-rolling 24-hour window. Permanent errors suspend publication until explicit
-resume or a new complete snapshot. The response rendezvous token is discarded
-and cleared until Game Protocol 1 rendezvous has a separately reviewed consumer.
+## Connections
 
-Only an explicit canonical DNS hostname and port are serialized. Request-source
-and discovered numeric addresses are never publisher input. Logs contain only
-the closed trigger/result classes; certificates, keys, signatures, nonces,
-sequences, tokens, response bodies, addresses, and server metadata are absent.
-Use `go run ./cmd/atrinik-server config -publish-origin=https://publish.meta.atrinik.org`
-to inspect the complete non-secret configuration without contacting the
-service.
+The messages are those of
+[`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.33.0/spec/play.md) in
+`atrinik/protocol`, over a WebSocket at `/v1/play`.
+
+- **Only this computer can connect.** The server has no encryption yet, so it refuses to
+  listen on any other address. Certificates and web proxies come later.
+- **Only known pages can connect.** Without a setting these are pages at `localhost`,
+  `127.0.0.1` and `[::1]` with the server's own port. `-allow-origin=http://localhost:5173`
+  names another page and replaces these; repeat it for more.
+- **Accounts** are in `accounts/accounts.db` inside the state directory. Only the user
+  that runs the server may open that directory; the server refuses it otherwise.
+  `account add` also works while the server runs. For a backup, stop the server or use SQLite's
+  `VACUUM INTO`: copying only the file while it is in use can miss the newest changes.
+- **Limits** are settings; `atrinik-server serve -help` lists them. `atrinik-server config` shows
+  what is in force.
 
 Run the complete repository contract with `tools/validate.sh`. Create local
 release artifacts without overwriting an existing directory with
@@ -141,7 +117,7 @@ release artifacts without overwriting an existing directory with
 - [Provenance and expression hosts](decisions/0002-provenance-and-expressions.md)
 - [Fresh replacement world](decisions/0003-fresh-world.md)
 - [Operational observability](decisions/0004-observability.md)
-- [Certificate-bound Game Protocol 1 publication](decisions/0005-game-publisher.md)
+- [Certificate-bound Game Protocol 1 publication](decisions/0005-game-publisher.md) (ended)
 - [Walk around: browser protocol, world pieces and movement](decisions/0006-walk-around.md)
 - [Independent implementation policy](CONTRIBUTING.md)
 - [Module provenance](PROVENANCE.md)
