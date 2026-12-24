@@ -235,6 +235,7 @@ func TestCharacterWaitsAfterLoginElsewhere(t *testing.T) {
 		"at the list after coming back": func(registry *watched, _ *Seat) (*Seat, Token) {
 			seat, token := registry.Login(1)
 			registry.enter(t, seat, 11, true)
+			registry.pass(time.Hour)
 			seat, token, _ = registry.Resume(token)
 			seat.StopPlaying()
 			return seat, token

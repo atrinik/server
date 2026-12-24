@@ -178,8 +178,8 @@ sudo sh -eu -c '
 ```
 
 If a step fails, the ones after it are left out, and the server stays stopped if it was stopped already. Before you start it
-again then, put the backup or the files from the folder `before-…` into `data/accounts`, owned by `atrinik`. Without them the server
-begins with no accounts.
+again then, `data/accounts` needs either the backup, named `accounts.db` and with no other `accounts.db*` beside it, or all the
+files from the folder `before-…`. They must belong to `atrinik`. Without them the server begins with no accounts.
 
 Make a backup before you update the server. A newer server may change the form of the file at its first
 start. It then leaves a copy of the old one beside it, whose name begins with `accounts-version`, because older servers cannot read the new form.
