@@ -17,6 +17,9 @@ type HostingConfig struct {
 	CertificateKey string `json:"certificate_key"`
 	// Proxies are the addresses of the web proxy that encrypts instead.
 	Proxies []string `json:"proxies"`
+	// WebTransport offers that beside WebSockets, on the UDP port with the
+	// number of the listen address. A proxy does not pass it on.
+	WebTransport bool `json:"webtransport"`
 	// Page is the folder with the web client.
 	Page string `json:"page"`
 }
@@ -71,6 +74,11 @@ func (hosting HostingConfig) validate(listenAddress string, origins []string) er
 func isThisComputer(host string) bool {
 	address, err := netip.ParseAddr(host)
 	return host == "localhost" || (err == nil && address.Unmap().IsLoopback())
+}
+
+// OffersWebTransport says whether browsers can use it.
+func (hosting HostingConfig) OffersWebTransport() bool {
+	return hosting.WebTransport && len(hosting.Proxies) == 0
 }
 
 // ProxyAddresses returns the proxy's addresses. The settings must be valid.

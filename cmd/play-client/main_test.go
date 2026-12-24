@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/atrinik/server/internal/accounts"
+	"github.com/atrinik/server/internal/certificate"
 	"github.com/atrinik/server/internal/game"
 	"github.com/atrinik/server/internal/observability"
 	"github.com/atrinik/server/internal/playserver"
@@ -43,10 +44,19 @@ func TestLogInCutTheLineAndComeBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	address := listener.Addr().String()
+	packets, err := net.ListenPacket("udp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own, err := certificate.NewOwn()
+	if err != nil {
+		t.Fatal(err)
+	}
 	running := game.New(game.Options{World: town})
 	go running.Run(t.Context())
 	server := playserver.New(playserver.Options{
 		Accounts: store, World: town, Game: running, Logger: logger, Metrics: observability.DefaultRegistry(), Origins: []string{"http://" + address},
+		WebTransport: &playserver.WebTransport{Certificate: own.Get, Fingerprints: own.Fingerprints},
 		Limits: playserver.Limits{
 			Connections: 10, ConnectionsPerAddress: 10, WaitingPerAddress: 10, FailedLoginsPerName: 5, FailedLoginsPerSource: 20,
 			MessageBytes: 4096, MessagesPerSecond: 20, MessageBurst: 40, StepsPerSecond: 40, StepBurst: 80, Login: 10 * time.Second, Silence: 10 * time.Second,
@@ -55,12 +65,18 @@ func TestLogInCutTheLineAndComeBack(t *testing.T) {
 		},
 	})
 	served := make(chan error, 1)
-	go func() { served <- server.Serve(listener) }()
+	go func() { served <- server.Serve(listener, packets) }()
 
 	try := func(input string, arguments ...string) (string, error) {
 		var output bytes.Buffer
 		err := run(append([]string{"-server", "ws://" + address + playserver.Path}, arguments...), strings.NewReader(input), &output, &output)
 		return output.String(), err
+	}
+	for _, way := range []string{overSocket, overTransport} {
+		output, err := try("a long password\ncut\nback\nback\nquit\n", "-name", "Someone", "-way", way)
+		if err != nil || strings.Count(output, "Back again") != 2 {
+			t.Fatal(way, output, err)
+		}
 	}
 	output, err := try("a long password\ncut\nback\nback\nquit\n", "-name", "Someone")
 	if err != nil || strings.Count(output, "Back again") != 2 ||

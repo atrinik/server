@@ -4,6 +4,7 @@ package playserver
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"errors"
 	"io"
@@ -100,6 +101,8 @@ type Options struct {
 	Origins []string
 	// Certificate, if there is one, encrypts all connections.
 	Certificate func(*tls.ClientHelloInfo) (*tls.Certificate, error)
+	// WebTransport, if the server offers it.
+	WebTransport *WebTransport
 	// Proxies, if there are any, are the only addresses that may connect. They
 	// encrypt instead, and say who connects through them.
 	Proxies []netip.Addr
@@ -107,6 +110,14 @@ type Options struct {
 	Page    string
 	Logger  *observability.Logger
 	Metrics *observability.Registry
+}
+
+// WebTransport is what only that needs.
+type WebTransport struct {
+	Certificate func(*tls.ClientHelloInfo) (*tls.Certificate, error)
+	// Fingerprints are the SHA-256 of the certificates in use now and next, for
+	// browsers that could not trust them otherwise; nil if they can.
+	Fingerprints func() [][sha256.Size]byte
 }
 
 type loginName struct {
@@ -119,8 +130,9 @@ type Server struct {
 	options  Options
 	sessions *session.Registry
 	http     *http.Server
+	quic     []*quicListener // none without WebTransport
 
-	sockets       *limit.Counter[netip.Prefix] // TCP connections of any kind
+	sockets       *limit.Counter[netip.Prefix] // TCP and QUIC connections of any kind
 	connections   *limit.Counter[netip.Prefix] // connections to the game
 	waiting       *limit.Counter[netip.Prefix] // of these, not yet logged in
 	failedNames   *limit.Buckets[loginName]
@@ -186,12 +198,26 @@ func New(options Options) *Server {
 }
 
 // Serve serves until StopAdmission. Without a certificate or a proxy, the
-// listener must be on this computer only.
-func (server *Server) Serve(listener net.Listener) error {
+// listener must be on this computer only. Packets are UDP ports with
+// the same number for WebTransport, if it is offered. Drain closes them.
+func (server *Server) Serve(listener net.Listener, packets ...net.PacketConn) error {
 	encrypted := server.options.Certificate != nil
+	if (len(packets) > 0) != (server.options.WebTransport != nil) {
+		return errors.New("WebTransport needs both a certificate and a port")
+	}
 	if !encrypted && len(server.options.Proxies) == 0 {
 		if address, ok := listener.Addr().(*net.TCPAddr); !ok || !address.IP.IsLoopback() {
 			return errors.New("the game listener is reachable from other computers")
+		}
+		for _, packets := range packets {
+			if address, ok := packets.LocalAddr().(*net.UDPAddr); !ok || !address.IP.IsLoopback() {
+				return errors.New("the game listener is reachable from other computers")
+			}
+		}
+	}
+	for _, packets := range packets {
+		if err := server.startQUIC(packets); err != nil {
+			return err
 		}
 	}
 	done := make(chan struct{})
@@ -210,11 +236,30 @@ func (server *Server) Serve(listener net.Listener) error {
 	return err
 }
 
-// StopAdmission closes the listener.
+func (server *Server) startQUIC(packets net.PacketConn) error {
+	server.mu.Lock()
+	defer server.mu.Unlock()
+	if server.stopped {
+		return packets.Close()
+	}
+	listening, err := server.listenQUIC(packets)
+	if err != nil {
+		return errors.New("WebTransport cannot be offered on this port")
+	}
+	server.quic = append(server.quic, listening)
+	go listening.serve()
+	return nil
+}
+
+// StopAdmission closes the listeners.
 func (server *Server) StopAdmission(context.Context) error {
 	server.mu.Lock()
 	server.stopped = true
+	quic := slices.Clone(server.quic)
 	server.mu.Unlock()
+	for _, listening := range quic {
+		_ = listening.listener.Close()
+	}
 	return server.http.Close()
 }
 
@@ -227,7 +272,12 @@ func (server *Server) Drain(ctx context.Context) error {
 		server.running.Wait()
 		close(ended)
 	}()
-	defer server.abandon()
+	defer func() {
+		server.abandon()
+		for _, listening := range server.quic {
+			listening.close()
+		}
+	}()
 	// Part of the time is kept for connections that do not answer.
 	politely := goodbyeTime
 	if deadline, ok := ctx.Deadline(); ok {
@@ -300,19 +350,9 @@ func (server *Server) servePlay(response http.ResponseWriter, request *http.Requ
 		return
 	}
 	defer server.running.Done()
-	defer server.contain()
-
-	// Exactly these pages: the same host is not enough, as any name can be
-	// made to point to this computer.
-	if origins := request.Header.Values("Origin"); len(origins) != 1 || !slices.Contains(server.options.Origins, origins[0]) {
-		server.count("atrinik_connections_total", 1, "result", "rejected")
-		http.Error(response, "this page may not connect", http.StatusForbidden)
-		return
-	}
-	source, err := server.source(request)
-	if err != nil {
-		server.count("atrinik_connections_total", 1, "result", "rejected")
-		http.Error(response, "unknown address", http.StatusBadRequest)
+	defer server.contain("websocket")
+	source, ok := server.admitPage(response, request)
+	if !ok {
 		return
 	}
 	line, ok := request.Context().Value(lineKey{}).(*countedConn)
@@ -320,7 +360,7 @@ func (server *Server) servePlay(response http.ResponseWriter, request *http.Requ
 		http.Error(response, "unknown connection", http.StatusInternalServerError)
 		return
 	}
-	connection := newConnection(server, source, line)
+	connection := newConnection(server, source, &line.arrivals, func() { _ = line.Close() })
 	defer connection.cancel()
 	socket, err := websocket.Accept(response, request, &websocket.AcceptOptions{
 		InsecureSkipVerify: true, // The origin was checked above, more strictly.
@@ -332,16 +372,36 @@ func (server *Server) servePlay(response http.ResponseWriter, request *http.Requ
 		server.count("atrinik_connections_total", 1, "result", "rejected")
 		return
 	}
-	connection.socket = socket
+	defer func() { _ = socket.CloseNow() }()
+	socket.SetReadLimit(-1) // The way checks the size, to be able to answer.
+	connection.way = &socketWay{socket}
 	connection.serve()
 }
 
+// admitPage lets exactly the listed pages connect: the same host is not
+// enough, as any name can be made to point to this computer. It returns whom
+// the limits count.
+func (server *Server) admitPage(response http.ResponseWriter, request *http.Request) (netip.Prefix, bool) {
+	if origins := request.Header.Values("Origin"); len(origins) != 1 || !slices.Contains(server.options.Origins, origins[0]) {
+		server.count("atrinik_connections_total", 1, "result", "rejected")
+		http.Error(response, "this page may not connect", http.StatusForbidden)
+		return netip.Prefix{}, false
+	}
+	source, err := server.source(request)
+	if err != nil {
+		server.count("atrinik_connections_total", 1, "result", "rejected")
+		http.Error(response, "unknown address", http.StatusBadRequest)
+		return netip.Prefix{}, false
+	}
+	return source, true
+}
+
 // contain keeps a mistake in one connection away from the others.
-func (server *Server) contain() {
+func (server *Server) contain(way string) {
 	if recover() == nil {
 		return
 	}
-	server.count("atrinik_connections_ended_total", 1, "way", "websocket", "reason", "internal-error")
+	server.count("atrinik_connections_ended_total", 1, "way", way, "reason", "internal-error")
 	server.reportPanic()
 }
 
@@ -420,12 +480,17 @@ func (listener *limitedListener) Accept() (net.Conn, error) {
 // countedConn is one TCP connection.
 type countedConn struct {
 	net.Conn
+	arrivals
 	leave func()
+}
+
+// arrivals tells how much arrives on a line.
+type arrivals struct {
 	// received is called with the size of all that arrives, once it is set.
 	received atomic.Pointer[func(int) error]
 }
 
-// lineKey finds the TCP connection of a request.
+// lineKey finds the TCP or QUIC connection of a request.
 type lineKey struct{}
 
 func (connection *countedConn) Read(data []byte) (int, error) {

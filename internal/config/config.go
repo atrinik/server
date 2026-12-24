@@ -61,6 +61,7 @@ type RedactedConfig struct {
 func Default() Config {
 	return Config{
 		ListenAddress:   "127.0.0.1:13327",
+		Hosting:         HostingConfig{WebTransport: true},
 		StateDirectory:  "state",
 		LogFormat:       "json",
 		QueueCapacity:   1_024,

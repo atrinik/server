@@ -23,6 +23,10 @@ authenticated adapter.
 - **A proxy** is named by exact IP address, and nobody else may connect then. Only the last address in
   its `X-Forwarded-For` counts; `Forwarded`, `X-Real-IP` and `X-Forwarded-Host` never do.
   What it exchanges with the server is not encrypted, so the way between them must be private.
+- **WebTransport** has the same list of pages, the same limits and the same logins as a WebSocket; each address's connections of
+  both kinds count together. Before the server keeps anything for a new connection, its sender proves that
+  answers reach it. Whoever has not opened the game's stream after 5 seconds is cut. All that arrives counts, also what
+  nobody reads. Without `-certificate` it listens on this computer only, with a certificate whose key never leaves the memory.
 - **The certificate's key** is only read, and nothing from inside the files gets into a message or the log.
 - **The page's folder** is public. Links that lead out of it, hidden files and lists of files are refused.
 - **The world** has secrets, so the server sends only what a list of rules lets through.

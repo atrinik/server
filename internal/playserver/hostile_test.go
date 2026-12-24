@@ -27,8 +27,8 @@ const (
 	frameLast      = 0x80
 )
 
-// frame says that it has size bytes, whatever it brings.
-func frame(kind byte, size uint64, data []byte) []byte {
+// socketFrame says that it has size bytes, whatever it brings.
+func socketFrame(kind byte, size uint64, data []byte) []byte {
 	built := binary.BigEndian.AppendUint64([]byte{kind, 0x80 | 127}, size)
 	if size < 126 {
 		built = []byte{kind, 0x80 | byte(size)}
@@ -42,7 +42,7 @@ func message(t *testing.T, message *playv1alpha1.ClientMessage) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return frame(frameBinary|frameLast, uint64(len(data)), data)
+	return socketFrame(frameBinary|frameLast, uint64(len(data)), data)
 }
 
 func upgrade(t *testing.T, line net.Conn) *bufio.Reader {
@@ -78,7 +78,7 @@ func (harness *harness) hostile(frames ...[]byte) net.Conn {
 	return line
 }
 
-func endless() []byte { return frame(frameBinary|frameLast, 1<<40, make([]byte, 5_000)) }
+func endless() []byte { return socketFrame(frameBinary|frameLast, 1<<40, make([]byte, 5_000)) }
 
 func TestNobodyKeepsAPlaceByNotAnswering(t *testing.T) {
 	t.Parallel()
@@ -136,13 +136,13 @@ func TestFloodsOfFrames(t *testing.T) {
 		frame []byte
 		limit string
 	}{
-		"empty parts": {frame(frameContinues, 0, nil), "bytes"},
-		"pongs":       {frame(framePong|frameLast, 0, nil), "messages"},
+		"empty parts": {socketFrame(frameContinues, 0, nil), "bytes"},
+		"pongs":       {socketFrame(framePong|frameLast, 0, nil), "messages"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			harness := start(t, nil)
-			line := harness.hostile(message(t, hello()), frame(frameBinary, 1, []byte{0}))
+			line := harness.hostile(message(t, hello()), socketFrame(frameBinary, 1, []byte{0}))
 			if test.limit == "messages" {
 				line = harness.hostile(message(t, hello()))
 			}
@@ -167,12 +167,12 @@ func TestFloodsOfFrames(t *testing.T) {
 func TestFloodAfterTheGoodbye(t *testing.T) {
 	t.Parallel()
 	harness := start(t, nil)
-	line := harness.hostile(frame(frameBinary|frameLast, 0, nil), frame(frameBinary, 1, []byte{0}))
+	line := harness.hostile(socketFrame(frameBinary|frameLast, 0, nil), socketFrame(frameBinary, 1, []byte{0}))
 	harness.waitFor("the end", func() bool {
 		return harness.metric(`atrinik_connections_ended_total{reason="bad-message",way="websocket"}`) == 1
 	})
 	begun := time.Now()
-	large := frame(frameContinues, 60_000, make([]byte, 60_000)) // Few frames, for slow computers.
+	large := socketFrame(frameContinues, 60_000, make([]byte, 60_000)) // Few frames, for slow computers.
 	for {
 		if _, err := line.Write(large); err != nil {
 			break
@@ -205,9 +205,10 @@ func TestRefusedUpgradeIsAnswered(t *testing.T) {
 }
 
 // The largest messages at the highest speed are allowed.
-func TestAllowedMessagesAreNoFlood(t *testing.T) {
-	t.Parallel()
-	harness := start(t, func(limits *Limits) { limits.MessageBytes = 16 << 10 })
+func TestAllowedMessagesAreNoFlood(t *testing.T) { bothWays(t, testAllowedMessagesAreNoFlood) }
+
+func testAllowedMessagesAreNoFlood(t *testing.T, way string) {
+	harness := start(t, func(limits *Limits) { limits.MessageBytes = 16 << 10 }).over(way)
 	browser := harness.greeted()
 	// A field that nobody knows.
 	large := append([]byte{0xc2, 0x3e, 0xfa, 0x7f}, make([]byte, 16<<10-6)...)
@@ -222,14 +223,15 @@ func TestAllowedMessagesAreNoFlood(t *testing.T) {
 	browser.login("one")
 }
 
-func TestLoginOfABrowserThatHasGone(t *testing.T) {
-	t.Parallel()
-	harness := start(t, nil)
+func TestLoginOfABrowserThatHasGone(t *testing.T) { bothWays(t, testLoginOfABrowserThatHasGone) }
+
+func testLoginOfABrowserThatHasGone(t *testing.T, way string) {
+	harness := start(t, nil).over(way)
 	living, gone := harness.greeted(), harness.greeted()
 	token := living.login("one")
 	gone.send(login("one after the end", testPassword))
 	harness.waitFor("the check runs", func() bool { return harness.fake.checks.Load() == 2 })
-	_ = gone.socket.CloseNow()
+	gone.cut()
 	harness.waitFor("it has ended", func() bool { return harness.server.connections.Count() == 1 })
 	living.send(received())
 	other := harness.greeted()
@@ -252,11 +254,12 @@ func TestRefusedNamesCostTheAddressNothing(t *testing.T) {
 	browser.refused(playv1alpha1.LoginRefused_REASON_WRONG_NAME_OR_PASSWORD)
 }
 
-func TestTimesStartAtTheHello(t *testing.T) {
-	t.Parallel()
+func TestTimesStartAtTheHello(t *testing.T) { bothWays(t, testTimesStartAtTheHello) }
+
+func testTimesStartAtTheHello(t *testing.T, way string) {
 	harness := start(t, func(limits *Limits) {
 		limits.Login, limits.Silence, limits.AliveEvery = 3*time.Second, time.Second, time.Second/4
-	})
+	}).over(way)
 	browser := harness.connect()
 	time.Sleep(2 * time.Second) // Longer than the silence that is allowed later.
 	browser.send(hello())

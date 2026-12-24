@@ -2,6 +2,7 @@ package playserver
 
 import (
 	"compress/gzip"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -36,7 +37,7 @@ func (harness *harness) seeing() *browser {
 // arrives reads what follows a login, and returns the names of the pieces.
 func (browser *browser) arrives() []string {
 	browser.Helper()
-	arrived := browser.next().GetArrived()
+	arrived := browser.ordered().GetArrived()
 	position := arrived.GetSelf().GetPosition()
 	if arrived.GetArrival() != 1 || arrived.GetPlane() != "overworld" || arrived.GetChunkTiles() != 32 || arrived.GetOwnId() != 1 ||
 		position.GetLevel() != 0 || position.GetX() != 36*1024+512 || position.GetY() != 1651*1024+512 {
@@ -46,7 +47,7 @@ func (browser *browser) arrives() []string {
 		browser.Fatal(walking)
 	}
 	var names []string
-	for _, chunk := range browser.next().GetPieces().GetChunks() {
+	for _, chunk := range browser.ordered().GetPieces().GetChunks() {
 		if chunk.GetLevel() == -1 && chunk.GetX() != 1 {
 			browser.Fatal("told of the hidden room's chunk")
 		}
@@ -57,10 +58,10 @@ func (browser *browser) arrives() []string {
 	if len(names) != 3 {
 		browser.Fatal(names)
 	}
-	if place := browser.next().GetPlace(); place.GetName() != "Test Town" || place.GetMusic() != "calm.ogg" {
+	if place := browser.ordered().GetPlace(); place.GetName() != "Test Town" || place.GetMusic() != "calm.ogg" {
 		browser.Fatal(place)
 	}
-	things := browser.next().GetSight().GetThings()
+	things := browser.ordered().GetSight().GetThings()
 	if len(things) != 1 || things[0].GetId() != 1 || things[0].GetKind() != playv1alpha1.Thing_KIND_PLAYER || things[0].GetPosition().GetX() != position.GetX() || things[0].GetBody() != 0 {
 		browser.Fatal(things)
 	}
@@ -91,9 +92,10 @@ func (harness *harness) get(path string, change func(*http.Request)) (*http.Resp
 	return response, data
 }
 
-func TestArriveFetchAndComeBack(t *testing.T) {
-	t.Parallel()
-	harness := start(t, nil)
+func TestArriveFetchAndComeBack(t *testing.T) { bothWays(t, testArriveFetchAndComeBack) }
+
+func testArriveFetchAndComeBack(t *testing.T, way string) {
+	harness := start(t, nil).over(way)
 	first := harness.seeing()
 	token := first.login("one")
 	names := first.arrives()
@@ -104,7 +106,8 @@ func TestArriveFetchAndComeBack(t *testing.T) {
 		}
 	}
 	first.send(received())
-	_ = first.socket.CloseNow()
+	first.arrived(3)
+	first.cut()
 
 	second := harness.seeing()
 	second.send(resume(token))
@@ -133,9 +136,10 @@ func useExit() *playv1alpha1.ClientMessage {
 }
 
 // The door is three tiles south of the start.
-func TestWalkThroughADoor(t *testing.T) {
-	t.Parallel()
-	harness := start(t, nil)
+func TestWalkThroughADoor(t *testing.T) { bothWays(t, testWalkThroughADoor) }
+
+func testWalkThroughADoor(t *testing.T, way string) {
+	harness := start(t, nil).over(way)
 	browser := harness.seeing()
 	browser.login("one")
 	browser.arrives()
@@ -164,7 +168,7 @@ func TestWalkThroughADoor(t *testing.T) {
 		}
 		if positions := message.GetPositions(); positions != nil {
 			self := positions.GetSelf()
-			if positions.GetArrival() != 1 || positions.GetSights() != sights || self.GetLastStep() < last {
+			if positions.GetArrival() != 1 || way == overSocket && positions.GetSights() != sights || self.GetLastStep() < last {
 				t.Fatal(positions, "after", sights, "sights and step", last)
 			}
 			last = self.GetLastStep()
@@ -178,9 +182,10 @@ func TestWalkThroughADoor(t *testing.T) {
 	}
 }
 
-func TestExitToAnotherPlane(t *testing.T) {
-	t.Parallel()
-	harness := start(t, nil)
+func TestExitToAnotherPlane(t *testing.T) { bothWays(t, testExitToAnotherPlane) }
+
+func testExitToAnotherPlane(t *testing.T, way string) {
+	harness := start(t, nil).over(way)
 	browser := harness.seeing()
 	browser.login("one")
 	browser.arrives()
@@ -201,27 +206,30 @@ func TestExitToAnotherPlane(t *testing.T) {
 			break
 		}
 	}
-	if pieces := browser.next().GetPieces(); len(pieces.GetChunks()) != 1 {
+	if pieces := browser.ordered().GetPieces(); len(pieces.GetChunks()) != 1 {
 		t.Fatal(pieces)
 	}
-	if things := browser.next(); things.GetPlace() == nil && things.GetSight() == nil {
-		t.Fatal(things)
+	next := browser.ordered()
+	if next.GetPlace() == nil && next.GetSight() == nil {
+		t.Fatal(next)
 	}
 }
 
 // Steps beyond the limit are left out; only a flood ends the connection.
-func TestTooManySteps(t *testing.T) {
-	t.Parallel()
-	harness := start(t, func(limits *Limits) { limits.StepsPerSecond, limits.StepBurst = 20, 20 })
+func TestTooManySteps(t *testing.T) { bothWays(t, testTooManySteps) }
+
+func testTooManySteps(t *testing.T, way string) {
+	harness := start(t, func(limits *Limits) { limits.StepsPerSecond, limits.StepBurst = 20, 20 }).over(way)
 	browser := harness.seeing()
 	browser.login("one")
 	browser.arrives()
 	for last := range uint32(200) {
 		browser.send(steps(last + 1))
+		time.Sleep(2 * time.Millisecond) // Of many datagrams at once, some are lost.
 	}
 	browser.send(received()) // The connection is still good.
 	harness.waitFor("steps are left out", func() bool { return harness.metric(`atrinik_limits_reached_total{limit="steps"}`) >= 100 })
-	if ended := harness.metric(`atrinik_connections_ended_total{reason="too-many-messages",way="websocket"}`); ended != 0 {
+	if ended := harness.metric(`atrinik_connections_ended_total{reason="too-many-messages",way="` + way + `"}`); ended != 0 {
 		t.Fatal("ended")
 	}
 	go func() {
@@ -230,13 +238,14 @@ func TestTooManySteps(t *testing.T) {
 		}
 	}()
 	harness.waitFor("a flood ends it", func() bool {
-		return harness.metric(`atrinik_connections_ended_total{reason="too-many-messages",way="websocket"}`) == 1
+		return harness.metric(`atrinik_connections_ended_total{reason="too-many-messages",way="`+way+`"}`) == 1
 	})
 }
 
-func TestBrowserWithoutTheWorld(t *testing.T) {
-	t.Parallel()
-	harness := start(t, nil)
+func TestBrowserWithoutTheWorld(t *testing.T) { bothWays(t, testBrowserWithoutTheWorld) }
+
+func testBrowserWithoutTheWorld(t *testing.T, way string) {
+	harness := start(t, nil).over(way)
 	for _, message := range []*playv1alpha1.ClientMessage{steps(1), useExit()} {
 		early := harness.seeing()
 		early.send(message)
@@ -349,8 +358,11 @@ func TestAddressesAreForgotten(t *testing.T) {
 
 func TestInfo(t *testing.T) {
 	t.Parallel()
-	response, data := start(t, nil).get(InfoPath, nil)
-	if response.StatusCode != http.StatusOK || strings.TrimSpace(string(data)) != `{"art_release":"v1.2.3"}` ||
+	harness := start(t, nil)
+	response, data := harness.get(InfoPath, nil)
+	fingerprints := harness.server.options.WebTransport.Fingerprints()
+	want := fmt.Sprintf(`{"art_release":"v1.2.3","webtransport":{"certificate_sha256":["%x","%x"]}}`, fingerprints[0], fingerprints[1])
+	if response.StatusCode != http.StatusOK || strings.TrimSpace(string(data)) != want ||
 		response.Header.Get("Cache-Control") != "no-store" || response.Header.Get("Access-Control-Allow-Origin") != testOrigin {
 		t.Fatal(response.Status, response.Header, string(data))
 	}

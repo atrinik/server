@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"os"
@@ -85,6 +86,26 @@ func TestListSecrets(t *testing.T) {
 	}
 }
 
+// listenApart opens a port that programs beside this one are not given by
+// chance, because the server also needs the UDP port with the same number.
+func listenApart(t *testing.T) net.Listener {
+	t.Helper()
+	for range 100 {
+		listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", 20_000+rand.IntN(10_000)))
+		if err != nil {
+			continue
+		}
+		packets, err := net.ListenPacket("udp", listener.Addr().String())
+		if err == nil {
+			_ = packets.Close()
+			return listener
+		}
+		_ = listener.Close()
+	}
+	t.Fatal("no port is free")
+	return nil
+}
+
 func TestAddAccountAndServe(t *testing.T) {
 	pack, err := filepath.Abs(testPack)
 	if err != nil {
@@ -112,10 +133,7 @@ func TestAddAccountAndServe(t *testing.T) {
 		t.Fatal("the password was shown")
 	}
 
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := listenApart(t)
 	address := listener.Addr().String()
 	for _, wrong := range [][]string{{"-state", "data", "-listen", address}, {"-state", "data", "-listen", address, "-pack", "missing.twpack"}} {
 		if err := serve(t.Context(), wrong, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "world") {
@@ -159,7 +177,7 @@ func TestAddAccountAndServe(t *testing.T) {
 		}
 		return response.StatusCode, string(body)
 	}
-	if _, info := get("/v1/info"); !strings.Contains(info, "v4.5.6") {
+	if _, info := get("/v1/info"); !strings.Contains(info, "v4.5.6") || !strings.Contains(info, `"webtransport":{"certificate_sha256":["`) {
 		t.Fatal(info)
 	}
 	for range 3 {
@@ -187,10 +205,7 @@ func TestServeForOthers(t *testing.T) {
 	if err := os.WriteFile("index.html", []byte("the page"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := listenApart(t)
 	address := listener.Addr().String()
 	_ = listener.Close()
 	common := []string{"-state", "data", "-listen", address, "-pack", pack, "-allow-origin", "https://" + address}
@@ -274,5 +289,54 @@ func TestTellCertificate(t *testing.T) {
 		if text := output.String(); !strings.Contains(text, check.want) || !strings.Contains(text, fmt.Sprintf(`"days-left":%d`, check.news.DaysLeft)) {
 			t.Error(text)
 		}
+	}
+}
+
+func TestListenForPackets(t *testing.T) {
+	t.Parallel()
+	open := func(address string) []string {
+		t.Helper()
+		listening, err := net.ResolveUDPAddr("udp", address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		packets, err := listenPackets(listening)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var at []string
+		for _, packets := range packets {
+			host, port, _ := net.SplitHostPort(packets.LocalAddr().String())
+			at = append(at, host)
+			if _, err := net.ListenPacket("udp", net.JoinHostPort(host, port)); err == nil {
+				t.Error("the port is still free")
+			}
+			_ = packets.Close()
+		}
+		return at
+	}
+	free, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, port, _ := net.SplitHostPort(free.LocalAddr().String())
+	if _, err := listenPackets(free.LocalAddr()); err == nil {
+		t.Fatal("the port is taken")
+	}
+	_ = free.Close()
+	want := []string{"127.0.0.1"}
+	if six, err := net.ListenPacket("udp", "[::1]:"+port); err == nil {
+		_ = six.Close()
+		want = append(want, "::1")
+		if got := open("[::1]:" + port); !slices.Equal(got, []string{"::1", "127.0.0.1"}) {
+			t.Error(got)
+		}
+	}
+	if got := open("127.0.0.1:" + port); !slices.Equal(got, want) {
+		t.Error(got)
+	}
+	// Nothing more than what was asked for.
+	if got := open("127.0.0.2:" + port); !slices.Equal(got, []string{"127.0.0.2"}) {
+		t.Error(got)
 	}
 }

@@ -67,7 +67,7 @@ func TestPlayWithACertificateThatIsRenewed(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), longTime)
 		defer cancel()
 		socket, _, err := websocket.Dial(ctx, "wss://"+harness.address+Path, &websocket.DialOptions{HTTPClient: client, HTTPHeader: http.Header{"Origin": {testOrigin}}})
-		return &browser{harness, socket}, err
+		return &browser{harness: harness, socket: socket}, err
 	}
 	enter := func(trusted *x509.Certificate, name string) *browser {
 		t.Helper()
@@ -81,6 +81,35 @@ func TestPlayWithACertificateThatIsRenewed(t *testing.T) {
 		return browser
 	}
 	one := enter(first, "one")
+	// The same over WebTransport, with an ordinary certificate.
+	three := harness.over(overTransport)
+	enterTransport := func(trusted *x509.Certificate, name string) *browser {
+		t.Helper()
+		client, _, err := three.dialTransport(testOrigin, trusted)
+		if err != nil {
+			t.Fatal(err)
+		}
+		browser := &browser{harness: harness, transport: client}
+		browser.send(hello())
+		browser.next()
+		browser.login(name)
+		return browser
+	}
+	playing := enterTransport(first, "three")
+	roots := x509.NewCertPool()
+	roots.AddCert(first)
+	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, ServerName: "play.example"}, DisableKeepAlives: true}}
+	request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://"+harness.address+InfoPath, nil)
+	request.Header.Set("Origin", testOrigin)
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, _ := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+	if !strings.Contains(string(info), `"webtransport":{}`) { // Offered, and every browser knows the certificate.
+		t.Error(string(info))
+	}
 	if _, err := connect(first, tls.VersionTLS12); err == nil {
 		t.Error("old encryption is accepted")
 	}
@@ -105,6 +134,14 @@ func TestPlayWithACertificateThatIsRenewed(t *testing.T) {
 	enter(second, "two")
 	if _, err := connect(first, 0); err == nil {
 		t.Error("the old certificate is still in use")
+	}
+	enterTransport(second, "two")
+	if _, _, err := harness.dialTransport(testOrigin, first); err == nil {
+		t.Error("the old certificate is still in use for WebTransport")
+	}
+	playing.send(received())
+	if message, err := playing.read(); err != nil || message.GetAliveCheck() == nil {
+		t.Error("the certificate was replaced while somebody played, and now:", message, err)
 	}
 	// Whoever is connected stays.
 	if message, err := one.read(); err != nil || message.GetAliveCheck() == nil {
@@ -182,7 +219,7 @@ func TestPlayBehindAProxy(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return &browser{harness, socket}
+		return &browser{harness: harness, socket: socket}
 	}
 	// More than one address may have without a proxy.
 	for number := range spareAddressConnections + 10 {
@@ -196,6 +233,10 @@ func TestPlayBehindAProxy(t *testing.T) {
 	connect("198.51.100.1, 192.0.2.1").goodbye(playv1alpha1.Goodbye_REASON_SERVER_FULL)
 	if _, response, err := harness.dial(testOrigin); err == nil || response == nil || response.StatusCode != http.StatusBadRequest {
 		t.Error("a player without an address may connect")
+	}
+	_, _, info := harness.raw("127.0.0.1", "GET "+InfoPath+" HTTP/1.1\r\nHost: page.example\r\nOrigin: "+testOrigin+"\r\nX-Forwarded-For: 192.0.2.99\r\n\r\n")
+	if !strings.Contains(info, "art_release") || strings.Contains(info, "webtransport") {
+		t.Error("what a page behind a proxy is told:", info)
 	}
 }
 

@@ -59,6 +59,13 @@ func TestHostingSettings(t *testing.T) {
 		t.Error(got)
 	}
 	configuration := Default()
+	if !configuration.Hosting.OffersWebTransport() {
+		t.Error("WebTransport must be offered unless something speaks against it")
+	}
+	configuration.Hosting.Proxies = []string{"127.0.0.1"}
+	if configuration.Hosting.OffersWebTransport() {
+		t.Error("a proxy does not pass on WebTransport")
+	}
 	configuration.Hosting = certificate
 	if configuration.Redacted().Hosting.Page != "page" {
 		t.Error("the settings are not shown")

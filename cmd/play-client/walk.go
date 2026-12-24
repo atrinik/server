@@ -20,6 +20,8 @@ const (
 	repeated = 5
 	// mostSearched bounds the search for a way.
 	mostSearched = 100_000
+	// late is when players begin to notice that an answer is missing.
+	late = 100 * time.Millisecond
 )
 
 type tile struct {
@@ -31,6 +33,7 @@ type step struct {
 	number uint32
 	x, y   int32
 	after  spot // where the client foresaw it would end
+	sent   time.Time
 }
 
 // picture is what the client knows from the server's messages, and the steps
@@ -54,7 +57,14 @@ type picture struct {
 
 	// others are the players in sight, by number.
 	others map[uint32]spot
+	// heard has the newest tick of each. Positions can overtake each other.
+	heard map[uint32]uint32
+	// sights counts the messages about sight since the last arrival. Newer
+	// positions of the character are kept until these have come too.
+	sights uint32
+	early  *playv1alpha1.Positions
 
+	answers     []time.Duration // from sending a step until it was confirmed
 	corrections int
 	furthest    float64
 	jumps       int // to another place, by an exit
@@ -71,7 +81,8 @@ func (picture *picture) forget() {
 func (picture *picture) clear() {
 	picture.chunks, picture.tiles = make(map[tile][]twpiece.Name), make(map[tile]*playv1alpha1.Tile)
 	picture.opened = make(map[tile]bool)
-	picture.others = make(map[uint32]spot)
+	picture.others, picture.heard = make(map[uint32]spot), make(map[uint32]uint32)
+	picture.sights, picture.early = 0, nil
 }
 
 // hear takes in a message about the world.
@@ -107,7 +118,9 @@ func (client *client) hear(message *playv1alpha1.ServerMessage) {
 		for _, told := range kind.Sight.GetTiles() {
 			client.tiles[tile{told.GetLevel(), int64(told.GetX()), int64(told.GetY())}] = told
 		}
+		tick := kind.Sight.GetTick()
 		for _, thing := range kind.Sight.GetThings() {
+			client.heard[thing.GetId()] = tick
 			if thing.GetId() != client.arrived.GetOwnId() {
 				client.others[thing.GetId()] = spotOf(thing.GetPosition())
 				client.report(thing.GetId(), "is here:")
@@ -120,6 +133,7 @@ func (client *client) hear(message *playv1alpha1.ServerMessage) {
 			}
 		}
 		for _, moved := range kind.Sight.GetMoved() {
+			client.heard[moved.GetId()] = tick
 			if _, isOther := client.others[moved.GetId()]; isOther {
 				client.others[moved.GetId()] = spotOf(moved.GetPosition())
 				client.report(moved.GetId(), "stands at")
@@ -128,12 +142,18 @@ func (client *client) hear(message *playv1alpha1.ServerMessage) {
 				client.moveTo(spotOf(moved.GetPosition()), client.base, false)
 			}
 		}
+		client.sights++
+		if early := client.early; early != nil && early.GetSights() <= client.sights {
+			client.early = nil
+			client.compare(early.GetSelf(), false)
+		}
 	case *playv1alpha1.ServerMessage_Positions:
 		if kind.Positions.GetArrival() != client.arrived.GetArrival() {
 			return
 		}
 		for _, moved := range kind.Positions.GetMoved() {
-			if before, isKnown := client.others[moved.GetId()]; isKnown {
+			if before, isKnown := client.others[moved.GetId()]; isKnown && client.heard[moved.GetId()] <= kind.Positions.GetTick() {
+				client.heard[moved.GetId()] = kind.Positions.GetTick()
 				client.others[moved.GetId()] = spotOf(moved.GetPosition())
 				// Not every step: only one in a few tiles.
 				if client.others[moved.GetId()].at.Tile() != before.at.Tile() && (before.at.Tile().X+before.at.Tile().Y)%4 == 0 {
@@ -141,8 +161,12 @@ func (client *client) hear(message *playv1alpha1.ServerMessage) {
 				}
 			}
 		}
-		if self := kind.Positions.GetSelf(); self != nil {
+		switch self := kind.Positions.GetSelf(); {
+		case self == nil:
+		case kind.Positions.GetSights() <= client.sights:
 			client.compare(self, false)
+		case client.early.GetTick() <= kind.Positions.GetTick():
+			client.early = kind.Positions
 		}
 	}
 }
@@ -173,6 +197,7 @@ func (client *client) compare(self *playv1alpha1.Self, isNew bool) {
 	expected := client.base
 	for len(client.waiting) > 0 && client.waiting[0].number <= client.confirmed {
 		expected = client.waiting[0].after
+		client.answers = append(client.answers, time.Since(client.waiting[0].sent))
 		client.waiting = client.waiting[1:]
 	}
 	client.moveTo(spotOf(self.GetPosition()), expected, isNew)
@@ -302,7 +327,7 @@ func (client *client) findWay(to walk.TileXY) []walk.TileXY {
 // walkTo walks to the middle of a tile, with twenty steps a second. It stops
 // where an exit takes the character along.
 func (client *client) walkTo(x, y int64) error {
-	if client.socket == nil {
+	if client.line == nil {
 		return errors.New("the line is cut")
 	}
 	client.mu.Lock()
@@ -364,6 +389,11 @@ func (client *client) walkTo(x, y int64) error {
 	}
 	fmt.Fprintf(client.output, "%s %d steps, %.1f s. The server corrected %d of them; the furthest correction so far is %.2f tiles.\n",
 		what, client.last-start, took.Seconds(), client.corrections-corrections, client.furthest)
+	if answers := slices.Sorted(slices.Values(client.answers)); len(answers) > 0 {
+		onTime, _ := slices.BinarySearch(answers, answers[0]+late+1)
+		fmt.Fprintf(client.output, "Of all %d answers, half came within %v and the last after %v; %d came more than %v after the fastest.\n",
+			len(answers), answers[len(answers)/2].Round(time.Millisecond), answers[len(answers)-1].Round(time.Millisecond), len(answers)-onTime, late)
+	}
 	client.mu.Unlock()
 	return client.look()
 }
@@ -390,7 +420,7 @@ func (client *client) stop(ticker *time.Ticker) error {
 func (client *client) sendStep(x, y int32) error {
 	client.mu.Lock()
 	client.last++
-	next := step{number: client.last, x: x, y: y}
+	next := step{number: client.last, x: x, y: y, sent: time.Now()}
 	client.foresee(&next)
 	client.waiting = append(client.waiting, next)
 	message := &playv1alpha1.Steps{Last: client.last}
@@ -400,12 +430,12 @@ func (client *client) sendStep(x, y int32) error {
 	client.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), patience)
 	defer cancel()
-	return write(ctx, client.socket, &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Steps{Steps: message}})
+	return write(ctx, client.line, &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Steps{Steps: message}})
 }
 
 // useExit asks for the stair or portal under the character.
 func (client *client) useExit() error {
-	if client.socket == nil {
+	if client.line == nil {
 		return errors.New("the line is cut")
 	}
 	client.mu.Lock()
@@ -416,7 +446,7 @@ func (client *client) useExit() error {
 	client.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), patience)
 	defer cancel()
-	if err := write(ctx, client.socket, message); err != nil {
+	if err := write(ctx, client.line, message); err != nil {
 		return err
 	}
 	for range 20 {
