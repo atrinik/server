@@ -172,9 +172,9 @@ func TestFloodAfterTheGoodbye(t *testing.T) {
 		return harness.metric(`atrinik_connections_ended_total{reason="bad-message",way="websocket"}`) == 1
 	})
 	begun := time.Now()
-	many := bytes.Repeat(frame(frameContinues, 0, nil), 1_000)
+	large := frame(frameContinues, 60_000, make([]byte, 60_000)) // Few frames, for slow computers.
 	for {
-		if _, err := line.Write(many); err != nil {
+		if _, err := line.Write(large); err != nil {
 			break
 		}
 	}
