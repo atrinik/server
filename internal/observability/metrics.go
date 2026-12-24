@@ -110,7 +110,7 @@ func NewRegistry(descriptors []Descriptor) (*Registry, error) {
 // one that this server does not know.
 var (
 	SentKinds     = []string{"unknown", "hello", "logged-in", "login-refused", "alive-check", "goodbye", "arrived", "pieces", "place", "sight", "positions"}
-	ReceivedKinds = []string{"unknown", "hello", "login", "resume", "token-received", "alive", "steps", "use-exit"}
+	ReceivedKinds = []string{"unknown", "hello", "login", "resume", "token-received", "alive", "steps", "use-exit", "corrections"}
 )
 
 // DefaultRegistry contains the complete M1 operational surface.

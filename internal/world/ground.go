@@ -76,7 +76,9 @@ type Spot struct {
 	Barred bool
 	// Secret: it is in a passage. Players find out only by walking into it.
 	Secret bool
-	Exits  []Exit
+	// Exits may never be told as they are: some are hidden, and nobody is told
+	// where one leads. See TakesAlong.
+	Exits []Exit
 
 	// shownIn has the rooms, or ordinary, whose pieces show this tile.
 	shownIn []int
@@ -183,6 +185,12 @@ func (level *Level) link() {
 			}
 		}
 	}
+}
+
+// TakesAlong says whether a player who sees the tile may know that an exit
+// there takes along whoever steps on it.
+func (spot *Spot) TakesAlong() bool {
+	return !spot.Secret && slices.ContainsFunc(spot.Exits, func(exit Exit) bool { return exit.Automatic && !exit.Hidden })
 }
 
 // Spot returns the door, barrier or exit of a tile, or nil.
@@ -595,7 +603,9 @@ func (surveyor *surveyor) judge(own fields) verdict {
 	case "exit":
 		found.exit = true
 		found.automatic = flag("works_when_walked_on") || number("actions_per_second") > 0
-		found.hidden = slices.ContainsFunc(rules.HiddenExits, matches)
+		// Nobody sees what no rule shows, whatever the reason.
+		found.hidden = slices.ContainsFunc(rules.HiddenExits, matches) ||
+			!slices.ContainsFunc(rules.Show, func(show twpiece.Show) bool { return matches(show.When) })
 	}
 	return found
 }
@@ -647,6 +657,9 @@ func checkRules(rules *twpiece.Rules) error {
 	conditions := slices.Concat(rules.Ground, rules.Opaque, rules.Passages, rules.HiddenExits)
 	for _, body := range rules.Bodies {
 		conditions = append(conditions, body.When)
+	}
+	for _, show := range rules.Show {
+		conditions = append(conditions, show.When)
 	}
 	for _, condition := range conditions {
 		for path, values := range condition {
