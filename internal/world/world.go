@@ -223,6 +223,13 @@ func (world *World) Piece(name Name) (Piece, bool) {
 	return piece, found
 }
 
+// IsKnown says whether a tile is in no hidden room, or in one that the player
+// has found.
+func (world *World) IsKnown(plane string, level int32, x, y int64, found []int) bool {
+	room, isHidden := world.cut.RoomAt(twpiece.Tile{Plane: plane, Layer: level, X: x, Y: y})
+	return !isHidden || slices.Contains(found, room)
+}
+
 // RoomsAt returns the hidden rooms that somebody sees from inside or from the
 // next tile, which is how one looks out of a passage.
 func (world *World) RoomsAt(position Position) []int {

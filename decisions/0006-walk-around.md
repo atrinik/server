@@ -282,7 +282,9 @@ piece are sent while in sight:
 
 - **In sight** means within 18 tiles and not behind a wall or closed door, checked from
   one centre to the other. If you see someone, they see you. Another level counts only
-  where nothing lies between.
+  where nothing lies between. A door or barrier also counts as seen when an open tile beside
+  it is, because one sees a door in a side wall before its middle. That tile must not be in a
+  hidden room that the player has not found.
 - Someone who goes out of sight stays for a quarter of a second more, so that nobody
   flickers at a corner. The browser fades them in and out.
 - A door that changes out of sight looks as last seen, or as its author drew it.

@@ -237,7 +237,7 @@ func (game *Game) tellTiles(character *character, update *Update) {
 			if x*x+y*y > (sightTiles*walk.UnitsPerTile)*(sightTiles*walk.UnitsPerTile) || !places.Shows(spot, character.found) {
 				return
 			}
-			if !grid.isSeen(eye, spot) {
+			if !grid.isSeen(eye, spot, character.found) {
 				return
 			}
 			if update.Sight != nil && len(update.Sight.Tiles) >= game.mostTiles {
@@ -286,15 +286,17 @@ func (grid *sightGrid) cell(number int32, x, y int64) world.Cell {
 
 // isSeen says whether one sees a tile, or a tile beside it from which one
 // would. A door in the side wall of a corridor is seen from the whole
-// corridor, though the wall is in the way of its middle.
-func (grid *sightGrid) isSeen(eye sight.Point, spot *world.Spot) bool {
+// corridor, though the wall is in the way of its middle. A tile in a hidden room counts only
+// if the player has found the room, or the door would hint at it.
+func (grid *sightGrid) isSeen(eye sight.Point, spot *world.Spot, found []int) bool {
 	x, y := int64(spot.X), int64(spot.Y)
 	if sight.Clear(grid, eye, sight.Center(spot.Level, x, y)) {
 		return true
 	}
 	for _, side := range [...][2]int64{{-1, 0}, {1, 0}, {0, -1}, {0, 1}} {
 		x, y := x+side[0], y+side[1]
-		if grid.Ground(spot.Level, x, y) && !grid.Opaque(spot.Level, x, y) && sight.Clear(grid, eye, sight.Center(spot.Level, x, y)) {
+		if grid.Ground(spot.Level, x, y) && !grid.Opaque(spot.Level, x, y) && sight.Clear(grid, eye, sight.Center(spot.Level, x, y)) &&
+			grid.game.options.World.IsKnown(grid.plane, spot.Level, x, y, found) {
 			return true
 		}
 	}
