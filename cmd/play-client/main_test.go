@@ -89,9 +89,10 @@ func TestLogInCutTheLineAndComeBack(t *testing.T) {
 		strings.Count(output, "Fetched 3 pieces") != 1 || strings.Count(output, "Fetched 0 pieces") != 2 {
 		t.Fatal(output, err)
 	}
-	// Through the door, round the wall and over the pad into another plane.
-	output, err = try("a long password\ngo 36 1657\ngo 38 1654\ngo nowhere\nuse\ngo 42 1652\ngo 48 1651\nlook\ngo 34 1634\ngo 42 1658\ngo 38 1658\nuse\nquit\n", "-name", "someone")
-	if err != nil || !strings.Contains(output, "tile 36,1657") || !strings.Contains(output, "there is no way that you can see") ||
+	// Through the door, round the wall, past the pad on the straight way, and then
+	// over it into another plane.
+	output, err = try("a long password\ngo 36 1657\ngo 38 1654\ngo nowhere\nuse\ngo 44 1651\ngo 52 1651\ngo 48 1651\nlook\ngo 34 1634\ngo 42 1658\ngo 38 1658\nuse\nquit\n", "-name", "someone")
+	if err != nil || !strings.Contains(output, "tile 36,1657") || !strings.Contains(output, "tile 52,1651") || !strings.Contains(output, "there is no way that you can see") ||
 		!strings.Contains(output, "Type go and a tile") || !strings.Contains(output, "Nothing happens") ||
 		!strings.Contains(output, "An exit took you along") || !strings.Contains(output, "hall, level 0, tile 37,1637") ||
 		!strings.Contains(output, "The server corrected 0 of them") {

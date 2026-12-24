@@ -59,7 +59,8 @@ type Sight struct {
 	// walking. Gone are the numbers of those who are not in sight any more.
 	Others, Moved []Other
 	Gone          []uint32
-	// Tiles are doors, and tiles that stop this player.
+	// Tiles are doors, tiles that stop this player, and exits that take players
+	// along.
 	Tiles []TileState
 }
 
@@ -77,6 +78,8 @@ type TileState struct {
 	Door    bool
 	Open    bool
 	Blocked bool
+	// TakesAlong: the player has seen an exit here that takes along whoever steps on it.
+	TakesAlong bool
 }
 
 func (update *Update) isEmpty() bool {
@@ -99,7 +102,7 @@ func (update *Update) size() int {
 		bytes += 16 + 18*len(chunk.Names)
 	}
 	if update.Sight != nil {
-		bytes += 32 + 16*len(update.Sight.Tiles) + 32*(len(update.Sight.Others)+len(update.Sight.Moved)) + 4*len(update.Sight.Gone)
+		bytes += 32 + 20*len(update.Sight.Tiles) + 32*(len(update.Sight.Others)+len(update.Sight.Moved)) + 4*len(update.Sight.Gone)
 	}
 	if update.Arrived != nil || update.Place != nil {
 		bytes += 256
@@ -238,7 +241,8 @@ func (game *Game) tellPieces(character *character, update *Update) {
 
 func chunkOf(tile Tile) Tile { return Tile{tile.Level, tile.X >> 5, tile.Y >> 5} }
 
-// tellTiles tells of doors and barriers in sight that are new or have changed.
+// tellTiles tells of doors, barriers and exits in sight that are new or have
+// changed.
 func (game *Game) tellTiles(character *character, update *Update) {
 	view, places := &character.view, game.options.World
 	view.hasMore = false
@@ -253,11 +257,10 @@ func (game *Game) tellTiles(character *character, update *Update) {
 			if x*x+y*y > (sightTiles*walk.UnitsPerTile)*(sightTiles*walk.UnitsPerTile) {
 				return
 			}
+			told, known := view.tiles[spot]
 			state, differs := game.stateOf(spot, level)
-			if !differs {
-				return
-			}
-			if told, known := view.tiles[spot]; known && told == state {
+			state.TakesAlong = told.TakesAlong || spot.TakesAlong() && grid.showsExit(eye, spot, character.found)
+			if !differs && !state.TakesAlong || known && told == state {
 				return
 			}
 			if !places.Shows(spot, character.found) || !grid.isSeen(eye, spot, character.found) {
@@ -335,6 +338,15 @@ func (grid *sightGrid) isSeen(eye sight.Point, spot *world.Spot, found []int) bo
 		}
 	}
 	return false
+}
+
+// showsExit says whether one sees the exit on a tile. That is stricter than
+// isSeen: the tile itself has to be in sight, with no closed door on it, and in
+// no hidden room that the player has not found.
+func (grid *sightGrid) showsExit(eye sight.Point, spot *world.Spot, found []int) bool {
+	x, y := int64(spot.X), int64(spot.Y)
+	return !grid.Opaque(spot.Level, x, y) && grid.game.options.World.IsKnown(grid.name, spot.Level, x, y, found) &&
+		sight.Clear(grid, eye, sight.Center(spot.Level, x, y))
 }
 
 func (grid *sightGrid) Opaque(number int32, x, y int64) bool {

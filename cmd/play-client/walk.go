@@ -295,7 +295,8 @@ func (client *client) isWay(x, y int64) (height int32, ok bool) {
 	return found.Height, !found.Solid && found.Radius == 0
 }
 
-// findWay returns the tiles from here to there, without this one.
+// findWay returns the tiles from here to there, without this one. It does not
+// lead over an exit that takes players along, unless that is where to go.
 func (client *client) findWay(to walk.TileXY) []walk.TileXY {
 	from := client.at.Tile()
 	came := map[walk.TileXY]walk.TileXY{from: from}
@@ -312,7 +313,7 @@ func (client *client) findWay(to walk.TileXY) []walk.TileXY {
 		height, _ := client.isWay(at.X, at.Y)
 		for _, side := range [...]walk.TileXY{{X: 1}, {X: -1}, {Y: 1}, {Y: -1}} {
 			next := walk.TileXY{X: at.X + side.X, Y: at.Y + side.Y}
-			if _, seen := came[next]; seen {
+			if _, seen := came[next]; seen || next != to && client.tiles[tile{client.level, next.X, next.Y}].GetTakesAlong() {
 				continue
 			}
 			if rises, ok := client.isWay(next.X, next.Y); ok && rises-height <= int32(client.arrived.GetWalking().GetMaxClimb()) {
