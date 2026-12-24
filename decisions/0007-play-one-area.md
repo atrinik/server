@@ -247,6 +247,8 @@ was busier during the runs before S1 than during those now.
   8 to 11 ms walking freely, so the goal was missed at times. Now up to four goroutines share the work of
   finding who sees whom. They only read, the loop waits for them, and it notes the results in the
   old order. So the world still has one owner, and what players are told does not depend on it.
+- So 500 players need a computer with several processor cores that nothing else takes. In these
+  runs the server could use seven.
 
 **Bodies.** Creatures and players walk through each other, as players do. Then nobody can be
 shut in by a crowd in a narrow sewer, and the browser never foresees a step that a moving

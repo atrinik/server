@@ -1,6 +1,8 @@
 package game
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"math"
 	"math/rand/v2"
@@ -793,6 +795,62 @@ func TestUnfoundRoomHidesPeople(t *testing.T) {
 		game.push(game.characters[0])
 		if one.pushX != 0 || two.pushX != 0 {
 			t.Error("pushed")
+		}
+	}
+}
+
+// It makes no difference how many goroutines look around.
+func TestLookersAgree(t *testing.T) {
+	t.Parallel()
+	play := func(lookers int) string {
+		game := newWild(t, spawnAt(place{"overworld", 0, 40.5, 1652.5}, rat()), spawnAt(place{"overworld", -1, 57.5, 1657.5}, rat()))
+		game.lookers = lookers
+		random := rand.New(rand.NewPCG(4, 4))
+		visits := make([]*Visit, 80)
+		for index := range visits {
+			visits[index] = game.Enter(session.Character(index+1), 1)
+		}
+		all := sha256.New()
+		for tick := range uint32(200) {
+			for _, visit := range visits {
+				visit.Steps(tick+1, []Direction{{int8(random.IntN(255) - 127), int8(random.IntN(255) - 127)}})
+			}
+			game.Tick()
+			for _, visit := range visits {
+				said, err := visit.Take()
+				if err != nil {
+					t.Fatal(err)
+				}
+				told, err := json.Marshal(said)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, _ = all.Write(told)
+			}
+		}
+		return string(all.Sum(nil))
+	}
+	if one := play(1); one != play(2) || one != play(mostLookers) {
+		t.Error("they do not agree")
+	}
+}
+
+func TestOnLine(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		from, to    walk.Position
+		part, parts int64
+		x, y        int64
+		isInside    bool
+	}{
+		{walk.Position{X: -3 * unit, Y: unit / 2}, walk.Position{X: unit, Y: 2 * unit}, 1, 8, -3, 0, true},
+		{walk.Position{X: -unit / 2, Y: -unit / 2}, walk.Position{X: unit / 4, Y: -5 * unit / 2}, 1, 2, -1, -2, true},
+		{walk.Position{X: -unit / 2, Y: 100}, walk.Position{X: unit / 2, Y: 300}, 1, 2, 0, 0, false},
+		{walk.Position{X: 100, Y: -2 * unit}, walk.Position{X: 300, Y: 0}, 1, 2, 0, -1, false},
+	} {
+		at, isInside := onLine(test.from, test.to, test.part, test.parts)
+		if isInside != test.isInside || at != (walk.TileXY{X: test.x, Y: test.y}) {
+			t.Errorf("%+v: %v %v", test, at, isInside)
 		}
 	}
 }

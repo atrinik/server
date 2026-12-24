@@ -5,6 +5,7 @@ package game
 
 import (
 	"context"
+	"runtime"
 	"slices"
 	"sync"
 	"time"
@@ -95,7 +96,9 @@ type Game struct {
 	// mistake, and grids is what the other goroutines work with.
 	glances [][]glance
 	failed  []bool
-	grids   [3]*sightGrid
+	grids   [mostLookers - 1]*sightGrid
+	// lookers is how many goroutines look.
+	lookers int
 	wants   []*character
 
 	// known and moved are room to work for tellOthers.
@@ -114,7 +117,7 @@ func New(options Options) *Game {
 		panic(err)
 	}
 	game := &Game{options: options, walker: walker, pusher: pusher, mostOthers: 200, areas: make(map[area][]*character), doors: make(map[*world.Spot]uint32), mostTiles: 512,
-		dens: make(map[area][]*den), gaits: make(map[float64]*gait)}
+		dens: make(map[area][]*den), gaits: make(map[float64]*gait), lookers: min(runtime.GOMAXPROCS(0), mostLookers)}
 	game.populate(options.World.Spawns())
 	return game
 }

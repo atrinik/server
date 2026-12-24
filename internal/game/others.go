@@ -2,7 +2,6 @@ package game
 
 import (
 	"math"
-	"runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -22,6 +21,9 @@ const (
 	apart      = 2 * BodyRadius
 	apartStep  = 0.04
 	apartTicks = 5 * ticksPerSecond
+
+	// mostLookers is how many goroutines find who sees whom, at most.
+	mostLookers = 4
 )
 
 // Other is somebody else, or where they are now. In a crowd there are very
@@ -223,7 +225,7 @@ func abs(value int32) int32 { return max(value, -value) }
 // nothing, so a few goroutines share it while the loop waits. What they found is
 // then noted in the usual order, so it does not matter how many they are.
 func (game *Game) look() {
-	const most, least = 4, 32 // goroutines, and players for more than one
+	const least = 32 // players for more than one goroutine
 	for len(game.glances) < len(game.characters) {
 		game.glances = append(game.glances, nil)
 	}
@@ -236,7 +238,7 @@ func (game *Game) look() {
 	}
 	var workers sync.WaitGroup
 	if len(game.characters) >= least {
-		for index := range min(runtime.GOMAXPROCS(0), most) - 1 {
+		for index := range game.lookers - 1 {
 			workers.Go(func() { work(&game.grids[index]) })
 		}
 	}
