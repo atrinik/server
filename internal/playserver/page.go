@@ -56,18 +56,26 @@ func (server *Server) servePage(response http.ResponseWriter, request *http.Requ
 		http.Error(response, "only GET is possible", http.StatusMethodNotAllowed)
 		return
 	}
-	switch server.countRequest(response, request) {
+	source, status := server.countRequest(response, request)
+	switch status {
 	case http.StatusBadRequest:
-		http.Error(response, "unknown address", http.StatusBadRequest)
+		http.Error(response, "unknown address", status)
 		return
 	case http.StatusTooManyRequests:
-		http.Error(response, "too many requests", http.StatusTooManyRequests)
+		http.Error(response, "too many requests", status)
 		return
 	}
 	if !server.isListedHost(request) {
 		http.Error(response, "the server has no page at this address; its operator can allow it", http.StatusForbidden)
 		return
 	}
+	if inAll, forSource := server.downloads.Enter(source); !inAll || !forSource {
+		server.limited("page-downloads")
+		header.Set("Retry-After", "1")
+		http.Error(response, "too many downloads at once", http.StatusTooManyRequests)
+		return
+	}
+	defer server.downloads.Leave(source)
 	name := strings.TrimPrefix(request.URL.Path, "/")
 	if name == "" {
 		name = pageStart
@@ -107,8 +115,8 @@ func (server *Server) servePage(response http.ResponseWriter, request *http.Requ
 // of it. The folder is opened each time, so that it can be replaced.
 func openPageFile(folder, name string) (*os.File, fs.FileInfo, error) {
 	// Hidden files, such as .git, are there by mistake. Windows gives the other
-	// two characters a meaning.
-	if !fs.ValidPath(name) || strings.HasPrefix(name, ".") || strings.Contains(name, "/.") || strings.ContainsAny(name, "\\:\x00") {
+	// characters a meaning: GIT~1 can be another name for .git.
+	if !fs.ValidPath(name) || strings.HasPrefix(name, ".") || strings.Contains(name, "/.") || strings.ContainsAny(name, "\\:~\x00") {
 		return nil, nil, fs.ErrNotExist
 	}
 	root, err := os.OpenRoot(folder)

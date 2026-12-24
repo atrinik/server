@@ -305,7 +305,7 @@ func TestNothingBesideThePage(t *testing.T) {
 	for _, path := range []string{
 		"/../secret", "/%2e%2e/secret", "/..%2fsecret", "/assets/../../secret", "/assets/%2e%2e/%2e%2e/secret", "/..%5csecret", `/..\secret`, "/assets/..%5c..%5csecret",
 		"//secret", "/" + secret, "/%2f" + strings.TrimPrefix(filepath.ToSlash(secret), "/"), "/link.txt", "/up/secret", "/up/page/index.html",
-		"/.env", "/.git/config", "/art/.hidden", "/%2eenv", "/./index.html", "/assets/../index.html", "/secret%00", "/index.html%00.js", "/index.html::$DATA", "/C:/secret",
+		"/.env", "/.git/config", "/art/.hidden", "/%2eenv", "/./index.html", "/assets/../index.html", "/secret%00", "/index.html%00.js", "/index.html::$DATA", "/C:/secret", "/GIT~1/config",
 		"/assets", "/assets/", "/art/", "/index.html/", "/missing", "/CON", "/v1/secret", "/v1/", "/v1/../secret", "*", "http://page.example/../secret",
 	} {
 		if status, body := get(path); status < 400 || status >= 500 || strings.Contains(body, "secret") || strings.Contains(body, "start") {
@@ -323,7 +323,50 @@ func TestNothingBesideThePage(t *testing.T) {
 	}
 }
 
-// slowly reads a large file for longer than an answer may otherwise take.
+// Behind a proxy, connections are not counted by address, so this must be.
+func TestOneAddressCannotHoldAllConnections(t *testing.T) {
+	t.Parallel()
+	folder := makePage(t)
+	if err := os.WriteFile(filepath.Join(folder, "large.ogg"), make([]byte, 24<<20), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	harness := startWith(t, listen(t, "127.0.0.1:0"), func(options *Options) {
+		options.Page, options.Proxies = folder, []netip.Addr{netip.MustParseAddr("127.0.0.1")}
+	})
+	ask := func(player string) (int, io.Closer) {
+		t.Helper()
+		line, err := net.Dial("tcp", harness.address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = line.SetDeadline(time.Now().Add(longTime))
+		_, _ = io.WriteString(line, "GET /large.ogg HTTP/1.1\r\nHost: page.example\r\nX-Forwarded-For: "+player+"\r\n\r\n")
+		response, err := http.ReadResponse(bufio.NewReader(line), nil) // Not the file itself.
+		if err != nil {
+			t.Fatal(err)
+		}
+		return response.StatusCode, line
+	}
+	for range addressPageDownloads {
+		status, line := ask("192.0.2.1")
+		defer line.Close()
+		if status != http.StatusOK {
+			t.Fatal(status)
+		}
+	}
+	for player, want := range map[string]int{"192.0.2.1": http.StatusTooManyRequests, "192.0.2.2": http.StatusOK} {
+		status, line := ask(player)
+		_ = line.Close()
+		if status != want {
+			t.Error(player, status)
+		}
+	}
+	if refused := harness.metric(`atrinik_limits_reached_total{limit="page-downloads"}`); refused != 1 {
+		t.Error("refused:", refused)
+	}
+}
+
+// The time to write counts for each part of a file.
 func TestSlowBrowserGetsTheWholeFile(t *testing.T) {
 	t.Parallel()
 	folder := makePage(t)
@@ -333,12 +376,13 @@ func TestSlowBrowserGetsTheWholeFile(t *testing.T) {
 	}
 	for _, check := range []struct {
 		name  string
-		pause time.Duration // after each of 64 parts
+		sleep time.Duration // at first
+		pause time.Duration // before each of 64 parts
 		whole bool
-	}{{"slow", 110 * time.Millisecond, true}, {"asleep", 3 * time.Second, false}} {
+	}{{"slow", 0, 110 * time.Millisecond, true}, {"asleep", 5 * time.Second, 0, false}} {
 		t.Run(check.name, func(t *testing.T) {
 			t.Parallel()
-			harness := startWith(t, listen(t, "127.0.0.1:0"), func(options *Options) { options.Page = folder; options.Limits.Write = time.Second })
+			harness := startWith(t, listen(t, "127.0.0.1:0"), func(options *Options) { options.Page = folder; options.Limits.Write = 2 * time.Second })
 			line, err := net.Dial("tcp", harness.address)
 			if err != nil {
 				t.Fatal(err)
@@ -351,6 +395,7 @@ func TestSlowBrowserGetsTheWholeFile(t *testing.T) {
 				t.Fatal(err)
 			}
 			got, started := int64(0), time.Now()
+			time.Sleep(check.sleep)
 			for err == nil {
 				time.Sleep(check.pause)
 				var count int64

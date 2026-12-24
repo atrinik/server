@@ -36,6 +36,11 @@ const (
 	spareConnections        = 1024
 	spareAddressConnections = 64
 
+	// Files of the page being sent at once. Slow browsers can take long, and
+	// must leave room for whoever wants to play. A page asks for about 30.
+	pageDownloads        = spareConnections / 2
+	addressPageDownloads = 64
+
 	rememberedKeys = 16_384
 
 	// goodbyeTime is how long a browser may take to answer the goodbye.
@@ -120,6 +125,7 @@ type Server struct {
 	failedNames   *limit.Buckets[loginName]
 	failedSources *limit.Buckets[netip.Prefix]
 	pieceRequests *limit.Buckets[netip.Prefix]
+	downloads     *limit.Counter[netip.Prefix] // files of the page
 
 	// base ends when connections must end at once.
 	base    context.Context
@@ -151,6 +157,7 @@ func New(options Options) *Server {
 		failedNames:   limit.NewBuckets[loginName](limits.FailedLoginsPerName, time.Minute, rememberedKeys),
 		failedSources: limit.NewBuckets[netip.Prefix](limits.FailedLoginsPerSource, time.Minute, rememberedKeys),
 		pieceRequests: limit.NewBucketsWithBurst[netip.Prefix](limits.PieceRequests, float64(limits.PieceRequestsPerSecond), rememberedKeys),
+		downloads:     limit.NewCounter[netip.Prefix](pageDownloads, addressPageDownloads),
 		stopping:      make(chan struct{}),
 	}
 	server.base, server.abandon = context.WithCancel(context.Background())

@@ -20,7 +20,13 @@ A web proxy that you already have can do the part with the certificate: see [Beh
 
 ## 1. The files
 
-All in one folder, here `/srv/atrinik`:
+The server gets a user of its own, and all is in one folder, here `/srv/atrinik`:
+
+```sh
+sudo useradd --system --home-dir /srv/atrinik --shell /usr/sbin/nologin atrinik
+sudo install -d -o "$USER" /srv/atrinik
+sudo install -d -o atrinik -m 0700 /srv/atrinik/data
+```
 
 | | From |
 | --- | --- |
@@ -28,7 +34,7 @@ All in one folder, here `/srv/atrinik`:
 | `world.twpack` | `python3 -m tools.world_conversion` in a release of [`atrinik/content`](https://github.com/atrinik/content) |
 | `page/` | [`atrinik/web-client`](https://github.com/atrinik/web-client), built as below |
 | `certificate/` | Step 2 |
-| `data/` | The server makes it, for the accounts |
+| `data/` | Made above. The server keeps the accounts there |
 
 For the page, first pack the art of the same content release, as the web client's README says under
 "The new server". Then, in its folder `web/`:
@@ -61,6 +67,12 @@ install -o atrinik -m 0600 "$RENEWED_LINEAGE/fullchain.pem" "$to/fullchain.pem.n
 install -o atrinik -m 0600 "$RENEWED_LINEAGE/privkey.pem" "$to/privkey.pem.new"
 mv "$to/fullchain.pem.new" "$to/fullchain.pem"
 mv "$to/privkey.pem.new" "$to/privkey.pem"
+```
+
+Run it once by hand for the certificate that is already there:
+
+```sh
+sudo RENEWED_LINEAGE=/etc/letsencrypt/live/play.example.org /etc/letsencrypt/renewal-hooks/deploy/atrinik
 ```
 
 The server looks once a minute and needs no restart. Its log says `certificate.renewed`, or
@@ -172,11 +184,11 @@ location / {
 
 | What you see | Why |
 | --- | --- |
-| The browser finds no server | The name leads elsewhere, or port 443 is not open |
+| The browser finds no server | The name leads elsewhere, port 443 is not open, or the link starts with `http://` instead of `https://` |
 | The browser warns about the certificate | It is for another name, or lacks those between it and the authority |
 | "the server has no page at this address" | The address bar and `-allow-origin` differ, or the proxy changes `Host` |
 | The page shows, but logging in fails at once | `server=` in the link is not `wss://`, the page's name and `/v1/play` |
-| "Client sent an HTTP request to an HTTPS server" | The link starts with `http://` |
+| "Client sent an HTTP request to an HTTPS server" | The link has a port, but starts with `http://` instead of `https://` |
 | The proxy answers 502 | `-proxy` is not the address the proxy connects from; the log says `proxy.stranger` |
 | Everything is refused with 400 behind a proxy | It does not send `X-Forwarded-For`; the log says `proxy.no-address` |
 

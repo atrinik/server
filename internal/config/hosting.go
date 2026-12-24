@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"net/netip"
+	"net/url"
 	"strings"
 )
 
@@ -44,6 +45,14 @@ func (hosting HostingConfig) validate(listenAddress string, origins []string) er
 	if (hasCertificate || hasProxy) && len(origins) == 0 {
 		return errors.New("a certificate or a proxy needs the address of the page: -allow-origin https://play.example.org")
 	}
+	if hasCertificate || hasProxy {
+		for _, origin := range origins {
+			// Only a page of the player's own computer needs no encryption.
+			if page, err := url.Parse(origin); err == nil && page.Scheme == "http" && !isThisComputer(page.Hostname()) {
+				return errors.New("a page for other computers must be allowed with https://, or passwords could cross the network unprotected")
+			}
+		}
+	}
 	if len(hosting.Proxies) > maximumProxies {
 		return errors.New("there are too many proxy addresses")
 	}
@@ -57,6 +66,11 @@ func (hosting HostingConfig) validate(listenAddress string, origins []string) er
 		}
 	}
 	return nil
+}
+
+func isThisComputer(host string) bool {
+	address, err := netip.ParseAddr(host)
+	return host == "localhost" || (err == nil && address.Unmap().IsLoopback())
 }
 
 // ProxyAddresses returns the proxy's addresses. The settings must be valid.

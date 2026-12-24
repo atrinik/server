@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"math"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -57,24 +58,24 @@ func (server *Server) serveInfo(response http.ResponseWriter, request *http.Requ
 }
 
 // countRequest counts a request for a piece or a file of the page. It returns
-// the status to refuse it with, or 200.
-func (server *Server) countRequest(response http.ResponseWriter, request *http.Request) int {
+// whose it is, and the status to refuse it with, or 200.
+func (server *Server) countRequest(response http.ResponseWriter, request *http.Request) (netip.Prefix, int) {
 	source, err := server.source(request)
 	if err != nil {
-		return http.StatusBadRequest
+		return source, http.StatusBadRequest
 	}
 	if wait, ok := server.pieceRequests.Take(source, time.Now()); !ok {
 		server.limited("piece-requests")
 		response.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
-		return http.StatusTooManyRequests
+		return source, http.StatusTooManyRequests
 	}
-	return http.StatusOK
+	return source, http.StatusOK
 }
 
 func (server *Server) servePiece(response http.ResponseWriter, request *http.Request) {
 	defer server.containRequest()
 	result := func(result string) { server.count("atrinik_piece_requests_total", 1, "result", result) }
-	switch server.countRequest(response, request) {
+	switch _, status := server.countRequest(response, request); status {
 	case http.StatusBadRequest:
 		result("rejected")
 		http.Error(response, "unknown address", http.StatusBadRequest)

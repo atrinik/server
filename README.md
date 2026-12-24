@@ -122,6 +122,7 @@ The messages are those of
   two is unencrypted, and the log warns of that. The proxy must pass on `Host` unchanged and
   put the player's address last in `X-Forwarded-For`, because the limits count by it.
 - **`-page`** serves the built web client from a folder, only at the addresses of pages that may connect.
+  One address can load 64 of its files at once.
 - **Only known pages can connect.** Without a setting these are pages at `localhost`,
   `127.0.0.1` and `[::1]` with the server's own port. `-allow-origin=http://localhost:5173`
   names another page and replaces these; repeat it for more. With a certificate or a proxy, it is
