@@ -91,7 +91,7 @@ func (game *Game) push(one *character) {
 		}
 		x, y := float64(two.at.X-one.at.X), float64(two.at.Y-one.at.Y)
 		away := math.Hypot(x, y)
-		if away >= reach {
+		if away >= reach || !game.mayPush(one, two) {
 			return
 		}
 		if away == 0 {
@@ -107,6 +107,17 @@ func (game *Game) push(one *character) {
 		two.pushX += x * strength
 		two.pushY += y * strength
 	})
+}
+
+// mayPush says whether two people so close together know of each other. Being
+// pushed by somebody unseen would show that a secret passage or room is there.
+// No wall is thin enough to stand this close on both sides of it.
+func (game *Game) mayPush(one, two *character) bool {
+	grid := &sightGrid{game: game, plane: one.plane}
+	places, from, to := game.options.World, one.at.Tile(), two.at.Tile()
+	return !grid.isInWall(one) && !grid.isInWall(two) &&
+		places.IsKnown(one.plane, two.level, to.X, to.Y, one.found) &&
+		places.IsKnown(one.plane, one.level, from.X, from.Y, two.found)
 }
 
 // standApart moves a character a little to where it was pushed. That never

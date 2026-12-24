@@ -481,6 +481,21 @@ func TestStandingApart(t *testing.T) {
 	}
 }
 
+// Somebody just inside a secret passage does not push whoever stands before it.
+func TestNobodyUnseenPushes(t *testing.T) {
+	t.Parallel()
+	player := enter(t)
+	player.game.Enter(2, 2)
+	player.put("overworld", -1, 59.75, 1658.5)
+	hidden := player.game.find(2)
+	hidden.putAt(place{"overworld", -1, 60.125, 1658.5})
+	for range apartTicks {
+		if player.tick(); player.me().at.X != int64(59.75*unit) || hidden.at.X != int64(60.125*unit) {
+			t.Fatal(player.me().at, hidden.at)
+		}
+	}
+}
+
 func TestManyComeInSeveralTicks(t *testing.T) {
 	t.Parallel()
 	game := newGame(t)
