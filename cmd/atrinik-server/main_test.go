@@ -114,7 +114,7 @@ func TestAddAccountAndServe(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	arguments := []string{"-state", "data", "-listen", address, "-pack", pack}
+	arguments := []string{"-state", "data", "-listen", address, "-pack", pack, "-art-release", "v4.5.6", "-piece-requests", "3", "-piece-requests-per-second", "1"}
 	if err := serve(t.Context(), arguments, io.Discard, io.Discard); err == nil {
 		t.Fatal("served on an address in use")
 	}
@@ -132,6 +132,31 @@ func TestAddAccountAndServe(t *testing.T) {
 		}
 		if time.Now().After(deadline) {
 			t.Fatal("the server does not answer")
+		}
+	}
+	get := func(path string) (int, string) {
+		request, err := http.NewRequest(http.MethodGet, "http://"+address+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("Origin", "http://"+address)
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		body, err := io.ReadAll(response.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return response.StatusCode, string(body)
+	}
+	if _, info := get("/v1/info"); !strings.Contains(info, "v4.5.6") {
+		t.Fatal(info)
+	}
+	for range 3 {
+		if status, _ := get("/v1/pieces/" + strings.Repeat("0", 32)); status != http.StatusNotFound {
+			t.Fatal(status)
 		}
 	}
 	if err := add("Another", "a long password"); err != nil { // Beside the running server.

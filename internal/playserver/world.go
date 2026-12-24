@@ -91,9 +91,9 @@ func (connection *connection) leaveOut(steps *playv1alpha1.Steps) *ending {
 	}}})
 }
 
-// allowPage lets the listed pages read an answer. A browser names the page
-// only if it comes from another address than the server; whatever names a page
-// that is not listed is refused.
+// allowPage lets only the listed pages read an answer. A browser does not name
+// the page if it has the same address as the request. Then that address must be
+// a listed one, as any name can be made to point to this computer.
 func (server *Server) allowPage(response http.ResponseWriter, request *http.Request) bool {
 	response.Header().Set("Vary", "Origin, Accept-Encoding")
 	response.Header().Set("X-Content-Type-Options", "nosniff")
@@ -103,9 +103,13 @@ func (server *Server) allowPage(response http.ResponseWriter, request *http.Requ
 		return false
 	}
 	switch origins := request.Header.Values("Origin"); {
-	case len(origins) == 0:
+	case len(origins) == 0 && slices.ContainsFunc(server.options.Origins, func(origin string) bool {
+		_, host, _ := strings.Cut(origin, "://")
+		return host == request.Host
+	}):
 	case len(origins) == 1 && slices.Contains(server.options.Origins, origins[0]):
 		response.Header().Set("Access-Control-Allow-Origin", origins[0])
+		response.Header().Set("Access-Control-Expose-Headers", "Retry-After")
 	default:
 		http.Error(response, "this page may not connect", http.StatusForbidden)
 		return false
@@ -114,6 +118,7 @@ func (server *Server) allowPage(response http.ResponseWriter, request *http.Requ
 }
 
 func (server *Server) serveInfo(response http.ResponseWriter, request *http.Request) {
+	defer server.containRequest()
 	if !server.allowPage(response, request) {
 		return
 	}
@@ -125,6 +130,7 @@ func (server *Server) serveInfo(response http.ResponseWriter, request *http.Requ
 }
 
 func (server *Server) servePiece(response http.ResponseWriter, request *http.Request) {
+	defer server.containRequest()
 	result := func(result string) { server.count("atrinik_piece_requests_total", 1, "result", result) }
 	remote, err := netip.ParseAddrPort(request.RemoteAddr)
 	if err != nil {

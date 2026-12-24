@@ -89,6 +89,18 @@ CELLAR = "\n" * 24 + """
 FIELD = "\n" + "\n".join(["." * SIZE] * SIZE)
 HALL = "\n" + "\n".join(["," * 8] * 8)
 
+# One thing of each kind that is shown for each reason why it must not be. If a
+# rule forgets a reason, a picture with "secret" in its name gets into a piece.
+SECRETS = []
+for kind in ("floor", "misc", "door", "gate"):
+    for reason, value in (("is_invisible", True), ("is_secret", True), ("is_hidden_from_players", True),
+                          ("cannot_be_picked_up", False)):
+        for animated in (False, True):
+            name = f"{kind}_{reason}{'_animated' if animated else ''}"
+            SECRETS.append(name)
+            DEFINITIONS[name] = {"layer": "item", "kind": kind, "image": f"secret_{name}", "is_animated": animated,
+                                 "cannot_be_picked_up": True, reason: value}
+
 LEGEND = {
     ".": ("grass",), "@": ("grass",), ",": ("stone",), "#": ("stone", "wall"), "%": ("stone", "false_wall"),
     "_": ("grass", "planks"), "D": ("grass", "door"), "~": ("water",), "T": ("grass", "tree"),
@@ -106,7 +118,7 @@ def write(path, value):
     path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
 
 
-def chunks(root, plane, level, picture, cx=CX, zone=None):
+def chunks(root, plane, level, picture, cx=CX, zone=None, more=()):
     lines = picture.split("\n")[1:]
     for part in range((max(map(len, lines)) + SIZE - 1) // SIZE):
         rows, objects = [], []
@@ -120,6 +132,8 @@ def chunks(root, plane, level, picture, cx=CX, zone=None):
                     portal = {"portal": PORTALS[sign]} if sign in PORTALS else {}
                     objects.append({"at": [x, y], "proto": proto, **portal})
             rows.append(row)
+        if part == 0:
+            objects += [{"at": [index, SIZE - 1], "proto": proto} for index, proto in enumerate(more)]
         used = sorted({name for row in rows for name in row} - {"."})
         terrain = {"floor": {"palette": {sign: name for name, sign in NAMES.items() if sign in used}, "rows": rows}}
         if zone:
@@ -174,7 +188,7 @@ def main():
         {"id": "town", "parent": "island", "name": "Test Town"},
         {"id": "cellar", "name": "Secret Cellar", "properties": {"sky_above": "closed"}},
     ]})
-    chunks(root, "overworld", 0, MEADOW)
+    chunks(root, "overworld", 0, MEADOW, more=SECRETS)
     chunks(root, "overworld", 0, FIELD, cx=CX + 5)
     chunks(root, "overworld", -1, CELLAR, zone="cellar")
     chunks(root, "hall", 0, HALL)

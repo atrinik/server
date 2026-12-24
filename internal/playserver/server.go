@@ -33,8 +33,8 @@ const Path = "/v1/play"
 const (
 	// Connections beyond the limits that may exist for a moment, to be told
 	// that the server is full or before they say what they want.
-	spareConnections        = 64
-	spareAddressConnections = 8
+	spareConnections        = 1024
+	spareAddressConnections = 64
 
 	rememberedKeys = 16_384
 
@@ -294,6 +294,19 @@ func (server *Server) contain() {
 		return
 	}
 	server.count("atrinik_connections_ended_total", 1, "way", "websocket", "reason", "internal-error")
+	server.reportPanic()
+}
+
+// containRequest does the same for a request. It has no answer then.
+func (server *Server) containRequest() {
+	if recover() == nil {
+		return
+	}
+	server.reportPanic()
+	panic(http.ErrAbortHandler)
+}
+
+func (server *Server) reportPanic() {
 	server.options.Logger.Event(context.Background(), slog.LevelError, "network", "connection.panic",
 		"a connection ended because of a mistake in the server", observability.String("diagnostic-id", panicPlace()))
 }

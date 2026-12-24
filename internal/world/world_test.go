@@ -122,8 +122,8 @@ func TestHiddenRoomIsNotToldElsewhere(t *testing.T) {
 		t.Fatal("tiles in the room:", inside)
 	}
 	for name, piece := range world.pieces {
-		if strings.Contains(string(piece.Plain), "secret_trap") || strings.Contains(string(piece.Plain), "Cellar") {
-			t.Error("a piece gives away a trap or the name of a zone:", name)
+		if strings.Contains(strings.ReplaceAll(string(piece.Plain), "secret_treasure", ""), "secret") || strings.Contains(string(piece.Plain), "Cellar") {
+			t.Error("a piece gives away something hidden or the name of a zone:", name)
 		}
 		if strings.Contains(string(piece.Plain), "secret_treasure") && !slices.Contains(secret, name) {
 			t.Error("an ordinary piece shows what is in the hidden room:", name)
@@ -195,6 +195,14 @@ func TestRefusesDamagedPacks(t *testing.T) {
 			t.Error("loaded:", name)
 		}
 	}
+	// Only a full check compares the name with the content.
+	path := filepath.Join(directory, strings.Repeat("0", 64)+".twpack")
+	if err := os.WriteFile(path, good, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(t.Context(), path); err == nil {
+		t.Error("loaded a pack without checking it")
+	}
 	if _, err := Load(t.Context(), filepath.Join(directory, "missing.twpack")); err == nil {
 		t.Error("loaded a file that is not there")
 	}
@@ -202,6 +210,26 @@ func TestRefusesDamagedPacks(t *testing.T) {
 	end()
 	if _, err := Load(ended, testPack); err == nil {
 		t.Error("went on after the end")
+	}
+}
+
+func TestRefusesWhatBrowsersCannotBeTold(t *testing.T) {
+	t.Parallel()
+	world := loadTown(t)
+	const last = 1<<31/1024/ChunkTiles - 1
+	piece := world.cut.Pieces[0]
+	for _, test := range []struct {
+		plane  string
+		cx, cy int64
+		fits   bool
+	}{
+		{"overworld", last, -last - 1, true}, {"overworld", last + 1, 0, false}, {"overworld", 0, last + 1, false},
+		{"overworld", -last - 2, 0, false}, {"overworld", 0, -last - 2, false}, {strings.Repeat("a", 4096), 0, 0, false},
+	} {
+		piece.Plane, piece.CX, piece.CY = test.plane, test.cx, test.cy
+		if err := world.add([]twpiece.Placed{piece}, ordinary); (err == nil) != test.fits {
+			t.Errorf("%.20s %d,%d: %v", test.plane, test.cx, test.cy, err)
+		}
 	}
 }
 

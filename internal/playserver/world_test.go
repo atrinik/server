@@ -4,6 +4,8 @@ import (
 	"compress/gzip"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -184,7 +186,10 @@ func TestPieceRequests(t *testing.T) {
 		t.Fatal("the packed piece is different", err)
 	}
 	// A page of the server's own address is not named by the browser.
-	response, _ = harness.get(PiecesPath+name, func(request *http.Request) { request.Header.Del("Origin") })
+	response, _ = harness.get(PiecesPath+name, func(request *http.Request) {
+		request.Header.Del("Origin")
+		request.Host = strings.TrimPrefix(testOrigin, "http://")
+	})
 	if response.StatusCode != http.StatusOK || response.Header.Get("Access-Control-Allow-Origin") != "" {
 		t.Fatal(response.Status, response.Header)
 	}
@@ -196,23 +201,61 @@ func TestPieceRequests(t *testing.T) {
 		}
 	}
 	for _, path := range []string{PiecesPath + name, InfoPath} {
-		for want, change := range map[int]func(*http.Request){
-			http.StatusForbidden:        func(request *http.Request) { request.Header.Set("Origin", "http://other.example") },
-			http.StatusMethodNotAllowed: func(request *http.Request) { request.Method = http.MethodPost },
+		for _, wrong := range []struct {
+			status int
+			change func(*http.Request)
+		}{
+			{http.StatusForbidden, func(request *http.Request) { request.Header.Set("Origin", "http://other.example") }},
+			// Some other name that points to this computer.
+			{http.StatusForbidden, func(request *http.Request) { request.Header.Del("Origin"); request.Host = "other.example" }},
+			{http.StatusForbidden, func(request *http.Request) { request.Header.Add("Origin", testOrigin) }},
+			{http.StatusMethodNotAllowed, func(request *http.Request) { request.Method = http.MethodPost }},
 		} {
-			response, _ := harness.get(path, change)
-			if response.StatusCode != want || response.Header.Get("Access-Control-Allow-Origin") != "" {
+			response, _ := harness.get(path, wrong.change)
+			if response.StatusCode != wrong.status || response.Header.Get("Access-Control-Allow-Origin") != "" {
 				t.Fatal(path, response.Status, response.Header)
 			}
 		}
 	}
-	for result, want := range map[string]int{"accepted": 3, "not-found": 9, "rejected": 2} {
+	for result, want := range map[string]int{"accepted": 3, "not-found": 9, "rejected": 4} {
 		if got := harness.metric(`atrinik_piece_requests_total{result="` + result + `"}`); got != want {
 			t.Errorf("%s: %d", result, got)
 		}
 	}
 	if sent := harness.metric("atrinik_piece_bytes_total"); sent != 2*len(plain)+len(packed) {
 		t.Error("bytes:", sent)
+	}
+}
+
+func TestMistakeInARequestIsNoticed(t *testing.T) {
+	t.Parallel()
+	harness := start(t, nil)
+	options := harness.server.options
+	options.World = nil
+	request := httptest.NewRequest(http.MethodGet, PiecesPath+strings.Repeat("0", 32), nil)
+	request.Header.Set("Origin", testOrigin)
+	defer func() {
+		if recover() != http.ErrAbortHandler {
+			t.Error("the request got an answer")
+		}
+		if log := harness.log.String(); !strings.Contains(log, "connection.panic") || !strings.Contains(log, "world.go:") {
+			t.Error(log)
+		}
+	}()
+	New(options).serveHTTP(httptest.NewRecorder(), request)
+}
+
+func TestAddressesAreForgotten(t *testing.T) {
+	t.Parallel()
+	requests := start(t, nil).server.pieceRequests
+	requests.Take(netip.MustParsePrefix("192.0.2.1/32"), time.Now())
+	if requests.Count() != 1 {
+		t.Fatal("nothing is remembered")
+	}
+	for deadline := time.Now().Add(longTime); requests.Count() != 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("an address is remembered for good")
+		}
 	}
 }
 
@@ -236,7 +279,7 @@ func TestTooManyPieceRequests(t *testing.T) {
 			continue
 		}
 		refused++
-		if wait, err := strconv.Atoi(response.Header.Get("Retry-After")); err != nil || wait != 1 || response.Header.Get("Access-Control-Allow-Origin") != testOrigin {
+		if wait, err := strconv.Atoi(response.Header.Get("Retry-After")); err != nil || wait != 1 || response.Header.Get("Access-Control-Expose-Headers") != "Retry-After" || response.Header.Get("Access-Control-Allow-Origin") != testOrigin {
 			t.Fatal(response.Header)
 		}
 	}

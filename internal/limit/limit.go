@@ -107,6 +107,13 @@ func (buckets *Buckets[Key]) Expire(now time.Time) {
 	}
 }
 
+// Count returns how many keys are remembered.
+func (buckets *Buckets[Key]) Count() int {
+	buckets.mu.Lock()
+	defer buckets.mu.Unlock()
+	return len(buckets.buckets)
+}
+
 // Counter limits how many exist at once, in all and for each key.
 type Counter[Key comparable] struct {
 	total  int
