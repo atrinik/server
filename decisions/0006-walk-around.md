@@ -336,6 +336,10 @@ someone has looked at the list.
 Creatures, items, players, chests, levers, doors and everything that differs from a
 piece are sent while in sight:
 
+- **Exits that take players along by themselves** are said to be such once the player has seen their
+  tile, so that a clicked way does not lead over them by accident. That is `Tile.takes_along`. The server says nothing of
+  hidden exits, of those in walls that let people pass or behind a closed door, and never where one leads. The pieces
+  do not say it, because they tell of a whole chunk at once.
 - **In sight** means within 18 tiles and not behind a wall or closed door, checked from
   one centre to the other. If you see someone, they see you. Another level counts only
   where nothing lies between. A door or barrier also counts as seen when an open tile beside
@@ -440,7 +444,8 @@ says where the player now is. If the pieces are there, as with stairs in a house
 picture goes on; otherwise it fades until they are.
 
 **Clicking on a place** lets the browser find the way over the pieces it has and walk
-there with ordinary steps. The server needs no path finding for players.
+there with ordinary steps. The server needs no path finding for players. The way leads round the exits that the
+server has marked, unless the player clicked on one.
 
 **Players who meet** pass through each other. Two who stand still closer than 0.6 tiles
 are moved apart slowly, never into a wall or a secret passage or down a ledge, and for at most five

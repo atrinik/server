@@ -76,7 +76,9 @@ type Spot struct {
 	Barred bool
 	// Secret: it is in a passage. Players find out only by walking into it.
 	Secret bool
-	Exits  []Exit
+	// Exits may never be told as they are: some are hidden, and nobody is told
+	// where one leads. See TakesAlong.
+	Exits []Exit
 
 	// shownIn has the rooms, or ordinary, whose pieces show this tile.
 	shownIn []int
@@ -183,6 +185,12 @@ func (level *Level) link() {
 			}
 		}
 	}
+}
+
+// TakesAlong says whether a player who sees the tile may know that an exit
+// there takes along whoever steps on it.
+func (spot *Spot) TakesAlong() bool {
+	return !spot.Secret && slices.ContainsFunc(spot.Exits, func(exit Exit) bool { return exit.Automatic && !exit.Hidden })
 }
 
 // Spot returns the door, barrier or exit of a tile, or nil.
