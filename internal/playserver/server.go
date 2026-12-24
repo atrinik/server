@@ -45,6 +45,10 @@ const (
 
 	rememberedKeys = 16_384
 
+	// reportsEvery is less than the minute after which a browser reports its
+	// corrections, because one report can take longer to arrive than the next.
+	reportsEvery = 30 * time.Second
+
 	// goodbyeTime is how long a browser may take to answer the goodbye.
 	goodbyeTime = 3 * time.Second
 
@@ -151,6 +155,8 @@ type Server struct {
 
 	sent, received traffic
 	dropped        observability.Count
+	corrections    [4]observability.Count // by size
+	reportsEvery   time.Duration          // between two reports of corrections that count
 
 	mu      sync.Mutex
 	stopped bool
@@ -175,11 +181,15 @@ func New(options Options) *Server {
 		pieceRequests: limit.NewBucketsWithBurst[netip.Prefix](limits.PieceRequests, float64(limits.PieceRequestsPerSecond), rememberedKeys),
 		downloads:     limit.NewCounter[netip.Prefix](pageDownloads, addressPageDownloads),
 		stopping:      make(chan struct{}),
+		reportsEvery:  reportsEvery,
 	}
 	server.base, server.abandon = context.WithCancel(context.Background())
 	server.sent = newTraffic(options.Metrics, "out", "sent", observability.SentKinds)
 	server.received = newTraffic(options.Metrics, "in", "received", observability.ReceivedKinds)
 	server.dropped, _ = options.Metrics.Count("atrinik_positions_dropped_total", nil)
+	for index, size := range observability.CorrectionSizes {
+		server.corrections[index], _ = options.Metrics.Count("atrinik_corrections_total", map[string]string{"size": size})
+	}
 	var protocols http.Protocols
 	protocols.SetHTTP1(true)
 	server.http = &http.Server{
