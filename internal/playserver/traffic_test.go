@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/atrinik/protocol/play"
+	"github.com/atrinik/server/internal/character"
 	"github.com/atrinik/server/internal/game"
 	"github.com/atrinik/server/internal/session"
 	"github.com/atrinik/server/internal/world"
@@ -28,7 +29,7 @@ func BenchmarkTraffic(b *testing.B) {
 			random := rand.New(rand.NewPCG(1, 2))
 			visits, ways := make([]*game.Visit, players), make([]game.Direction, players)
 			for index := range visits {
-				visits[index] = running.Enter(session.Character(index+1), uint64(index+1))
+				visits[index] = running.Enter(game.Entry{ID: session.Character(index + 1), Seat: uint64(index + 1), State: &character.State{}})
 			}
 			const spread = 1200 // They all begin on one spot.
 			bytes, sent := 0, 0
@@ -49,7 +50,7 @@ func BenchmarkTraffic(b *testing.B) {
 						continue
 					}
 					for index := range updates {
-						for _, message := range messages(&updates[index], nil) {
+						for _, message := range messages(&updates[index], places) {
 							data, err := play.EncodeServer(message)
 							if err != nil {
 								b.Fatal(err)

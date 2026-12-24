@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"math"
 	"net/netip"
 	"slices"
 	"sync"
@@ -20,7 +19,7 @@ import (
 )
 
 // knownFeatures are what this server can do beyond what every browser knows.
-var knownFeatures = []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING, playv1alpha1.Feature_FEATURE_CORRECTIONS}
+var knownFeatures = []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING, playv1alpha1.Feature_FEATURE_CORRECTIONS, playv1alpha1.Feature_FEATURE_CHARACTERS}
 
 // ending is why a connection ends. With a goodbye the browser is told.
 type ending struct {
@@ -55,6 +54,9 @@ const (
 	floodTimes   = 5
 	floodSeconds = 10
 )
+
+// busyTime is when to try again while too many passwords are being checked.
+const busyTime = 5 * time.Second
 
 var errFlood = errors.New("too much arrived")
 
@@ -99,9 +101,14 @@ type connection struct {
 	tokenReceived bool
 	seesWorld     bool        // the browser knows the messages about the world
 	visit         *game.Visit // what the player sees, for such a browser
+	isThere       bool        // the browser was told that this visit has begun
 	corrects      bool        // the browser reports corrections
-	reported      time.Time   // the last report that counted, or the arrival
-	waiting       bool        // counted as not yet logged in
+	hasList       bool        // the browser can choose a character
+	toldFailing   bool        // the browser believes that saving fails
+	known         knowledge
+	list          []session.Character // by number, from 1
+	reported      time.Time           // the last report that counted, or the arrival
+	waiting       bool                // counted as not yet logged in
 }
 
 // newConnection counts what arrives on a line and cuts it at the end. Spare is
@@ -394,9 +401,11 @@ func (connection *connection) run() *ending {
 		if connection.seat != nil {
 			taken = connection.seat.Taken()
 		}
-		var told <-chan struct{}
+		var told, changed <-chan struct{}
 		if connection.visit != nil {
 			told = connection.visit.Wake()
+		} else if connection.atList() {
+			changed = connection.seat.Changed()
 		}
 		var end *ending
 		select {
@@ -406,6 +415,8 @@ func (connection *connection) run() *ending {
 			return endTakenOver
 		case <-told:
 			end = connection.tell()
+		case <-changed:
+			end = connection.sendList(0)
 		case <-login.C:
 			if connection.seat == nil {
 				return endLoginTimeout
@@ -421,6 +432,9 @@ func (connection *connection) run() *ending {
 				number++
 				end = connection.send(&playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_AliveCheck{
 					AliveCheck: &playv1alpha1.AliveCheck{Number: number}}})
+			}
+			if end == nil {
+				end = connection.tellSaving()
 			}
 		case next := <-connection.messages:
 			if next.end != nil {
@@ -459,26 +473,60 @@ func (connection *connection) handle(message *playv1alpha1.ClientMessage) *endin
 			return connection.unexpected()
 		}
 		return connection.resume(kind.Resume)
+	case *playv1alpha1.ClientMessage_Register:
+		if connection.seat != nil || !connection.hasList {
+			return connection.unexpected()
+		}
+		return connection.register(kind.Register)
 	case *playv1alpha1.ClientMessage_TokenReceived:
 		if connection.seat == nil || connection.tokenReceived {
 			return connection.unexpected()
 		}
 		connection.tokenReceived = true
 		connection.seat.TokenReceived()
-	case *playv1alpha1.ClientMessage_Steps:
-		if connection.visit == nil {
+	case *playv1alpha1.ClientMessage_MakeCharacter:
+		if !connection.atList() {
 			return connection.unexpected()
+		}
+		return connection.makeCharacter(kind.MakeCharacter)
+	case *playv1alpha1.ClientMessage_NameCharacter:
+		if !connection.atList() {
+			return connection.unexpected()
+		}
+		return connection.nameCharacter(kind.NameCharacter)
+	case *playv1alpha1.ClientMessage_Enter:
+		if !connection.atList() {
+			return connection.unexpected()
+		}
+		return connection.enterFromList(kind.Enter)
+	case *playv1alpha1.ClientMessage_Leave:
+		if !connection.hasList || !connection.isThere {
+			return connection.unexpected()
+		}
+		return connection.leave(kind.Leave)
+	case *playv1alpha1.ClientMessage_Stay:
+		if !connection.hasList || connection.seat == nil {
+			return connection.unexpected()
+		}
+		// Nobody has to wait yet, so nothing waits under this number.
+	case *playv1alpha1.ClientMessage_Steps:
+		connection.known.lastStep = max(connection.known.lastStep, kind.Steps.GetLast())
+		if !connection.isThere {
+			return connection.late()
 		}
 		connection.visit.Steps(kind.Steps.GetLast(), directions(kind.Steps))
 	case *playv1alpha1.ClientMessage_UseExit:
-		if connection.visit == nil {
-			return connection.unexpected()
+		if !connection.isThere {
+			return connection.late()
 		}
 		exit := kind.UseExit
 		connection.visit.UseExit(exit.GetArrival(), game.Tile{Level: exit.GetLevel(), X: exit.GetX(), Y: exit.GetY()})
 	case *playv1alpha1.ClientMessage_Corrections:
-		if connection.visit == nil || !connection.corrects {
+		if !connection.corrects {
 			return connection.unexpected()
+		}
+		if !connection.isThere {
+			return connection.late()
 		}
 		connection.countCorrections(kind.Corrections, time.Now())
 	default:
@@ -501,6 +549,15 @@ func (connection *connection) countCorrections(report *playv1alpha1.Corrections,
 	}
 }
 
+// late is for what belongs in the world while the player is not there. It may
+// have been on its way when the player left, or be a little too early.
+func (connection *connection) late() *ending {
+	if connection.known.arrival > 0 || connection.visit != nil {
+		return nil
+	}
+	return connection.unexpected()
+}
+
 // unexpected ends a connection that sent a good message at the wrong time.
 func (connection *connection) unexpected() *ending {
 	connection.server.count("atrinik_protocol_rejects_total", 1, "reason", "unsupported")
@@ -513,9 +570,12 @@ func (connection *connection) greet(hello *playv1alpha1.ClientHello) *ending {
 	connection.limit.Store(int64(limits.MessageBytes))
 	features := play.SharedFeatures(knownFeatures, hello.GetFeatures())
 	connection.seesWorld = slices.Contains(features, playv1alpha1.Feature_FEATURE_WORLD)
-	if !slices.Contains(features, playv1alpha1.Feature_FEATURE_WALKING) { // It foresees nothing.
-		features = slices.DeleteFunc(features, func(feature playv1alpha1.Feature) bool { return feature == playv1alpha1.Feature_FEATURE_CORRECTIONS })
-	}
+	// Two features each need another one.
+	hasWalking := slices.Contains(features, playv1alpha1.Feature_FEATURE_WALKING)
+	features = slices.DeleteFunc(features, func(feature playv1alpha1.Feature) bool {
+		return feature == playv1alpha1.Feature_FEATURE_CORRECTIONS && !hasWalking || feature == playv1alpha1.Feature_FEATURE_CHARACTERS && !connection.seesWorld
+	})
+	connection.hasList = slices.Contains(features, playv1alpha1.Feature_FEATURE_CHARACTERS)
 	connection.corrects = slices.Contains(features, playv1alpha1.Feature_FEATURE_CORRECTIONS)
 	return connection.send(&playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Hello{Hello: &playv1alpha1.ServerHello{
 		Features: features,
@@ -532,21 +592,12 @@ func (connection *connection) login(login *playv1alpha1.Login) *ending {
 	server, now := connection.server, time.Now()
 	result := func(result string) { server.count("atrinik_logins_total", 1, "kind", "password", "result", result) }
 
-	// An attempt is counted before the password is checked, so that many at
-	// the same time cannot pass, and given back if it did not fail.
-	if wait, ok := server.failedSources.Take(connection.source, now); !ok {
-		server.limited("failed-logins-per-address")
-		result("over-limit")
-		return connection.refuse(playv1alpha1.LoginRefused_REASON_TOO_MANY_ATTEMPTS, wait)
-	}
 	name := loginName{connection.source, accounts.NameKey(login.GetName())}
-	if wait, ok := server.failedNames.Take(name, now); !ok {
-		server.failedSources.Return(connection.source)
-		server.limited("failed-logins-per-name")
+	if wait, ok := connection.takeAttempt(name, now); !ok {
 		result("over-limit")
 		return connection.refuse(playv1alpha1.LoginRefused_REASON_TOO_MANY_ATTEMPTS, wait)
 	}
-	character, err := server.options.Accounts.Authenticate(connection.open, login.GetName(), login.GetPassword())
+	account, err := server.options.Accounts.Authenticate(connection.open, login.GetName(), login.GetPassword())
 	server.observe("password-check", time.Since(now))
 	if errors.Is(err, accounts.ErrDenied) {
 		result("denied")
@@ -556,22 +607,43 @@ func (connection *connection) login(login *playv1alpha1.Login) *ending {
 	server.failedNames.Return(name)
 	switch {
 	case connection.open.Err() != nil:
-		// Nobody is there any more. Taking the character now could take it
+		// Nobody is there any more. Taking the account now could take it
 		// from the player, who has come back in the meantime.
 		return nil // The reason comes from the reader.
 	case err == nil:
 	case errors.Is(err, accounts.ErrBusy):
 		server.limited("password-checks")
 		result("over-limit")
-		return connection.refuse(playv1alpha1.LoginRefused_REASON_TOO_MANY_ATTEMPTS, 5*time.Second)
+		return connection.refuse(playv1alpha1.LoginRefused_REASON_TOO_MANY_ATTEMPTS, busyTime)
 	default:
 		result("error")
 		server.options.Logger.Event(connection.ctx, slog.LevelError, "network", "login.error", "a login could not be checked")
 		return connection.refuse(playv1alpha1.LoginRefused_REASON_UNSPECIFIED, 0)
 	}
+	if connection.seesWorld && !connection.hasList && server.sessions.Present(account) == 0 && server.options.Saver.IsFailing() {
+		// The page would enter at once, but nobody new comes in now.
+		result("error")
+		return connection.refuse(playv1alpha1.LoginRefused_REASON_UNSPECIFIED, 0)
+	}
 	result("accepted")
-	seat, token := server.sessions.Login(character)
+	seat, token := server.sessions.Login(account)
 	return connection.sit(seat, token)
+}
+
+// takeAttempt counts an attempt before the password is checked, so that many at
+// the same time cannot pass. The caller gives it back if it did not fail.
+func (connection *connection) takeAttempt(name loginName, now time.Time) (time.Duration, bool) {
+	server := connection.server
+	if wait, ok := server.failedSources.Take(connection.source, now); !ok {
+		server.limited("failed-logins-per-address")
+		return wait, false
+	}
+	if wait, ok := server.failedNames.Take(name, now); !ok {
+		server.failedSources.Return(connection.source)
+		server.limited("failed-logins-per-name")
+		return wait, false
+	}
+	return 0, true
 }
 
 func (connection *connection) resume(resume *playv1alpha1.Resume) *ending {
@@ -589,24 +661,18 @@ func (connection *connection) sit(seat *session.Seat, token session.Token) *endi
 	connection.seat = seat
 	connection.stopWaiting()
 	if end := connection.send(&playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_LoggedIn{
-		LoggedIn: &playv1alpha1.LoggedIn{Token: token[:]}}}); end != nil || !connection.seesWorld {
+		LoggedIn: &playv1alpha1.LoggedIn{Token: token[:]}}}); end != nil {
 		return end
 	}
-	select {
-	case <-seat.Taken():
-		// Its character may have left the world since, and must not return.
-		return endTakenOver
-	default:
+	if end := connection.tellSaving(); end != nil {
+		return end
 	}
-	connection.reported = time.Now()
-	connection.visit = connection.server.options.Game.Enter(seat.Character(), seat.Number())
-	return nil
+	return connection.goOn()
 }
 
 func (connection *connection) refuse(reason playv1alpha1.LoginRefused_Reason, wait time.Duration) *ending {
-	seconds := min(uint32(math.Ceil(wait.Seconds())), play.MaximumSeconds)
 	return connection.send(&playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_LoginRefused{
-		LoginRefused: &playv1alpha1.LoginRefused{Reason: reason, RetrySeconds: seconds}}})
+		LoginRefused: &playv1alpha1.LoginRefused{Reason: reason, RetrySeconds: retrySeconds(wait)}}})
 }
 
 // send writes one message. Nothing waits behind it: until it is written, the

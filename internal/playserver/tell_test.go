@@ -17,29 +17,31 @@ func TestLargestUpdate(t *testing.T) {
 	t.Parallel()
 	far := world.Position{Plane: "overworld", Level: math.MinInt32, X: math.MinInt32, Y: math.MinInt32}
 	many := make([]game.Other, 200)
-	gone := make([]uint32, len(many))
+	gone, newcomers := make([]uint32, len(many)), make([]game.Newcomer, len(many))
 	for index := range many {
 		many[index] = game.Other{ID: math.MaxUint32, Position: game.Point{Level: far.Level, X: far.X, Y: far.Y}, Facing: 255}
 		gone[index] = math.MaxUint32
+		newcomers[index] = game.Newcomer{Other: many[index]}
 	}
 	self := game.Self{LastStep: math.MaxUint32, Position: far}
 	update := game.Update{
 		Tick: math.MaxUint32, Arrival: math.MaxUint32, Sights: math.MaxUint32, Self: &self, Moved: many,
-		Sight: &game.Sight{Own: &game.Own{ID: 1, New: true, Position: far, Facing: 255}, Others: many, Moved: many, Gone: gone, Tiles: make([]game.TileState, 512)},
+		Sight: &game.Sight{Own: &game.Own{ID: 1, New: true, Position: far, Facing: 255}, Others: newcomers, Moved: many, Gone: gone, Tiles: make([]game.TileState, 512)},
 	}
-	// Creatures have names besides.
-	for _, message := range messages(&update, nil) {
+	places := testWorld(t)
+	// Those of players come beside the names of their looks.
+	for _, message := range messages(&update, places) {
 		for _, thing := range message.GetSight().GetThings() {
-			thing.Kind, thing.Name = playv1alpha1.Thing_KIND_CREATURE, strings.Repeat("n", play.MaximumTextBytes)
-			thing.Image = strings.Repeat("i", world.MostLookBytes-len(thing.Name)-1)
-			thing.Animation = "a"
+			thing.Kind, thing.Name = playv1alpha1.Thing_KIND_CREATURE, strings.Repeat("n", 20)
+			thing.Image = strings.Repeat("i", play.MaximumTextBytes)
+			thing.Animation = strings.Repeat("a", world.MostLookBytes-play.MaximumTextBytes)
 		}
 		if _, err := play.EncodeServer(message); err != nil {
 			t.Fatal(err)
 		}
 	}
 	moved, selves := 0, 0
-	for _, message := range messages(&update, nil) {
+	for _, message := range messages(&update, places) {
 		if _, err := play.EncodeServer(message); err != nil {
 			t.Fatal(err)
 		}
@@ -67,7 +69,7 @@ func TestOthersHaveNoName(t *testing.T) {
 		if len(things) == 0 {
 			continue
 		}
-		if thing := things[0]; len(things) != 1 || thing.GetId() != 2 || thing.GetName() != "" || thing.GetBody() != 0 || thing.GetKind() != playv1alpha1.Thing_KIND_PLAYER {
+		if thing := things[0]; len(things) != 1 || thing.GetId() != 2 || thing.GetName() != "" || thing.GetImage() != "human.111" || thing.GetBody() != 0 || thing.GetKind() != playv1alpha1.Thing_KIND_PLAYER {
 			t.Fatal(things)
 		}
 		return
@@ -85,11 +87,12 @@ func TestCreaturesHaveNames(t *testing.T) {
 	for index := range places.Spawns() {
 		for _, creature := range places.Spawns()[index].Creatures {
 			look := places.Look(creature.Look)
-			update := game.Update{Sight: &game.Sight{Others: []game.Other{{ID: 3, Facing: 64, Look: creature.Look, Position: game.Point{X: 5, Y: 6}}, {ID: 4}}}}
+			update := game.Update{Sight: &game.Sight{Others: []game.Newcomer{
+				{Other: game.Other{ID: 3, Facing: 64, Position: game.Point{X: 5, Y: 6}}, Look: creature.Look}, {Other: game.Other{ID: 4}, IsPlayer: true, Name: "Mira", Look: creature.Look}}}}
 			things := messages(&update, places)[0].GetSight().GetThings()
 			want := &playv1alpha1.Thing{Id: 3, Kind: playv1alpha1.Thing_KIND_CREATURE, Name: look.Name, Image: look.Image, Animation: look.Animation,
 				Facing: 64, Position: things[0].GetPosition()}
-			if look.Name == "" || !proto.Equal(things[0], want) || things[0].GetPosition().GetX() != 5 || things[1].GetKind() != playv1alpha1.Thing_KIND_PLAYER || things[1].GetName() != "" {
+			if look.Name == "" || !proto.Equal(things[0], want) || things[0].GetPosition().GetX() != 5 || things[1].GetKind() != playv1alpha1.Thing_KIND_PLAYER || things[1].GetName() != "Mira" || things[1].GetImage() != look.Image {
 				t.Fatal(things)
 			}
 		}

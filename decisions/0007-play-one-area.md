@@ -1,8 +1,8 @@
 # ADR 0007: play one area
 
 Status: design for step 3 of the [server
-roadmap](https://github.com/atrinik/classic/issues/684), 2026-12-24. Of its rows, S1 is
-built.
+roadmap](https://github.com/atrinik/classic/issues/684), 2026-12-24. Of its rows, S1 and
+S2 are built.
 
 At the end of step 3 a friend with an invite code makes a character in the browser, fights
 rats in the sewers of Brynknot, trades with the people in town, learns a spell, finishes a
@@ -113,9 +113,26 @@ belongs to a character:
    the rule in 4, and waits for it.
 4. A message to leave leads back to the list. Leaving takes 30 seconds if something has
    attacked the character in the last 10; the player sees the time and can stop it.
-5. This feature is required. An older page gets `REASON_FEATURE_MISSING` and asks the player
-   to reload. All later features are optional. Between S2 and W2 the browser can only be
-   tried with the server release before S2.
+5. This feature is required once W2 is built. An older page then gets `REASON_FEATURE_MISSING`
+   and asks the player to reload. All later features are optional. Until then, an older page
+   enters at once; see below.
+
+**As built in S2.** What the text above leaves open, or says otherwise:
+
+- **Pages without the list keep working**, so that the browser can be used between S2 and W2. Such a
+  page enters with the character that is in the world, or the one saved last. An account without
+  one gets a character without a name, with the look of a human man. W2 or a later row turns this
+  off by requiring the feature.
+- **Characters from step 2** lose their name instead of keeping it until the next login. It
+  is the login name, which nobody else should see. They get a new one in the list.
+- **Nobody waits before leaving** yet, because nothing can attack. `Leaving` comes with S4.
+- **The level** in the list is 0 until there are levels.
+- **An invite code** has 16 letters and digits that cannot be taken for each other, good for one
+  account and 7 days unless the operator says otherwise.
+- **A place where nobody can stand any more**, because the world has changed, leads to the start.
+  A closed door there opens.
+- **What the server cannot read** of a character keeps it out of the world and is reported in the log, because
+  playing on without it would lose it.
 
 **Somebody whose connection breaks in a fight** stays in the world for the 30 seconds of
 0006, can be hit and can die, and does not strike. So neither closing the page nor leaving
@@ -402,8 +419,30 @@ without success it lets nobody new in, says so to those who play, and goes on tr
 - The database gets a new version. The server copies the old file before it changes it, and
   an older server refuses the new one, as today.
 - `atrinik-server backup FILE` makes a complete copy while the server runs.
+- Only one server can use the database at a time. Another one would save the same characters.
 - If the world no longer has the definition of a saved item, the item is kept, shown as
   unusable, and reported to the operator. Nothing is deleted.
+
+**As built in S2.** Each character has six parts: itself (place, facing, safe place, health, mana, food,
+money, hidden rooms), skills, spells, items, quests and effects. Each part is one row with a JSON document,
+and only changed parts are written. All of the first table of [what a Classic character
+holds](https://github.com/atrinik/content/blob/main/docs/CLASSIC_CHARACTERS.md) has a place, with
+named extra fields for what comes later. Names that the world does not know are kept and never refused. Whoever adds a
+field raises the version of the database, because an older server would otherwise lose it.
+
+A hidden room is saved as its first tile, because its number changes with the world. The game makes a copy every
+10 seconds and also in each tick in which somebody comes, goes or loses the connection. The
+copies cost little; the writer is what is limited to one transaction a second.
+
+**Measured** on 2026-12-24 on a desktop computer with its disk, in the converted world. The computer was busier during
+the runs before, so the table shows only that saving does not slow the ticks:
+
+| 500 players, three runs of 20 s each | Ticks before: half within, 99 of 100 within | With saving |
+| --- | --- | --- |
+| Walking around | 3.8 ms, 6.4 to 9.1 ms | 3.4 ms, 5.9 to 7.3 ms |
+| All on one spot | 6.1 to 6.4 ms, 8.4 to 10.5 ms | 5.4 ms, 7.3 to 7.4 ms |
+
+Copying all 500 took at most 0.2 ms of a tick, and writing them at most 66 ms beside the ticks. No connection was lost.
 
 ### Classic characters
 

@@ -1,0 +1,104 @@
+package game
+
+import (
+	saved "github.com/atrinik/server/internal/character"
+	"github.com/atrinik/server/internal/saving"
+	"github.com/atrinik/server/internal/world"
+	"github.com/seraphinastudios/tilewright-world/go/walk"
+)
+
+// saveTicks is after how many ticks everybody who has changed is saved, if
+// nothing asks for it sooner.
+const saveTicks = 10 * ticksPerSecond
+
+// Sync returns a channel that is closed at the end of a tick, when all that was
+// asked for before has happened and was handed over to be saved. It stays open
+// if the game has ended.
+func (game *Game) Sync() <-chan struct{} {
+	done := make(chan struct{})
+	game.later(func() { game.syncs = append(game.syncs, done) })
+	return done
+}
+
+// save hands over whoever has changed, if it is time. All are as they are at
+// the end of this tick. Whoever left earlier in it has done nothing since.
+func (game *Game) save() {
+	if game.options.Save != nil && (game.mustSave || game.tick%saveTicks == 0) {
+		all := game.gone
+		for _, character := range game.characters {
+			if one := game.copyOf(character); one.Changed != 0 || character.mustSave {
+				all = append(all, one)
+			}
+			character.saved, character.mustSave = character.state, false
+		}
+		game.options.Save(all)
+	}
+	game.mustSave, game.gone = false, nil
+	for _, done := range game.syncs {
+		close(done)
+	}
+	game.syncs = nil
+}
+
+// copyOf brings a character's state up to date and returns it. What has not
+// changed is shared with the copy before.
+func (game *Game) copyOf(character *character) saving.Saved {
+	at := saved.Place(character.position())
+	self := character.state.Self
+	if self == nil || self.At != at || self.Facing != character.facing || character.unsavedRooms > 0 {
+		now := saved.Self{}
+		if self != nil {
+			now = *self
+		}
+		now.At, now.Facing = at, character.facing
+		for _, room := range character.found[len(character.found)-character.unsavedRooms:] {
+			// Nobody who has the shorter list sees what is added to it.
+			now.Rooms = append(now.Rooms, game.options.World.RoomTile(room))
+		}
+		character.unsavedRooms = 0
+		character.state.Self = &now
+	}
+	return saving.Saved{ID: character.id, State: character.state, Changed: character.state.Changed(&character.saved)}
+}
+
+// bring makes a character of what was saved. If nobody can stand any more where
+// it was, or if it never was anywhere, it begins at the start.
+func (game *Game) bring(entry *Entry) *character {
+	made := &character{id: entry.ID, name: entry.Name, look: entry.Look, facing: facingSouth, state: *entry.State, saved: *entry.State}
+	at := game.options.World.Start()
+	if self := made.state.Self; self != nil {
+		if place := world.Position(self.At); game.makeWay(place) {
+			at, made.facing = place, self.Facing
+		}
+		for _, tile := range self.Rooms {
+			// One that is not there any more stays in the list.
+			if room, isHidden := game.options.World.Room(tile); isHidden {
+				made.found = append(made.found, room)
+			}
+		}
+	}
+	x, y := at.Tile()
+	made.plane, made.level = at.Plane, at.Level
+	made.at = walk.Position{X: int64(at.X), Y: int64(at.Y), Z: game.options.World.Level(at.Plane, at.Level).Cell(x, y).Height}
+	return made
+}
+
+// makeWay says whether a character can stand at a place. A door that has closed
+// there meanwhile opens again.
+func (game *Game) makeWay(at world.Position) bool {
+	x, y := at.Tile()
+	level := game.options.World.Level(at.Plane, at.Level)
+	cell := level.Cell(x, y)
+	if !cell.Ground || cell.Solid {
+		return false
+	}
+	spot := level.Spot(x, y)
+	if spot == nil || game.isPassable(spot) {
+		return true
+	}
+	if spot.Barred || spot.Door != world.Touched {
+		return false
+	}
+	game.open(spot)
+	return true
+}

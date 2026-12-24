@@ -1,5 +1,5 @@
 // Command play-client is a small browser stand-in for trying the server: it
-// logs in, fetches the world around the player, walks, cuts the line and comes
+// logs in or registers, makes and chooses a character, fetches the world around the player, walks, cuts the line and comes
 // back. Like a browser it foresees each step from what it was told.
 package main
 
@@ -43,11 +43,13 @@ func run(arguments []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	origin := flags.String("origin", "", "page to claim to be (default: the server's own address)")
 	way := flags.String("way", "", "websocket or webtransport (default: WebTransport if it works, as browsers do)")
 	name := flags.String("name", "", "account name")
+	registers := flags.Bool("register", false, "create the account, with an invite code that is asked for")
+	direct := flags.Bool("without-characters", false, "do as pages did before there was a list of characters: enter the world at once")
 	if err := flags.Parse(arguments); err != nil {
 		return err
 	}
-	if *name == "" || flags.NArg() != 0 || *way != "" && *way != overSocket && *way != overTransport {
-		return errors.New("usage: play-client -name NAME [-server ADDRESS] [-origin PAGE] [-way websocket|webtransport]")
+	if *name == "" || flags.NArg() != 0 || *way != "" && *way != overSocket && *way != overTransport || *registers && *direct {
+		return errors.New("usage: play-client -name NAME [-register | -without-characters] [-server ADDRESS] [-origin PAGE] [-way websocket|webtransport]")
 	}
 	address, err := url.Parse(*server)
 	if err != nil || (address.Scheme != "wss" && address.Scheme != "ws") {
@@ -61,25 +63,44 @@ func run(arguments []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	}
 	stdout = &lockedWriter{writer: stdout} // What others do is reported at any time.
 	lines := bufio.NewReader(stdin)
-	password, _, err := passwordinput.Read(stdin, lines, stderr, "Password: ")
+	invite := ""
+	if *registers {
+		if invite, _, err = passwordinput.Read(stdin, lines, stderr, "Invite code: "); err != nil {
+			return errors.New("the invite code could not be read")
+		}
+	}
+	password, typed, err := passwordinput.Read(stdin, lines, stderr, "Password: ")
 	if err != nil {
 		return err
+	}
+	first := &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Login{Login: &playv1alpha1.Login{Name: *name, Password: password}}}
+	if *registers {
+		if typed {
+			again, _, err := passwordinput.Read(stdin, lines, stderr, "Password again: ")
+			if err != nil {
+				return err
+			}
+			if again != password {
+				return errors.New("the passwords differ")
+			}
+		}
+		first = &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Register{Register: &playv1alpha1.Register{Invite: strings.TrimSpace(invite), Name: *name, Password: password}}}
 	}
 
 	pieces := *address
 	pieces.Scheme = "http" + strings.TrimPrefix(address.Scheme, "ws")
 	pieces.Path, pieces.RawQuery = "/v1/pieces/", ""
-	client := &client{way: *way, address: address.String(), pieces: pieces.String(), origin: *origin, output: stdout, kept: make(map[twpiece.Name]*twpiece.Piece)}
+	client := &client{way: *way, address: address.String(), pieces: pieces.String(), origin: *origin, output: stdout, kept: make(map[twpiece.Name]*twpiece.Piece), knowsCharacters: !*direct}
+	client.news = make(chan struct{}, 1)
 	defer client.cut()
-	if err := client.enter(&playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Login{
-		Login: &playv1alpha1.Login{Name: *name, Password: password}}}); err != nil {
+	if err := client.enter(first); err != nil {
 		return err
 	}
 	fmt.Fprintln(stdout, "Logged in.")
 	if err := client.look(); err != nil {
 		return err
 	}
-	const help = "Type go X Y, use, look, cut, back or quit."
+	const help = "Type go X Y, use, look, cut, back or quit; at the list make LOOK NAME, name NUMBER NAME or enter NUMBER, and leave to get there."
 	fmt.Fprintln(stdout, help)
 	for {
 		line, err := lines.ReadString('\n')
@@ -87,6 +108,13 @@ func run(arguments []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		command := ""
 		if len(words) > 0 {
 			command = words[0]
+		}
+		isChoice := false
+		if command != "" {
+			var refusal error
+			if isChoice, refusal = client.choose(words); refusal != nil {
+				fmt.Fprintln(stdout, "That does not work:", refusal)
+			}
 		}
 		switch command {
 		case "go":
@@ -120,7 +148,9 @@ func run(arguments []string, stdin io.Reader, stdout, stderr io.Writer) error {
 			return nil
 		case "":
 		default:
-			fmt.Fprintln(stdout, help)
+			if !isChoice {
+				fmt.Fprintln(stdout, help)
+			}
 		}
 		if err != nil {
 			return nil // The input has ended.
@@ -148,7 +178,10 @@ type client struct {
 
 	// kept is what the browser's cache would hold.
 	kept map[twpiece.Name]*twpiece.Piece
+	// knowsCharacters: the client can show a list of characters.
+	knowsCharacters bool
 	picture
+	choice
 }
 
 // look fetches the pieces around the character and says what is there.
@@ -159,6 +192,10 @@ func (client *client) look() error {
 	}
 	client.mu.Lock()
 	defer client.mu.Unlock()
+	if client.arrived == nil && client.list != nil {
+		client.showList()
+		return nil
+	}
 	if client.arrived == nil {
 		fmt.Fprintln(client.output, "This server has no world.")
 		return nil
@@ -282,13 +319,17 @@ func (client *client) enter(way *playv1alpha1.ClientMessage) error {
 	}
 	entered, hasWorld := false, false
 	client.forget()
+	features := []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING}
+	if client.knowsCharacters {
+		features = append(features, playv1alpha1.Feature_FEATURE_CHARACTERS)
+	}
 	defer func() {
 		if !entered {
 			line.cut()
 		}
 	}()
 	if err := write(ctx, line, &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Hello{Hello: &playv1alpha1.ClientHello{
-		Features: []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING}}}}); err != nil {
+		Features: features}}}); err != nil {
 		return err
 	}
 	for !entered {
@@ -299,12 +340,17 @@ func (client *client) enter(way *playv1alpha1.ClientMessage) error {
 		switch kind := message.GetMessage().(type) {
 		case *playv1alpha1.ServerMessage_Hello:
 			hasWorld = slices.Contains(kind.Hello.GetFeatures(), playv1alpha1.Feature_FEATURE_WORLD)
+			client.serverHasList = slices.Contains(kind.Hello.GetFeatures(), playv1alpha1.Feature_FEATURE_CHARACTERS)
+			client.list, client.refused, client.request = nil, nil, 0
+			if way.GetRegister() != nil && !client.serverHasList {
+				return errors.New("this server cannot create accounts")
+			}
 			err = write(ctx, line, way)
 		case *playv1alpha1.ServerMessage_LoggedIn:
 			client.token = kind.LoggedIn.GetToken()
 			err = write(ctx, line, &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_TokenReceived{TokenReceived: &playv1alpha1.TokenReceived{}}})
 			entered = err == nil && !hasWorld
-		case *playv1alpha1.ServerMessage_Sight:
+		case *playv1alpha1.ServerMessage_Sight, *playv1alpha1.ServerMessage_Characters:
 			client.hear(message)
 			entered = true
 		case *playv1alpha1.ServerMessage_LoginRefused:

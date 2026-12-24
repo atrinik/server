@@ -29,6 +29,12 @@ authenticated adapter.
   nobody reads. Without `-certificate` it listens on this computer only, with a certificate whose key never leaves the memory.
 - **The certificate's key** is only read, and nothing from inside the files gets into a message or the log.
 - **The page's folder** is public. Links that lead out of it, hidden files and lists of files are refused.
+- **Registering** needs an invite code of 80 random bits, of which only a hash is stored. Every attempt counts like a failed login. Without a
+  valid code the answer never depends on the name.
+- **A character's name** is the one thing that tells of characters nobody sees, by being taken. An account hears that at most five times a
+  minute. The login name is told to nobody.
+- **Backups** and the copy that an upgrade makes are readable only for the user who made them. They hold what the
+  database holds: login names, hashes of passwords, and characters.
 - **The world** has secrets, so the server sends only what a list of rules lets through.
   Hidden rooms are never mentioned to who is not inside, and never written to the log. The file with
   the world is checked before it is used, and must come from the operator.
@@ -46,5 +52,5 @@ adapters must use secure rooted file operations and must not follow untrusted
 links outside that root.
 
 The server does not read classic databases, import classic credentials, or mutate
-classic state. Whether players keep their Classic characters is still open. Operational rollback keeps
-the two worlds separate.
+classic state. Players will keep their Classic characters by an import that is not built yet; see
+[ADR 0007](decisions/0007-play-one-area.md#classic-characters). Operational rollback keeps the two worlds separate.

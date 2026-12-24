@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/atrinik/server/internal/game"
 	"github.com/atrinik/server/internal/observability"
 	"github.com/atrinik/server/internal/playserver"
+	"github.com/atrinik/server/internal/saving"
 	"github.com/atrinik/server/internal/world"
 	"github.com/quic-go/quic-go"
 	"github.com/quic-go/quic-go/http3"
@@ -40,7 +42,8 @@ func listenOnBoth(t *testing.T) (net.Listener, net.PacketConn) {
 	return nil, nil
 }
 
-// The real accounts, the real server and the real client together.
+// The real accounts, the real server and the real client together, as before
+// there was a list of characters.
 func TestLogInCutTheLineAndComeBack(t *testing.T) {
 	t.Parallel()
 	store, err := accounts.Open(t.Context(), t.TempDir())
@@ -68,10 +71,12 @@ func TestLogInCutTheLineAndComeBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	running := game.New(game.Options{World: town})
+	saver := saving.New(saving.Options{Store: store, Reported: func(saving.Report) {}, Working: func(bool) {}})
+	go saver.Run(t.Context())
+	running := game.New(game.Options{World: town, Save: saver.Take})
 	go running.Run(t.Context())
 	server := playserver.New(playserver.Options{
-		Accounts: store, World: town, Game: running, Logger: logger, Metrics: observability.DefaultRegistry(), Origins: []string{"http://" + address},
+		Accounts: store, Saver: saver, World: town, Game: running, Logger: logger, Metrics: observability.DefaultRegistry(), Origins: []string{"http://" + address},
 		WebTransport: &playserver.WebTransport{Certificate: own.Get, Fingerprints: own.Fingerprints},
 		Limits: playserver.Limits{
 			Connections: 10, ConnectionsPerAddress: 10, WaitingPerAddress: 10, FailedLoginsPerName: 5, FailedLoginsPerSource: 20,
@@ -85,7 +90,7 @@ func TestLogInCutTheLineAndComeBack(t *testing.T) {
 
 	try := func(input string, arguments ...string) (string, error) {
 		var output bytes.Buffer
-		err := run(append([]string{"-server", "ws://" + address + playserver.Path}, arguments...), strings.NewReader(input), &output, &output)
+		err := run(append([]string{"-without-characters", "-server", "ws://" + address + playserver.Path}, arguments...), strings.NewReader(input), &output, &output)
 		return output.String(), err
 	}
 	for _, way := range []string{overSocket, overTransport} {
@@ -162,6 +167,115 @@ func TestLogInCutTheLineAndComeBack(t *testing.T) {
 	}
 	if err := <-served; err != nil {
 		t.Fatal(err)
+	}
+}
+
+// serveOnce runs a server with this state until stop is called, which waits
+// until everything is saved.
+func serveOnce(t *testing.T, state string, log *bytes.Buffer) (address string, store *accounts.Store, stop func()) {
+	t.Helper()
+	store, err := accounts.Open(t.Context(), state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	town, err := world.Load(t.Context(), "../../internal/world/testdata/town.twpack")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger, err := observability.NewLogger(log, "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address = listener.Addr().String()
+	saver := saving.New(saving.Options{Store: store, Reported: func(saving.Report) {}, Working: func(bool) {}})
+	saves, stopSaves := context.WithCancel(context.Background())
+	loop, stopLoop := context.WithCancel(context.Background())
+	running := game.New(game.Options{World: town, Save: saver.Take})
+	server := playserver.New(playserver.Options{
+		Accounts: store, Saver: saver, World: town, Game: running, Logger: logger, Metrics: observability.DefaultRegistry(), Origins: []string{"http://" + address},
+		Limits: playserver.Limits{
+			Connections: 10, ConnectionsPerAddress: 10, WaitingPerAddress: 10, FailedLoginsPerName: 20, FailedLoginsPerSource: 20,
+			MessageBytes: 4096, MessagesPerSecond: 20, MessageBurst: 40, StepsPerSecond: 40, StepBurst: 80, Login: 10 * time.Second, Silence: 10 * time.Second,
+			AliveEvery: time.Second, Write: 10 * time.Second, Resume: 10 * time.Second,
+			PieceRequests: 500, PieceRequestsPerSecond: 50,
+		},
+	})
+	var all sync.WaitGroup
+	all.Go(func() { saver.Run(saves) })
+	ended, served := make(chan struct{}), make(chan error, 1)
+	go func() {
+		defer close(ended)
+		running.Run(loop)
+	}()
+	go func() { served <- server.Serve(listener) }()
+	return address, store, func() {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		err := errors.Join(server.StopAdmission(ctx), server.Drain(ctx), <-served)
+		stopLoop()
+		<-ended
+		err = errors.Join(err, saver.Finish(ctx))
+		stopSaves()
+		all.Wait()
+		if err := errors.Join(err, store.Close()); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestRegisterMakeRestartAndStandThere(t *testing.T) {
+	t.Parallel()
+	state := t.TempDir()
+	var log bytes.Buffer
+	address, store, stop := serveOnce(t, state, &log)
+	code, err := store.AddInvite(t.Context(), 1, time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var said strings.Builder
+	try := func(input string, arguments ...string) (string, error) {
+		var output bytes.Buffer
+		err := run(append([]string{"-server", "ws://" + address + playserver.Path, "-name", "my login"}, arguments...), strings.NewReader(input), &output, &output)
+		said.WriteString(output.String())
+		return output.String(), err
+	}
+	wants := func(output string, err error, all ...string) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(output, err)
+		}
+		for _, want := range all {
+			_, rest, found := strings.Cut(output, want)
+			if !found {
+				t.Fatalf("no %q in %s", want, output)
+			}
+			output = rest
+		}
+	}
+	if _, err := try("0000-0000-0000-0000\na long password\n", "-register"); err == nil || !strings.Contains(err.Error(), "WRONG_INVITE") {
+		t.Fatal(err)
+	}
+	output, err := try(code+"\na long password\ngo 36 1657\nenter 1\nmake 1 Mira Test\nmake 1 mira test\nenter 1\nmake 1 Other\ngo 36 1657\nquit\n", "-register")
+	wants(output, err, "You have no characters yet.", "Looks for a new one: 1 dwarf female, 2 human male.", "You stay here", "refused: REASON_UNSPECIFIED",
+		`1: Mira Test, dwarf female, in "Test Town"`, "refused: REASON_NAME_TAKEN", "tile 36,1651", "leave the world first", "tile 36,1657")
+	stop()
+
+	address, _, stop = serveOnce(t, state, &log)
+	output, err = try("a long password\nenter 1\ngo 38 1657\nleave\nmake 2 Second One\nenter 2\ncut\nback\nleave\nenter 1\ngo 36 1657\nquit\n")
+	wants(output, err, "1: Mira Test", "tile 36,1657", "tile 38,1657", "1: Mira Test", "2: Second One, human male", "tile 36,1651", "Back again", "tile 36,1651", "tile 38,1657", "corrected 0 of them", "tile 36,1657")
+	if _, err := try("a long password\nquit\n", "-name", "nobody"); err == nil {
+		t.Fatal("somebody else")
+	}
+	stop()
+	for _, secret := range []string{code, strings.ReplaceAll(code, "-", ""), "a long password", "my login", "Mira"} {
+		if strings.Contains(log.String(), secret) || secret != "Mira" && strings.Contains(said.String(), secret) {
+			t.Fatal("was told or logged:", secret)
+		}
 	}
 }
 

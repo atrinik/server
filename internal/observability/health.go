@@ -10,6 +10,7 @@ type Health struct {
 	mu       sync.RWMutex
 	ready    bool
 	reason   string
+	unsaved  string // why saving fails, if it does
 	lastTick time.Time
 }
 
@@ -29,6 +30,16 @@ func (health *Health) SetReady(ready bool, reason string) {
 	health.reason = truncate(reason, 160)
 }
 
+// SetSaving records whether what players do can be saved. If not, the server is
+// not ready, whatever else works.
+func (health *Health) SetSaving(works bool, reason string) {
+	health.mu.Lock()
+	defer health.mu.Unlock()
+	if health.unsaved = ""; !works {
+		health.unsaved = truncate(reason, 160)
+	}
+}
+
 // Tick records forward progress from the simulation owner.
 func (health *Health) Tick(now time.Time) {
 	health.mu.Lock()
@@ -44,9 +55,13 @@ func (health *Health) Snapshot(now time.Time, stallThreshold time.Duration) Heal
 	if !health.lastTick.IsZero() {
 		age = now.Sub(health.lastTick)
 	}
+	ready, reason := health.ready, health.reason
+	if ready && health.unsaved != "" {
+		ready, reason = false, health.unsaved
+	}
 	return HealthSnapshot{
-		Ready:       health.ready,
-		ReadyReason: health.reason,
+		Ready:       ready,
+		ReadyReason: reason,
 		Live:        !health.lastTick.IsZero() && age >= 0 && age <= stallThreshold,
 		LastTickAge: age,
 	}

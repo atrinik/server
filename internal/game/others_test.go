@@ -33,6 +33,8 @@ type watched struct {
 	own    uint32
 	sights uint32
 	known  map[uint32]Other
+	looks  map[uint32]uint16
+	names  map[uint32]string
 	last   uint32
 }
 
@@ -42,14 +44,17 @@ func (watched *watched) hear(updates []Update) {
 		if update.Arrived != nil {
 			watched.own, watched.last = update.Arrived.Own, update.Arrived.Own
 			watched.known, watched.sights = make(map[uint32]Other), 0
+			watched.looks, watched.names = make(map[uint32]uint16), make(map[uint32]string)
 		}
 		if sight := update.Sight; sight != nil {
 			watched.sights++
 			for _, one := range sight.Others {
-				if watched.last++; one.ID != watched.last {
-					watched.Fatalf("number %d follows %d", one.ID, watched.last-1)
+				if _, isKnown := watched.known[one.ID]; !isKnown {
+					if watched.last++; one.ID != watched.last {
+						watched.Fatalf("number %d follows %d", one.ID, watched.last-1)
+					}
 				}
-				watched.known[one.ID] = one
+				watched.known[one.ID], watched.looks[one.ID], watched.names[one.ID] = one.Other, one.Look, one.Name
 			}
 			for _, one := range sight.Moved {
 				if _, ok := watched.known[one.ID]; !ok {
@@ -81,7 +86,7 @@ func TestComeWalkAndGo(t *testing.T) {
 	player := enter(t)
 	watched := &watched{TB: t}
 	watched.hear(player.seen)
-	player.game.Enter(2, 2)
+	player.game.enter(2, 2)
 	next := func() []Update {
 		player.tick()
 		watched.hear(player.seen)
@@ -138,7 +143,7 @@ func TestComeWalkAndGo(t *testing.T) {
 			t.Fatalf("%+v", player.seen)
 		}
 	}
-	player.game.Enter(2, 3)
+	player.game.enter(2, 3)
 	for range 20 {
 		if len(next()) != 0 {
 			t.Fatalf("%+v", player.seen)
@@ -155,7 +160,7 @@ func TestComeWalkAndGo(t *testing.T) {
 		t.Fatal("still there")
 	}
 	// Whoever arrives on another plane is told of everybody there anew.
-	player.game.Enter(3, 4)
+	player.game.enter(3, 4)
 	next()
 	player.game.find(3).putAt(place{"hall", 0, 34.5, 1635.5})
 	player.me().putAt(place{"hall", 0, 36.5, 1635.5})
@@ -168,7 +173,7 @@ func TestComeWalkAndGo(t *testing.T) {
 func TestExitsInSight(t *testing.T) {
 	t.Parallel()
 	player := enter(t)
-	player.game.Enter(2, 2)
+	player.game.enter(2, 2)
 	player.put("overworld", 0, 50.5, 1649.5)
 	other := player.game.find(2)
 	walkOnto := func(from place) []Update {
@@ -221,11 +226,11 @@ func TestNothingShowsWhoIsOutOfSight(t *testing.T) {
 	} {
 		tell := func(isThere bool) []Update {
 			game := newGame(t)
-			visit := game.Enter(1, 1)
+			visit := game.enter(1, 1)
 			if isThere {
-				game.Enter(2, 2)
+				game.enter(2, 2)
 			}
-			game.Enter(3, 3) // Somebody else, who comes into sight later.
+			game.enter(3, 3) // Somebody else, who comes into sight later.
 			game.later(func() {
 				game.find(1).putAt(test.viewer)
 				game.find(3).putAt(place{"hall", 0, 39.5, 1634.5})
@@ -300,9 +305,9 @@ func TestLeavingMixesUpNobody(t *testing.T) {
 	t.Parallel()
 	for leaves := range 4 {
 		player := enter(t)
-		visit := player.game.Enter(9, 9) // sees all of them, and is last
+		visit := player.game.enter(9, 9) // sees all of them, and is last
 		for id := range session.Character(4) {
-			player.game.Enter(id+2, uint64(id+2))
+			player.game.enter(id+2, uint64(id+2))
 		}
 		player.tick()
 		_, _ = visit.Take()
@@ -374,7 +379,7 @@ func TestEverybodyKnowsWhomTheySee(t *testing.T) {
 	seat := uint64(0)
 	join := func(index int) {
 		seat++
-		visits[index], numbers[index], all[index] = game.Enter(session.Character(index+1), seat), 0, &watched{TB: t}
+		visits[index], numbers[index], all[index] = game.enter(session.Character(index+1), seat), 0, &watched{TB: t}
 	}
 	for index := range visits {
 		join(index)
@@ -451,7 +456,7 @@ func TestNobodyFlickersAtTheBorder(t *testing.T) {
 	t.Parallel()
 	player := enter(t)
 	player.put("overworld", 0, 33.5, 1649.5)
-	player.game.Enter(2, 2)
+	player.game.enter(2, 2)
 	player.tick()
 	other := player.game.find(2)
 	other.putAt(place{"overworld", 0, 51.4, 1649.5})
@@ -505,7 +510,7 @@ func TestStandingApart(t *testing.T) {
 	} {
 		game := newGame(t)
 		for index := range test.people {
-			game.Enter(session.Character(index+1), uint64(index+1))
+			game.enter(session.Character(index+1), uint64(index+1))
 		}
 		game.Tick()
 		for index, one := range game.characters {
@@ -552,7 +557,7 @@ func TestStandingApart(t *testing.T) {
 
 	// Whoever walks is not moved, and passes through.
 	player := enter(t)
-	player.game.Enter(2, 2)
+	player.game.enter(2, 2)
 	player.put("overworld", 0, 34.5, 1649.5)
 	other := player.game.find(2)
 	other.putAt(place{"overworld", 0, 36.5, 1649.5})
@@ -569,8 +574,8 @@ func TestNobodyUnseenPushes(t *testing.T) {
 	t.Parallel()
 	for viewer := range 2 {
 		game := newGame(t)
-		game.Enter(1, 1)
-		game.Enter(2, 2)
+		game.enter(1, 1)
+		game.enter(2, 2)
 		game.Tick()
 		game.characters[viewer].putAt(place{"overworld", -1, 59.75, 1658.5})
 		game.characters[1-viewer].putAt(place{"overworld", -1, 60.125, 1658.5})
@@ -590,10 +595,10 @@ func TestArrivalsHideNobody(t *testing.T) {
 	game := newGame(t)
 	game.mostOthers = 1
 	for index := range 10 {
-		game.Enter(session.Character(index+2), uint64(index+2))
+		game.enter(session.Character(index+2), uint64(index+2))
 	}
-	visit := game.Enter(1, 1)
-	game.Enter(50, 50) // The last in every list.
+	visit := game.enter(1, 1)
+	game.enter(50, 50) // The last in every list.
 	game.Tick()
 	for _, one := range game.characters {
 		if one.id != 1 && one.id != 50 {
@@ -628,10 +633,10 @@ func TestManyComeInSeveralTicks(t *testing.T) {
 	t.Parallel()
 	game := newGame(t)
 	game.mostOthers = 3
-	visit := game.Enter(1, 1)
+	visit := game.enter(1, 1)
 	var others []*Visit
 	for index := range 10 {
-		others = append(others, game.Enter(session.Character(index+2), uint64(index+2)))
+		others = append(others, game.enter(session.Character(index+2), uint64(index+2)))
 	}
 	watched := &watched{TB: t}
 	hear := func(ticks int) {
@@ -724,7 +729,7 @@ func TestPushingShowsNoSecret(t *testing.T) {
 	crowd := func(place place) *Game {
 		game := newGame(t)
 		for index := range 8 {
-			game.Enter(session.Character(index+1), uint64(index+1))
+			game.enter(session.Character(index+1), uint64(index+1))
 		}
 		game.Tick()
 		for _, one := range game.characters {
@@ -776,8 +781,8 @@ func TestUnfoundRoomHidesPeople(t *testing.T) {
 	t.Parallel()
 	for viewer := range 2 {
 		game := newGame(t)
-		game.Enter(1, 1)
-		game.Enter(2, 2)
+		game.enter(1, 1)
+		game.enter(2, 2)
 		game.Tick()
 		one, two := game.characters[viewer], game.characters[1-viewer]
 		one.putAt(place{"overworld", -1, 63.5, 1658.5})
@@ -808,7 +813,7 @@ func TestLookersAgree(t *testing.T) {
 		random := rand.New(rand.NewPCG(4, 4))
 		visits := make([]*Visit, 80)
 		for index := range visits {
-			visits[index] = game.Enter(session.Character(index+1), 1)
+			visits[index] = game.enter(session.Character(index+1), 1)
 		}
 		all := sha256.New()
 		for tick := range uint32(200) {
@@ -859,11 +864,12 @@ func TestOnLine(t *testing.T) {
 // costs only the player that it is about.
 func TestMistakeWhileLooking(t *testing.T) {
 	t.Parallel()
+	usesNil(t)
 	game := newGame(t)
 	mistakes := 0
 	game.options.Panicked = func() { mistakes++ }
 	for id := range session.Character(100) {
-		game.Enter(id+1, 1)
+		game.enter(id+1, 1)
 	}
 	game.Tick()
 	broken := game.characters[50]
@@ -885,7 +891,7 @@ func TestMistakeWhileLooking(t *testing.T) {
 func TestSightLevels(t *testing.T) {
 	t.Parallel()
 	player := enter(t)
-	player.game.Enter(2, 2)
+	player.game.enter(2, 2)
 	player.put("overworld", 0, 36.5, 1649.5)
 	for level, want := range map[int32]int{sightLevels: 1, sightLevels + 1: 0} {
 		player.game.gather()
@@ -901,7 +907,7 @@ func TestSightLevels(t *testing.T) {
 func TestJumpsAndStopsAreOrdered(t *testing.T) {
 	t.Parallel()
 	player := enter(t)
-	visit := player.game.Enter(2, 2)
+	visit := player.game.enter(2, 2)
 	player.tick()
 	other := player.game.find(2)
 
@@ -949,7 +955,7 @@ func TestWalkersDoNotPush(t *testing.T) {
 	t.Parallel()
 	for walker := range 2 {
 		game := newGame(t)
-		visits := []*Visit{game.Enter(1, 1), game.Enter(2, 2)}
+		visits := []*Visit{game.enter(1, 1), game.enter(2, 2)}
 		game.Tick()
 		standing := game.characters[1-walker]
 		game.characters[walker].putAt(place{"overworld", 0, 36.5, 1649.5})
@@ -976,7 +982,7 @@ func TestWalkersDoNotPush(t *testing.T) {
 func TestPushingNotesTheTile(t *testing.T) {
 	t.Parallel()
 	game := newGame(t)
-	game.Enter(1, 1)
+	game.enter(1, 1)
 	game.Tick()
 	one := game.characters[0]
 	one.putAt(place{"overworld", -1, 63.5, 1658.5})
@@ -998,7 +1004,7 @@ func TestTooSlowIsWoken(t *testing.T) {
 	default:
 	}
 	player.visit.waiting = mostWaitingBytes
-	player.game.Enter(2, 2)
+	player.game.enter(2, 2)
 	player.game.Tick()
 	select {
 	case <-player.visit.Wake():

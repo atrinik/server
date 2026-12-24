@@ -34,6 +34,8 @@ type PlayConfig struct {
 	ResumeWindow           time.Duration `json:"resume_window"`
 	PieceRequests          int           `json:"piece_requests"`
 	PieceRequestsPerSecond int           `json:"piece_requests_per_second"`
+	// RefusedNames is a file with words that no character's name may contain.
+	RefusedNames string `json:"refused_names"`
 }
 
 // MarshalJSON writes times as people write them.

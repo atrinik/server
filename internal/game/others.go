@@ -32,7 +32,15 @@ type Other struct {
 	ID       uint32
 	Position Point
 	Facing   uint8
-	// Look is what a creature looks like, for World.Look. It is 0 for a player.
+}
+
+// Newcomer is somebody else who has come into sight, or looks different now.
+type Newcomer struct {
+	Other
+	IsPlayer bool
+	// Name is that of a player's character. That of a creature is in its look.
+	Name string
+	// Look is for World.Look.
 	Look uint16
 }
 
@@ -47,6 +55,7 @@ type other struct {
 	// may get lost.
 	newest  Other
 	isLoose bool
+	names   uint32 // that of the character when its name was told
 }
 
 // area is a part of a plane, on all levels. Whoever is further away than the
@@ -383,7 +392,12 @@ func (game *Game) tellOthers(character *character, update *Update) {
 	}
 	for _, one := range character.inSight {
 		if index := known[one.index]; index != 0 {
-			view.others[index-1].seen = game.tick
+			known := &view.others[index-1]
+			known.seen = game.tick
+			if known.names != one.names && (update.Sight == nil || len(update.Sight.Others) < game.mostOthers) {
+				known.names, known.newest, known.isLoose = one.names, one.as(known.newest.ID), false
+				update.sight().Others = append(update.sight().Others, one.newcomer(known.newest))
+			}
 			continue
 		}
 		if update.Sight != nil && len(update.Sight.Others) >= game.mostOthers {
@@ -391,8 +405,8 @@ func (game *Game) tellOthers(character *character, update *Update) {
 		}
 		view.lastID++
 		now := one.as(view.lastID)
-		view.others = append(view.others, other{character: one, seen: game.tick, newest: now})
-		update.sight().Others = append(update.sight().Others, now)
+		view.others = append(view.others, other{character: one, seen: game.tick, newest: now, names: one.names})
+		update.sight().Others = append(update.sight().Others, one.newcomer(now))
 	}
 	moved, stay := game.moved[:0], 0
 	for index := range view.others {
@@ -426,5 +440,10 @@ func (game *Game) tellOthers(character *character, update *Update) {
 
 // as says where the character is, under a number.
 func (character *character) as(id uint32) Other {
-	return Other{id, Point{character.level, int32(character.at.X), int32(character.at.Y)}, character.facing, character.look}
+	return Other{id, Point{character.level, int32(character.at.X), int32(character.at.Y)}, character.facing}
+}
+
+// newcomer adds to it what somebody who has not seen the character needs.
+func (character *character) newcomer(other Other) Newcomer {
+	return Newcomer{Other: other, IsPlayer: character.creature == nil, Name: character.name, Look: character.look}
 }

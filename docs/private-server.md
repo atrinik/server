@@ -34,7 +34,7 @@ sudo install -d -o atrinik -m 0700 /srv/atrinik/data
 | `world.twpack` | `python3 -m tools.world_conversion` in a release of [`atrinik/content`](https://github.com/atrinik/content) |
 | `page/` | [`atrinik/web-client`](https://github.com/atrinik/web-client), built as below |
 | `certificate/` | Step 2 |
-| `data/` | Made above. The server keeps the accounts there |
+| `data/` | Made above. The server keeps the accounts and characters there |
 
 For the page, first pack the art of the same content release, as the web client's README says under
 "The new server". Then, in its folder `web/`:
@@ -80,14 +80,20 @@ The server looks once a minute and needs no restart. Its log says `certificate.r
 
 ## 3. Accounts
 
-There is no way to make an account from the browser. Make one for each friend, as the user that runs the server
+The page cannot create accounts yet. Until it can, make one for each friend, as the user that runs the server
 and from the same folder; it asks for the password:
 
 ```sh
 cd /srv/atrinik && sudo -u atrinik ./atrinik-server account add -state data someone
 ```
 
-This also works while the server runs.
+The server already takes registrations with an invite code. This makes one for one account, good for 7 days:
+
+```sh
+cd /srv/atrinik && sudo -u atrinik ./atrinik-server invite add -state data
+```
+
+Both also work while the server runs.
 
 ## 4. Start
 
@@ -145,6 +151,42 @@ says that it could not: a page from this server may only talk to this server.
 
 Try the link yourself first, from outside your own network, such as on a phone without Wi-Fi.
 
+## 6. Backups and updates
+
+This copies all accounts and characters into a new file while the server runs. The folder must exist, and
+the server's user must be allowed to write there:
+
+```sh
+cd /srv/atrinik && sudo -u atrinik ./atrinik-server backup -state data /srv/backups/atrinik-$(date +%F).db
+```
+
+The file holds login names and the hashes of passwords, so nobody else should be able to read it. The world is not in it.
+
+To go back to a backup:
+
+```sh
+sudo sh -eu -c '
+  backup=/srv/backups/atrinik-2026-12-24.db
+  test -s "$backup" || { echo "There is no backup at $backup"; exit 1; }
+  systemctl stop atrinik
+  before=$(mktemp -d /srv/atrinik/before-XXXXXX)
+  echo "What was there before goes to $before"
+  mv /srv/atrinik/data/accounts/accounts.db* "$before/"
+  install -o atrinik -m 0600 "$backup" /srv/atrinik/data/accounts/accounts.db
+  systemctl start atrinik
+'
+```
+
+If a step fails, the ones after it are left out, and the server stays stopped if it was stopped already. Before you start it
+again then, `data/accounts` needs either the backup, named `accounts.db` and with no other `accounts.db*` beside it, or all the
+files from the folder `before-…`. They must belong to `atrinik`. Without them the server begins with no accounts.
+
+Make a backup before you update the server. A newer server may change the form of the file at its first
+start. It then leaves a copy of the old one beside it, whose name begins with `accounts-version`, because older servers cannot read the new form.
+
+If the log says `save.failed`, make room on the disk and **leave the server running** until it says
+`save.works`. What players have done since is only in its memory.
+
 ## Behind a web proxy
 
 The proxy has the certificate, and the server listens for nobody else. In step 4, replace `-listen` and the two
@@ -197,6 +239,7 @@ location / {
 | "Client sent an HTTP request to an HTTPS server" | The link has a port, but starts with `http://` instead of `https://` |
 | The proxy answers 502 | `-proxy` is not the address the proxy connects from; the log says `proxy.stranger` |
 | It works, but stutters now and then | UDP may be blocked, so that a lost packet holds up all that follow. Open port 443 for UDP too, in the firewall and the router |
+| "another server uses this state directory" | It is running already |
 | Everything is refused with 400 behind a proxy | It does not send `X-Forwarded-For`; the log says `proxy.no-address` |
 
 `./atrinik-server config` with the same settings shows what is in force.

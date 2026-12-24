@@ -37,7 +37,7 @@ func newWild(t testing.TB, spawns ...world.Spawn) *Game {
 func enterWild(t *testing.T, at place, spawns ...world.Spawn) *player {
 	t.Helper()
 	player := &player{T: t, game: newWild(t, spawns...)}
-	player.visit = player.game.Enter(1, 1)
+	player.visit = player.game.enter(1, 1)
 	player.tick()
 	player.me().putAt(at)
 	player.me().view.arrives = true
@@ -78,7 +78,7 @@ func TestARatNoticesFollowsAndGivesUp(t *testing.T) {
 	home := place{"overworld", 0, 40.5, 1652.5}
 	player := enterWild(t, place{"overworld", 0, 46.5, 1652.5}, spawnAt(home, rat()))
 	rat, me := player.game.creature(0), player.me()
-	if rat == nil || len(me.view.others) != 1 || me.view.others[0].newest.Look != 7 {
+	if rat == nil || len(me.view.others) != 1 || me.view.others[0].character.look != 7 {
 		t.Fatal("no rat in sight")
 	}
 	at := rat.at
@@ -148,7 +148,7 @@ func TestLosingACreature(t *testing.T) {
 	} {
 		player := enterWild(t, place{"overworld", 0, 43, 1652.5}, spawnAt(place{"overworld", 0, 40.5, 1652.5}, rat()))
 		// Somebody else keeps it awake, and is never noticed.
-		player.game.Enter(2, 2)
+		player.game.enter(2, 2)
 		player.tick()
 		player.game.find(2).putAt(place{"overworld", 0, 40.5, 1662.5})
 		rat := player.game.creature(0)
@@ -438,7 +438,7 @@ func TestCreaturesStayWhereTheyMay(t *testing.T) {
 	const people = 12
 	visits, all, ways := make([]*Visit, people), make([]*watched, people), make([]Direction, people)
 	for index := range visits {
-		visits[index], all[index] = game.Enter(session.Character(index+1), 1), &watched{TB: t}
+		visits[index], all[index] = game.enter(session.Character(index+1), 1), &watched{TB: t}
 	}
 	game.Tick()
 	for index := range visits {
@@ -503,7 +503,7 @@ func TestCreaturesStayWhereTheyMay(t *testing.T) {
 			me := game.find(session.Character(index + 1))
 			for _, known := range me.view.others {
 				if told := all[index].known[known.newest.ID]; known.seen == game.tick {
-					if saw++; !maySee(game, me, known.character) || told.Position != known.character.as(0).Position || told.Look != known.character.look {
+					if saw++; !maySee(game, me, known.character) || told.Position != known.character.as(0).Position || all[index].looks[known.newest.ID] != known.character.look {
 						t.Fatalf("told %+v of %v", told, known.character.position())
 					}
 				}
@@ -557,8 +557,8 @@ func TestNothingShowsCreaturesOutOfSight(t *testing.T) {
 					}
 				}
 			}
-			visit := game.Enter(1, 1)
-			game.Enter(2, 2) // Who is with the others, and nobody sees either.
+			visit := game.enter(1, 1)
+			game.enter(2, 2) // Who is with the others, and nobody sees either.
 			game.later(func() {
 				game.find(1).putAt(test.viewer)
 				game.find(2).putAt(test.bait)
@@ -609,7 +609,7 @@ func TestCreaturesRepeat(t *testing.T) {
 		game.options.Seed = [2]uint64{seed, 2}
 		game.populate(spawns)
 		steps := rand.New(rand.NewPCG(3, 3))
-		visits := []*Visit{game.Enter(1, 1), game.Enter(2, 1)}
+		visits := []*Visit{game.enter(1, 1), game.enter(2, 1)}
 		text := ""
 		for tick := range uint32(800) {
 			for _, visit := range visits {
@@ -724,6 +724,7 @@ func crowdOfCreatures(t *testing.T, many int) {
 // the time that the world says.
 func TestANewCreatureAppears(t *testing.T) {
 	t.Parallel()
+	usesNil(t)
 	spawn := spawnAt(place{"overworld", 0, 40.5, 1652.5}, rat())
 	spawn.Every = 10 * TickTime
 	spawn.Creatures = append(spawn.Creatures, world.Creature{Weight: 3, Look: 8, Speed: 0.1})

@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand/v2"
@@ -13,15 +14,20 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/atrinik/server/internal/accounts"
 	"github.com/atrinik/server/internal/buildinfo"
 	"github.com/atrinik/server/internal/certificate"
 	"github.com/atrinik/server/internal/certificate/certificatetest"
+	"github.com/atrinik/server/internal/character"
 	"github.com/atrinik/server/internal/observability"
+	"github.com/atrinik/server/internal/saving"
+	"github.com/atrinik/server/internal/session"
 )
 
 func TestVersionAndRedactedConfigCommands(t *testing.T) {
@@ -196,9 +202,91 @@ func TestAddAccountAndServe(t *testing.T) {
 	if err := add("Another", "a long password"); err != nil { // Beside the running server.
 		t.Fatal(err)
 	}
+	if err := serve(t.Context(), arguments, io.Discard, io.Discard); !errors.Is(err, accounts.ErrInUse) {
+		t.Fatal("two servers with one state:", err)
+	}
+	if err := run([]string{"backup", "-state", "data", "copy.db"}, nil, &output, &output); err != nil {
+		t.Fatal(err)
+	}
 	cancel()
 	if err := <-served; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestInviteAndBackup(t *testing.T) {
+	t.Chdir(t.TempDir())
+	var output, problems bytes.Buffer
+	command := func(arguments ...string) error {
+		output.Reset()
+		return run(arguments, nil, &output, &problems)
+	}
+	if err := command("backup", "-state", "data", "copy.db"); err == nil {
+		t.Fatal("a backup of nothing")
+	}
+	if err := command("invite", "add", "-state", "data", "-accounts", "2", "-days", "3"); err != nil {
+		t.Fatal(err)
+	}
+	code, rest, _ := strings.Cut(output.String(), "\n")
+	if !regexp.MustCompile(`^([0-9A-HJKMNP-TV-Z]{4}-){3}[0-9A-HJKMNP-TV-Z]{4}$`).MatchString(code) || !strings.Contains(rest, "2 account(s)") {
+		t.Fatal(rest)
+	}
+	store, err := accounts.Open(t.Context(), "data")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(store.CheckInvite(t.Context(), code), store.Close()); err != nil {
+		t.Fatal(err)
+	}
+	for _, wrong := range [][]string{{"invite"}, {"invite", "list"}, {"invite", "add", "more"}, {"invite", "add", "-days", "0"}, {"invite", "add", "-accounts", "0"},
+		{"invite", "add", "-state", "../data"}, {"backup"}, {"backup", "-state", "../data", "x.db"}, {"backup", "one", "two"}} {
+		if err := command(wrong...); err == nil || output.Len() != 0 {
+			t.Error(wrong, err)
+		}
+	}
+	if err := command("backup", "-state", "data", "copy.db"); err != nil {
+		t.Fatal(err)
+	}
+	if err := command("backup", "-state", "data", "copy.db"); err == nil || !strings.Contains(err.Error(), "exists already") {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("names.txt", []byte("# not these\n\n Badword \r\nother"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if words, err := readWords("names.txt"); err != nil || !slices.Equal(words, []string{"Badword", "other"}) {
+		t.Fatal(words, err)
+	}
+	if _, err := readWords("missing.txt"); err == nil {
+		t.Fatal("a missing file is no problem")
+	}
+}
+
+// neverSaves waits as long as it may, like a store that somebody else holds.
+type neverSaves struct{ isClosed bool }
+
+func (*neverSaves) Save(ctx context.Context, _ []saving.Saved) error { <-ctx.Done(); return ctx.Err() }
+func (*neverSaves) Load(context.Context, session.Character) (character.State, error) {
+	return character.State{}, nil
+}
+func (store *neverSaves) Close() error { store.isClosed = true; return nil }
+
+func TestStopsWithoutBeingAbleToSave(t *testing.T) {
+	var log bytes.Buffer
+	logger, err := observability.NewLogger(&log, "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &neverSaves{}
+	saver := saving.New(saving.Options{Store: store, Reported: func(saving.Report) {}, Working: func(bool) {}})
+	saves, stop := context.WithCancel(t.Context())
+	ended := make(chan struct{})
+	go func() { defer close(ended); saver.Run(saves) }()
+	saver.Take([]saving.Saved{{ID: 1, State: character.State{Self: &character.Self{}}, Changed: character.All}})
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	err = finishSaving(ctx, saver, stop, ended, store, logger)
+	if !errors.Is(err, saving.ErrNotSaved) || strings.Contains(err.Error(), "in time") || !store.isClosed || !strings.Contains(log.String(), "save.lost") {
+		t.Fatal(err, store.isClosed, log.String())
 	}
 }
 

@@ -6,11 +6,14 @@ import (
 	"math"
 	"math/rand/v2"
 	"reflect"
+	"runtime"
 	"slices"
 	"sync"
 	"testing"
 	"time"
 
+	saved "github.com/atrinik/server/internal/character"
+	"github.com/atrinik/server/internal/session"
 	"github.com/atrinik/server/internal/world"
 	"github.com/seraphinastudios/tilewright-world/go/sight"
 	"github.com/seraphinastudios/tilewright-world/go/walk"
@@ -45,10 +48,15 @@ func newGame(t testing.TB) *Game {
 	return New(Options{World: town})
 }
 
+// enter lets a character in that was never saved.
+func (game *Game) enter(id session.Character, seat uint64) *Visit {
+	return game.Enter(Entry{ID: id, Seat: seat, State: &saved.State{}})
+}
+
 func enter(t *testing.T) *player {
 	t.Helper()
 	player := &player{T: t, game: newGame(t)}
-	player.visit = player.game.Enter(1, 1)
+	player.visit = player.game.enter(1, 1)
 	player.tick()
 	return player
 }
@@ -459,7 +467,7 @@ func TestManyTilesTakeSeveralTicks(t *testing.T) {
 	t.Parallel()
 	game := newGame(t)
 	game.mostTiles = 2
-	visit := game.Enter(1, 1)
+	visit := game.enter(1, 1)
 	told := 0
 	for range 10 {
 		game.Tick()
@@ -581,12 +589,12 @@ func TestSecretPassage(t *testing.T) {
 	if told := player.walk(10, -127, 0); hasHiddenRoom(told) {
 		t.Fatalf("told again: %+v", told)
 	}
-	player.visit = player.game.Enter(1, 2)
+	player.visit = player.game.enter(1, 2)
 	if player.tick(); !hasHiddenRoom(player.seen) {
 		t.Fatal("forgotten after a short break")
 	}
 	player.game.Remove(1)
-	player.visit = player.game.Enter(1, 3)
+	player.visit = player.game.enter(1, 3)
 	if player.tick(); hasHiddenRoom(player.seen) || player.tile() != (Tile{0, 36, 1651}) {
 		t.Fatal("remembered for ever")
 	}
@@ -695,8 +703,8 @@ func TestComingBackAndSeats(t *testing.T) {
 	if player.me().visit != nil {
 		t.Fatal("still there")
 	}
-	newer := player.game.Enter(1, 3)
-	older := player.game.Enter(1, 2) // It was slower than the newer one.
+	newer := player.game.enter(1, 3)
+	older := player.game.enter(1, 2) // It was slower than the newer one.
 	player.game.Leave(older)
 	player.game.Tick()
 	updates, _ := newer.Take()
@@ -738,12 +746,22 @@ func TestSlowConnection(t *testing.T) {
 	}
 }
 
+// usesNil skips a test that recovers from using a nil pointer on Windows. There
+// Go can end the whole program instead, depending on the processor:
+// https://go.dev/issue/81238. Remove this once the Go in go.mod has the fix.
+func usesNil(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("Go may crash here on Windows: go.dev/issue/81238")
+	}
+}
+
 func TestAMistakeStaysWithOneCharacter(t *testing.T) {
 	t.Parallel()
 	reported := 0
 	game := newGame(t)
 	game.options.Panicked = func() { reported++ }
-	first, second := game.Enter(1, 1), game.Enter(2, 2)
+	first, second := game.enter(1, 1), game.enter(2, 2)
 	game.Tick()
 	game.find(1).view.tiles = nil // A mistake: writing to it panics.
 	game.find(1).view.chunks = nil
@@ -769,8 +787,9 @@ func TestRunKeepsItsPace(t *testing.T) {
 	time.Sleep(600 * time.Millisecond)
 	stop()
 	<-done
-	// A busy computer may leave some out, but there are never too many.
-	if most := int(time.Since(start)/TickTime) + 1; ticks > most || ticks < 3 {
+	// A busy computer may leave some out, but there are never too many. One is
+	// the first, and one the last, which saves.
+	if most := int(time.Since(start)/TickTime) + 2; ticks > most || ticks < 3 {
 		t.Fatal(ticks, "ticks, at most", most)
 	}
 }

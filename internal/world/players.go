@@ -1,0 +1,75 @@
+package world
+
+import (
+	"errors"
+	"slices"
+
+	"github.com/atrinik/protocol/play"
+)
+
+// usualLook is what characters have that never chose a look.
+const usualLook = "human_male"
+
+// PlayerLook is something that a player can look like.
+type PlayerLook struct {
+	// ID is the name of the definition, which is saved with a character.
+	ID string
+	// Race is what the world calls it, such as "human".
+	Race             string
+	IsMale, IsFemale bool
+	// Look is for World.Look.
+	Look uint16
+}
+
+// PlayerLooks are all that a new character can have, by ID. The caller must not
+// change them.
+func (world *World) PlayerLooks() []PlayerLook { return world.players }
+
+// PlayerLook returns one by its ID. For an unknown or empty one it is the usual
+// look.
+func (world *World) PlayerLook(id string) PlayerLook {
+	for _, wanted := range []string{id, usualLook} {
+		if index := slices.IndexFunc(world.players, func(one PlayerLook) bool { return one.ID == wanted }); index >= 0 {
+			return world.players[index]
+		}
+	}
+	return world.players[0]
+}
+
+// findPlayers reads the definitions of players.
+func (surveyor *surveyor) findPlayers() error {
+	var ids []string
+	for row, err := range surveyor.pack.DefinitionsOfType(surveyor.ctx, "proto") {
+		if err != nil {
+			return err
+		}
+		ids = append(ids, row.ID)
+	}
+	for _, id := range ids {
+		found, err := surveyor.definition(id)
+		if err != nil {
+			return err
+		}
+		own := found.fields
+		if own.text("kind") != "player" {
+			continue
+		}
+		look := Look{Image: own.text("image"), Animation: own.text("animation")}
+		if !own.flag("is_animated") {
+			look.Animation = ""
+		}
+		number, err := surveyor.look(look)
+		if err != nil {
+			return err
+		}
+		player := PlayerLook{ID: id, Race: own.text("race"), IsMale: own.flag("is_male"), IsFemale: own.flag("is_female"), Look: number}
+		if len(player.Race) > play.MaximumTextBytes {
+			return errors.New("the name of a race is longer than browsers can be told")
+		}
+		surveyor.world.players = append(surveyor.world.players, player)
+	}
+	if count := len(surveyor.world.players); count == 0 || count > play.MaximumLooks {
+		return errors.New("the world has no looks for players, or too many")
+	}
+	return nil
+}

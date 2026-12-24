@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	crand "crypto/rand"
 	"encoding/binary"
 	"errors"
 	"flag"
@@ -25,9 +26,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/atrinik/server/internal/accounts"
+	"github.com/atrinik/server/internal/character"
 	"github.com/atrinik/server/internal/game"
 	"github.com/atrinik/server/internal/observability"
 	"github.com/atrinik/server/internal/playserver"
+	"github.com/atrinik/server/internal/saving"
 	"github.com/atrinik/server/internal/session"
 	"github.com/atrinik/server/internal/world"
 )
@@ -60,6 +64,7 @@ type settings struct {
 	crowd   bool
 	profile string
 	connect string
+	state   string
 }
 
 func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
@@ -71,12 +76,13 @@ func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) erro
 	flags.DurationVar(&settings.time, "time", time.Minute, "how long to measure")
 	flags.BoolVar(&settings.crowd, "crowd", false, "everybody stays on one spot, and walks there")
 	flags.StringVar(&settings.profile, "cpuprofile", "", "write what the server spends its time on to a `file` for go tool pprof")
+	flags.StringVar(&settings.state, "state", "", "`folder` on the disk to save to, for a while (default: that for temporary files)")
 	flags.StringVar(&settings.connect, "connect", "", "only for play-load itself: be the players of this server")
 	if err := flags.Parse(arguments); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 || settings.players < 1 || settings.players > mostPlayers || settings.time <= 0 || (settings.pack == "") == (settings.connect == "") {
-		return errors.New("usage: play-load -pack FILE [-players NUMBER] [-time DURATION] [-crowd] [-cpuprofile FILE]")
+		return errors.New("usage: play-load -pack FILE [-players NUMBER] [-time DURATION] [-crowd] [-state FOLDER] [-cpuprofile FILE]")
 	}
 	if settings.connect != "" {
 		return playAll(ctx, settings)
@@ -84,13 +90,47 @@ func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) erro
 	return measure(ctx, settings, stdout, stderr)
 }
 
-// everybody may log in, as whom the name says.
-type everybody struct{}
+// everybody may log in, as whom the name says. The rest is the real store.
+type everybody struct{ *accounts.Store }
 
-func (everybody) Authenticate(_ context.Context, name, _ string) (session.Character, error) {
-	var number session.Character
+func (everybody) Authenticate(_ context.Context, name, _ string) (session.Account, error) {
+	var number session.Account
 	_, err := fmt.Sscan(name, &number)
 	return number, err
+}
+
+// Characters gives each its own character, whosever that is in the store.
+func (everybody) Characters(_ context.Context, account session.Account) ([]accounts.Character, error) {
+	return []accounts.Character{{ID: session.Character(account), Name: fmt.Sprint("Player ", account)}}, nil
+}
+
+// openStore makes a store with so many characters, numbered from 1. They share
+// a few accounts, because hashing passwords takes long.
+func openStore(ctx context.Context, state string, players int) (store *accounts.Store, err error) {
+	if store, err = accounts.Open(ctx, state); err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, store.Close())
+		}
+	}()
+	var account session.Account
+	for number := range players {
+		if number%accounts.MostCharacters == 0 {
+			name, password := fmt.Sprint("load", number), crand.Text()
+			if err := store.Add(ctx, name, password); err != nil {
+				return nil, err
+			}
+			if account, err = store.Authenticate(ctx, name, password); err != nil {
+				return nil, err
+			}
+		}
+		if id, err := store.MakeCharacter(ctx, account, fmt.Sprint("Player ", number), ""); err != nil || id != session.Character(number+1) {
+			return nil, errors.Join(errors.New("a character could not be made"), err)
+		}
+	}
+	return store, nil
 }
 
 // measured collects what the loop reports.
@@ -98,6 +138,8 @@ type measured struct {
 	mu                               sync.Mutex
 	on                               bool
 	walking, creatures, paths, whole []time.Duration
+	copying, saving                  []time.Duration
+	saved, failed                    int
 	awake, hunting                   []int
 	searches, places, waited         int
 }
@@ -110,11 +152,24 @@ func (measured *measured) ticked(ticked game.Ticked) {
 		measured.creatures = append(measured.creatures, ticked.Creatures)
 		measured.paths = append(measured.paths, ticked.Paths)
 		measured.whole = append(measured.whole, ticked.All())
+		measured.copying = append(measured.copying, ticked.Saving)
 		measured.awake = append(measured.awake, ticked.Awake)
 		measured.hunting = append(measured.hunting, ticked.Hunting)
 		measured.searches += ticked.Searches
 		measured.places += ticked.Places
 		measured.waited += ticked.Waited
+	}
+}
+
+func (measured *measured) reported(report saving.Report) {
+	measured.mu.Lock()
+	defer measured.mu.Unlock()
+	if report.Err != nil {
+		measured.failed++
+	}
+	if measured.on {
+		measured.saving = append(measured.saving, report.Took)
+		measured.saved += report.Characters
 	}
 }
 
@@ -134,7 +189,18 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 		return err
 	}
 	ticks, panics := &measured{}, atomic.Int64{}
-	running := game.New(game.Options{World: places, Ticked: ticks.ticked, Panicked: func() { panics.Add(1) }})
+	state, err := os.MkdirTemp(settings.state, "play-load-")
+	if err != nil {
+		return errors.New("no folder can be made for the characters")
+	}
+	defer func() { failure = errors.Join(failure, os.RemoveAll(state)) }()
+	store, err := openStore(ctx, state, settings.players)
+	if err != nil {
+		return err
+	}
+	defer func() { failure = errors.Join(failure, store.Close()) }()
+	saver := saving.New(saving.Options{Store: store, Reported: ticks.reported, Working: func(bool) {}})
+	running := game.New(game.Options{World: places, Save: saver.Take, Ticked: ticks.ticked, Panicked: func() { panics.Add(1) }})
 	if err := spread(running, settings); err != nil {
 		return err
 	}
@@ -145,7 +211,7 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 	}
 	metrics := observability.DefaultRegistry()
 	server := playserver.New(playserver.Options{
-		Accounts: everybody{}, World: places, Game: running, Origins: []string{origin}, Logger: logger, Metrics: metrics,
+		Accounts: everybody{store}, Saver: saver, World: places, Game: running, Origins: []string{origin}, Logger: logger, Metrics: metrics,
 		// Those of the real server, except that all come from one address.
 		Limits: playserver.Limits{
 			Connections: settings.players, ConnectionsPerAddress: settings.players, WaitingPerAddress: settings.players,
@@ -156,7 +222,12 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 		},
 	})
 	loop, stopLoop := context.WithCancel(ctx)
-	ended := make(chan struct{})
+	saves, stopSaves := context.WithCancel(context.Background())
+	ended, savesEnded := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(savesEnded)
+		saver.Run(saves)
+	}()
 	go func() {
 		defer close(ended)
 		running.Run(loop)
@@ -169,6 +240,9 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 		failure = errors.Join(failure, server.StopAdmission(closing), server.Drain(closing), <-served)
 		stopLoop()
 		<-ended
+		failure = errors.Join(failure, saver.Finish(closing))
+		stopSaves()
+		<-savesEnded
 	}()
 
 	self, err := os.Executable()
@@ -237,7 +311,8 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 
 	expected := int(took / game.TickTime)
 	fmt.Fprintf(stdout, "%d players for %s, %d ticks of %d\n", settings.players, took.Round(time.Second), len(ticks.whole), expected)
-	fmt.Fprintf(stdout, "tick:      %s\nwalking:   %s\ncreatures: %s\npaths:     %s\n", summary(ticks.whole), summary(ticks.walking), summary(ticks.creatures), summary(ticks.paths))
+	fmt.Fprintf(stdout, "tick:      %s\nwalking:   %s\ncreatures: %s\npaths:     %s\ncopying:   %s\n", summary(ticks.whole), summary(ticks.walking), summary(ticks.creatures), summary(ticks.paths), summary(ticks.copying))
+	fmt.Fprintf(stdout, "saves beside the ticks: %d with %d characters, %s; %d failed\n", len(ticks.saving), ticks.saved, summary(ticks.saving), ticks.failed)
 	fmt.Fprintf(stdout, "creatures awake: %s; after somebody: %s\n", between(ticks.awake), between(ticks.hunting))
 	fmt.Fprintf(stdout, "searches for a way: %d, which looked at %d places; %d times one had to wait for the next tick\n", ticks.searches, ticks.places, ticks.waited)
 	fmt.Fprintf(stdout, "to each player: %.1f kB/s\n", float64(bytes)/took.Seconds()/float64(settings.players)/1000)
@@ -253,7 +328,7 @@ func spread(running *game.Game, settings settings) error {
 	visits, walkers := make([]*game.Visit, settings.players), make([]walker, settings.players)
 	for index := range visits {
 		// Every connection has a seat with a higher number, and takes over.
-		visits[index] = running.Enter(session.Character(index+1), 0)
+		visits[index] = running.Enter(game.Entry{ID: session.Character(index + 1), State: &character.State{}})
 		walkers[index].crowd = settings.crowd
 	}
 	ticks := spreadTicks
