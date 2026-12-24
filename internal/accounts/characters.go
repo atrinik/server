@@ -98,16 +98,27 @@ func (store *Store) Characters(ctx context.Context, account session.Account) ([]
 	return all, nil
 }
 
-// MakeCharacter creates a character. Only one for a page that knows nothing of
-// names may have none.
-func (store *Store) MakeCharacter(ctx context.Context, account session.Account, name, look string) (session.Character, error) {
-	var stored, key *string
-	if name != "" {
-		if err := store.checkName(name); err != nil {
-			return 0, err
+// FirstCharacter creates a character without a name for an account that has none,
+// for a page that knows nothing of names. If there is one by now, it returns that.
+func (store *Store) FirstCharacter(ctx context.Context, account session.Account) (session.Character, error) {
+	var first session.Character
+	err := store.change(ctx, func(transaction *sql.Tx) error {
+		err := transaction.QueryRowContext(ctx, "SELECT id FROM character WHERE account_id = ? ORDER BY id LIMIT 1", account).Scan(&first)
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
 		}
-		lower := strings.ToLower(name)
-		stored, key = &name, &lower
+		return transaction.QueryRowContext(ctx, "INSERT INTO character (account_id, look, created_at) VALUES (?, '', ?) RETURNING id", account, time.Now().Unix()).Scan(&first)
+	})
+	if err != nil {
+		return 0, wrap("make character", err)
+	}
+	return first, nil
+}
+
+// MakeCharacter creates a character.
+func (store *Store) MakeCharacter(ctx context.Context, account session.Account, name, look string) (session.Character, error) {
+	if err := store.checkName(name); err != nil {
+		return 0, err
 	}
 	var made session.Character
 	err := store.change(ctx, func(transaction *sql.Tx) error {
@@ -120,7 +131,7 @@ func (store *Store) MakeCharacter(ctx context.Context, account session.Account, 
 		}
 		err := transaction.QueryRowContext(ctx,
 			"INSERT INTO character (account_id, name, name_key, look, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id",
-			account, stored, key, look, time.Now().Unix()).Scan(&made)
+			account, name, strings.ToLower(name), look, time.Now().Unix()).Scan(&made)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNameTaken
 		}
@@ -138,19 +149,21 @@ func (store *Store) NameCharacter(ctx context.Context, account session.Account, 
 		return err
 	}
 	return wrap("name character", store.change(ctx, func(transaction *sql.Tx) error {
-		key := strings.ToLower(name)
-		err := transaction.QueryRowContext(ctx, "SELECT 1 FROM character WHERE name_key = ?", key).Scan(new(int))
-		if err == nil {
-			return ErrNameTaken
-		} else if !errors.Is(err, sql.ErrNoRows) {
+		// First, so that a request that cannot succeed tells nothing about names.
+		err := transaction.QueryRowContext(ctx, "SELECT 1 FROM character WHERE id = ? AND account_id = ? AND name IS NULL", id, account).Scan(new(int))
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotNameless
+		} else if err != nil {
 			return err
 		}
-		result, err := transaction.ExecContext(ctx, "UPDATE character SET name = ?, name_key = ? WHERE id = ? AND account_id = ? AND name IS NULL", name, key, id, account)
+		result, err := transaction.ExecContext(ctx, "UPDATE OR IGNORE character SET name = ?, name_key = ? WHERE id = ?", name, strings.ToLower(name), id)
 		if err != nil {
 			return err
 		}
-		if changed, err := result.RowsAffected(); err != nil || changed != 1 {
-			return errors.Join(ErrNotNameless, err)
+		if changed, err := result.RowsAffected(); err != nil {
+			return err
+		} else if changed != 1 {
+			return ErrNameTaken
 		}
 		return nil
 	}))

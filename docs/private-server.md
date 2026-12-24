@@ -165,12 +165,19 @@ The file holds login names and the hashes of passwords, so nobody else should be
 To go back to a backup:
 
 ```sh
-sudo systemctl stop atrinik
-cd /srv/atrinik/data/accounts
-sudo mkdir -m 0700 /srv/atrinik/before && sudo mv accounts.db* /srv/atrinik/before/
-sudo install -o atrinik -m 0600 /srv/backups/atrinik-2026-12-24.db accounts.db
-sudo systemctl start atrinik
+sudo sh -eu -c '
+  backup=/srv/backups/atrinik-2026-12-24.db
+  test -s "$backup"
+  systemctl stop atrinik
+  before=$(mktemp -d /srv/atrinik/before-XXXXXX)
+  mv /srv/atrinik/data/accounts/accounts.db* "$before/"
+  install -o atrinik -m 0600 "$backup" /srv/atrinik/data/accounts/accounts.db
+  systemctl start atrinik
+  echo "What was there before is in $before"
+'
 ```
+
+If a step fails, the ones after it are left out, and the server stays stopped until you start it.
 
 Make a backup before you update the server. A newer server may change the form of the file at its first
 start. It then leaves a copy of the old one beside it, whose name begins with `accounts-version`, because older servers cannot read the new form.

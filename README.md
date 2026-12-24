@@ -177,8 +177,8 @@ The messages are those of
   ready, and it tries again every second. After a minute it lets nobody new in and tells the
   players. Do not stop it before the log says `save.works`: what is not saved is only in its memory.
 - **`backup FILE`** copies all accounts and characters into one new file, also while the server runs. To go back to it, stop
-  the server, remove `accounts.db`, `accounts.db-wal` and `accounts.db-shm` from the folder `accounts`, and put the file there as
-  `accounts.db`. Copying `accounts.db` itself while it is in use can miss the newest changes. Keep copies as
+  the server, move `accounts.db`, `accounts.db-wal` and `accounts.db-shm` out of the folder `accounts`, and put the file there as
+  `accounts.db`; [the guide](docs/private-server.md#6-backups-and-updates) has the commands. Copying `accounts.db` itself while it is in use can miss the newest changes. Keep copies as
   private as the state directory: they contain login names and the hashes of the passwords.
 - **A new version** of the database is made at the first start that needs it. The server first makes a copy beside it, `accounts-version-1-…db`,
   and says so in the log. Older servers refuse the new one. Remove the copy when you do not need it any more.

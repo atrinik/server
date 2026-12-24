@@ -142,10 +142,26 @@ func (fake *fakeAccounts) Characters(_ context.Context, account session.Account)
 	return all, err
 }
 
+func (fake *fakeAccounts) FirstCharacter(_ context.Context, account session.Account) (session.Character, error) {
+	unlock, err := fake.lock()
+	defer unlock()
+	if err != nil {
+		return 0, err
+	}
+	for index, one := range fake.all {
+		if fake.owners[index] == account {
+			return one.ID, nil
+		}
+	}
+	id := session.Character(len(fake.all) + 1)
+	fake.owners, fake.all = append(fake.owners, account), append(fake.all, accounts.Character{ID: id})
+	return id, nil
+}
+
 func (fake *fakeAccounts) MakeCharacter(_ context.Context, account session.Account, name, look string) (session.Character, error) {
 	unlock, err := fake.lock()
 	defer unlock()
-	if err == nil && name != "" {
+	if err == nil {
 		err = fake.checkName(name)
 	}
 	if err != nil {

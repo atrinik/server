@@ -428,9 +428,13 @@ func serve(ctx context.Context, arguments []string, stdout, stderr io.Writer) (f
 			if err != nil {
 				logger.Event(ctx, slog.LevelError, "storage", "save.lost", "what the last players did could not be saved")
 			}
-			stopSaves() // It also ends a save that hangs.
-			<-savesEnded
-			return errors.Join(err, store.Close())
+			stopSaves() // It also ends a save that hangs, unless the disk itself does.
+			select {
+			case <-savesEnded:
+				return errors.Join(err, store.Close())
+			case <-ctx.Done():
+				return errors.Join(err, errors.New("a save did not end in time"))
+			}
 		})),
 	)
 	if err != nil {

@@ -220,7 +220,7 @@ func TestRequestsAreRefused(t *testing.T) {
 		player.refusedRequest(8, playv1alpha1.Refused_REASON_NAME_TAKEN)
 	}
 	player.send(makeCharacter(9, "Taken", 1))
-	if wait := player.refusedRequest(9, playv1alpha1.Refused_REASON_TOO_MANY_ATTEMPTS).GetRetrySeconds(); wait == 0 || wait > 12 {
+	if wait := player.refusedRequest(9, playv1alpha1.Refused_REASON_TOO_MANY_ATTEMPTS).GetRetrySeconds(); wait == 0 || wait > 30 {
 		t.Fatal(wait)
 	}
 	for index := range 15 {
@@ -349,6 +349,24 @@ func TestPagesWithoutTheList(t *testing.T) {
 		harness.fake.mu.Lock()
 		harness.fake.all[0].Saved = time.Unix(1, 0)
 		harness.fake.mu.Unlock()
+	}
+}
+
+// Somebody comes back with another page than the one that had the token.
+func TestComesBackWithoutAName(t *testing.T) {
+	t.Parallel()
+	harness := start(t, nil)
+	page := harness.seeing()
+	token := page.login("one")
+	page.arrives()
+	player := harness.choosing()
+	player.send(resume(token))
+	player.loggedIn()
+	if list := player.characters(0); !list.GetCharacters()[0].GetInWorld() {
+		t.Fatal(list)
+	}
+	if _, _, playing := harness.server.sessions.Count(); playing != 0 {
+		t.Fatal("nobody plays it")
 	}
 }
 

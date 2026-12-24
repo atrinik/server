@@ -96,6 +96,7 @@ type Accounts interface {
 	CheckInvite(ctx context.Context, code string) error
 	Register(ctx context.Context, code, name, password string) (session.Account, error)
 	Characters(context.Context, session.Account) ([]accounts.Character, error)
+	FirstCharacter(context.Context, session.Account) (session.Character, error)
 	MakeCharacter(ctx context.Context, account session.Account, name, look string) (session.Character, error)
 	NameCharacter(ctx context.Context, account session.Account, id session.Character, name string) error
 }
@@ -187,7 +188,7 @@ func New(options Options) *Server {
 		waiting:       limit.NewCounter[netip.Prefix](limits.Connections, limits.WaitingPerAddress),
 		failedNames:   limit.NewBuckets[loginName](limits.FailedLoginsPerName, time.Minute, rememberedKeys),
 		failedSources: limit.NewBuckets[netip.Prefix](limits.FailedLoginsPerSource, time.Minute, rememberedKeys),
-		takenNames:    limit.NewBuckets[session.Account](takenNames, time.Minute, rememberedKeys),
+		takenNames:    limit.NewBucketsWithBurst[session.Account](takenNames, takenNamesPerMinute/60, rememberedKeys),
 		pieceRequests: limit.NewBucketsWithBurst[netip.Prefix](limits.PieceRequests, float64(limits.PieceRequestsPerSecond), rememberedKeys),
 		downloads:     limit.NewCounter[netip.Prefix](pageDownloads, addressPageDownloads),
 		stopping:      make(chan struct{}),

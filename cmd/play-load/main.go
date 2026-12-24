@@ -126,7 +126,7 @@ func openStore(ctx context.Context, state string, players int) (store *accounts.
 				return nil, err
 			}
 		}
-		if id, err := store.MakeCharacter(ctx, account, "", ""); err != nil || id != session.Character(number+1) {
+		if id, err := store.MakeCharacter(ctx, account, fmt.Sprint("Player ", number), ""); err != nil || id != session.Character(number+1) {
 			return nil, errors.Join(errors.New("a character could not be made"), err)
 		}
 	}

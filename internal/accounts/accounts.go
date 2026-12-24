@@ -46,6 +46,7 @@ func NameKey(name string) string { return strings.ToLower(strings.TrimSpace(name
 type Store struct {
 	database *sql.DB
 	gate     *gate
+	writing  chan struct{} // has room for one, so that others can read
 	upgraded string
 	// refused has words, in the form of wordsOf, that no character's name may
 	// have in it.
@@ -60,8 +61,19 @@ func (store *Store) Close() error { return store.database.Close() }
 func (store *Store) Upgraded() string { return store.upgraded }
 
 // change runs statements that belong together. It takes the right to write at
-// once, so that what it reads stays true until the end.
+// once, so that what it reads stays true until the end. Others of this program
+// wait here and not with a connection, which those who only read would lack.
 func (store *Store) change(ctx context.Context, act func(*sql.Tx) error) error {
+	timer := time.NewTimer(longestWait)
+	defer timer.Stop()
+	select {
+	case store.writing <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return errors.New("something else is being written for too long")
+	}
+	defer func() { <-store.writing }()
 	transaction, err := store.database.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
 	if err != nil {
 		return err

@@ -262,6 +262,13 @@ func TestCharacterNames(t *testing.T) {
 	store := open(t, t.TempDir())
 	store.RefuseNames([]string{"Bad-Word", "", " "})
 	one, two := account(t, store, "Login"), account(t, store, "Other")
+	nameless, err := store.FirstCharacter(t.Context(), one)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := store.FirstCharacter(t.Context(), one); err != nil || again != nameless {
+		t.Fatal("a second one:", again, err)
+	}
 	first, err := store.MakeCharacter(t.Context(), one, "Mira O'Test", "dwarf_female")
 	if err != nil {
 		t.Fatal(err)
@@ -270,30 +277,23 @@ func TestCharacterNames(t *testing.T) {
 		"mira o'test": ErrNameTaken, "Mir": ErrName, "Mira  Test": ErrName, "Mira ": ErrName, "Mirä": ErrName, "": ErrName,
 		"A bad word": ErrName, "Xbad-WORDx": ErrName, "Bad Wort": nil, "Login": nil, // A login name is not a character's.
 	} {
-		if name == "" {
-			continue // That is a character without a name.
-		}
 		if _, err := store.MakeCharacter(t.Context(), two, name, "human_male"); !errors.Is(err, want) {
 			t.Errorf("%q: %v", name, err)
 		}
-	}
-	nameless, err := store.MakeCharacter(t.Context(), one, "", "")
-	if err != nil {
-		t.Fatal(err)
 	}
 	for _, try := range []struct {
 		account session.Account
 		id      session.Character
 		name    string
 		want    error
-	}{{one, nameless, "MIRA O'TEST", ErrNameTaken}, {one, nameless, "", ErrName}, {two, nameless, "Newname", ErrNotNameless}, {one, first, "Newname", ErrNotNameless},
+	}{{one, nameless, "MIRA O'TEST", ErrNameTaken}, {one, nameless, "", ErrName}, {two, nameless, "Newname", ErrNotNameless}, {one, first, "Newname", ErrNotNameless}, {one, first, "Bad Wort", ErrNotNameless},
 		{one, 999, "Newname", ErrNotNameless}, {one, nameless, "Newname", nil}, {one, nameless, "Newer Name", ErrNotNameless}} {
 		if err := store.NameCharacter(t.Context(), try.account, try.id, try.name); !errors.Is(err, try.want) {
 			t.Errorf("%+v: %v", try, err)
 		}
 	}
 	all, err := store.Characters(t.Context(), one)
-	if want := []Character{{ID: first, Name: "Mira O'Test", Look: "dwarf_female"}, {ID: nameless, Name: "Newname"}}; err != nil || !reflect.DeepEqual(all, want) {
+	if want := []Character{{ID: nameless, Name: "Newname"}, {ID: first, Name: "Mira O'Test", Look: "dwarf_female"}}; err != nil || !reflect.DeepEqual(all, want) {
 		t.Fatalf("%+v, %v", all, err)
 	}
 	for index := range MostCharacters - 2 {
@@ -302,6 +302,35 @@ func TestCharacterNames(t *testing.T) {
 		}
 	}
 	if _, err := store.MakeCharacter(t.Context(), one, "One more", ""); !errors.Is(err, ErrTooMany) {
+		t.Fatal(err)
+	}
+}
+
+func TestReadingGoesOnWhileAWriteHangs(t *testing.T) {
+	t.Parallel()
+	store := open(t, t.TempDir())
+	one := account(t, store, "one")
+	ctx, stop := context.WithCancel(t.Context())
+	hangs, all := make(chan struct{}), sync.WaitGroup{}
+	all.Go(func() {
+		_ = store.change(ctx, func(*sql.Tx) error { close(hangs); <-ctx.Done(); return ctx.Err() })
+	})
+	<-hangs
+	for index := range 10 {
+		all.Go(func() {
+			if _, err := store.MakeCharacter(ctx, one, fmt.Sprint("Name ", index), ""); err == nil {
+				t.Error("two wrote at once")
+			}
+		})
+	}
+	time.Sleep(20 * time.Millisecond) // Until they wait.
+	started := time.Now()
+	if _, err := store.Characters(t.Context(), one); err != nil || time.Since(started) > 2*time.Second {
+		t.Error("reading took", time.Since(started), err)
+	}
+	stop()
+	all.Wait()
+	if _, err := store.MakeCharacter(t.Context(), one, "Name", ""); err != nil {
 		t.Fatal(err)
 	}
 }

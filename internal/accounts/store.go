@@ -99,7 +99,7 @@ func Open(ctx context.Context, stateDirectory string) (*Store, error) {
 		_ = database.Close()
 		return nil, fmt.Errorf("open accounts: %w", err)
 	}
-	return &Store{database: database, gate: newGate(), upgraded: upgraded}, nil
+	return &Store{database: database, gate: newGate(), writing: make(chan struct{}, 1), upgraded: upgraded}, nil
 }
 
 // connect opens a file that exists. A program that writes to it has to wait
@@ -111,7 +111,7 @@ func connect(path, more string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	// One can be busy saving, and one each with a password.
+	// One can be busy writing; the rest is for those who read.
 	database.SetMaxOpenConns(checksAtOnce + 2)
 	return database, nil
 }

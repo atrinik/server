@@ -16,8 +16,12 @@ import (
 	"github.com/atrinik/server/internal/world"
 )
 
-// takenNames is how often in a minute an account may hear that a name is taken.
-const takenNames = 5
+// An account may hear at most five times in any minute that a name is taken:
+// three times at once, and then twice a minute.
+const (
+	takenNames          = 3
+	takenNamesPerMinute = 2.0
+)
 
 // knowledge is what a browser has been told on this connection, so that the
 // numbers in it go on when the player enters again.
@@ -104,6 +108,7 @@ func (connection *connection) goOn() *ending {
 		if end != nil || reason == noRefusal {
 			return end
 		}
+		connection.seat.StopPlaying() // Nobody plays it from the list.
 	}
 	return connection.sendList(0)
 }
@@ -116,7 +121,7 @@ func (connection *connection) enterAtOnce(id session.Character) *ending {
 	if id == 0 {
 		all, err := server.options.Accounts.Characters(connection.open, connection.seat.Account())
 		if err == nil && len(all) == 0 {
-			id, err = server.options.Accounts.MakeCharacter(connection.open, connection.seat.Account(), "", "")
+			id, err = server.options.Accounts.FirstCharacter(connection.open, connection.seat.Account())
 		}
 		if err != nil {
 			return connection.storageFailed()

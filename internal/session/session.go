@@ -264,6 +264,16 @@ func (seat *Seat) Enter(character Character, wasThere bool, enter func()) error 
 	return nil
 }
 
+// StopPlaying leads the player to the list without the character, which waits in
+// the world as after a login elsewhere.
+func (seat *Seat) StopPlaying() {
+	seat.registry.mu.Lock()
+	defer seat.registry.mu.Unlock()
+	if seat.presence.seat == seat {
+		seat.presence.stopPlaying(seat.registry)
+	}
+}
+
 // LeaveWorld takes the character out of the world. The player is at the list
 // then.
 func (seat *Seat) LeaveWorld() {

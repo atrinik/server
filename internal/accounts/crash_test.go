@@ -70,8 +70,8 @@ func TestKilledWhileSaving(t *testing.T) {
 	store := open(t, directory)
 	for number := range crashCharacters / MostCharacters {
 		owner := account(t, store, fmt.Sprint("owner", number))
-		for range MostCharacters {
-			if _, err := store.MakeCharacter(t.Context(), owner, "", ""); err != nil {
+		for index := range MostCharacters {
+			if _, err := store.MakeCharacter(t.Context(), owner, fmt.Sprint("Name ", number, " ", index), ""); err != nil {
 				t.Fatal(err)
 			}
 		}
