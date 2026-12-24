@@ -43,6 +43,6 @@
   ],
   "status": "canonical_inventory_linked_zero_unowned",
   "implementation_rule": "Rows are independently characterized from public behavior and authored data; no GPL source or test is an implementation specification.",
-  "starlark": "not_approved; the 32 residual candidates remain bounded authored-action candidates until the separate evidence gate",
+  "starlark": "approved on 2026-12-24 within the limits of decisions/0008-starlark-scripts.md, which sorts the runtime scripts anew",
   "runtime_python": "forbidden"
 }

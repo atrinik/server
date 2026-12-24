@@ -14,7 +14,7 @@
   generated packages; never duplicate schemas or hand-edit generated code.
 - `atrinik/content-toolkit` owns authored parsing/catalogs/compilation. Load
   only bounded versioned artifacts; do not parse classic source formats or
-  execute source scripts here. Content/media keep their individual licenses.
+  execute source scripts here, except checked Starlark (below). Content/media keep their individual licenses.
 - Client/editor/renderer own presentation and authoring. The operator's
   deployment owns runtime state, locks and supervision (the `atrinik/atrinik`
   workspace wrapper that used to compose checkouts is retired). Do not
@@ -60,8 +60,9 @@
   this computer only with encryption or behind a named proxy.
 - There is no Python runtime or CPython plugin ABI. CEL may run only in a
   versioned, typed, pure, deterministic, resource-bounded environment over
-  immutable inputs. Starlark is not a baseline dependency and requires the
-  explicit decision in server issue #60.
+  immutable inputs. Starlark runs only the content's scripts, only as
+  `decisions/0008-starlark-scripts.md` describes it: a checked smaller language
+  with fixed limits, which asks for changes and never makes them itself.
 
 ## Licensing, roadmap, and validation
 
