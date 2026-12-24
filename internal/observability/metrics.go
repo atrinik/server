@@ -111,6 +111,9 @@ func NewRegistry(descriptors []Descriptor) (*Registry, error) {
 var (
 	SentKinds     = []string{"unknown", "hello", "logged-in", "login-refused", "alive-check", "goodbye", "arrived", "pieces", "place", "sight", "positions"}
 	ReceivedKinds = []string{"unknown", "hello", "login", "resume", "token-received", "alive", "steps", "use-exit", "corrections"}
+
+	// CorrectionSizes are the distances in a report, from the smallest.
+	CorrectionSizes = []string{"tiny", "small", "large", "huge"}
 )
 
 // DefaultRegistry contains the complete M1 operational surface.
@@ -119,7 +122,7 @@ func DefaultRegistry() *Registry {
 		{Name: "atrinik_connections_total", Help: "Accepted connections", Unit: "connections", Kind: Counter, Labels: map[string][]string{"result": {"accepted", "rejected"}}},
 		{Name: "atrinik_connections_ended_total", Help: "Why accepted and refused connections ended", Unit: "connections", Kind: Counter, Labels: map[string][]string{"way": {"websocket", "webtransport"}, "reason": {"broken", "closed", "silence", "slow", "taken-over", "shutting-down", "server-full", "login-timeout", "bad-message", "too-many-messages", "internal-error"}}},
 		{Name: "atrinik_logins_total", Help: "Logins with a password and returns with a token", Unit: "attempts", Kind: Counter, Labels: map[string][]string{"kind": {"password", "token"}, "result": {"accepted", "denied", "over-limit", "error"}}},
-		{Name: "atrinik_limits_reached_total", Help: "Limits that refused something", Unit: "refusals", Kind: Counter, Labels: map[string][]string{"limit": {"sockets", "connections", "connections-per-address", "waiting-per-address", "failed-logins-per-name", "failed-logins-per-address", "password-checks", "messages", "steps", "message-size", "bytes", "slow-browser", "piece-requests", "proxy-only", "page-downloads"}}},
+		{Name: "atrinik_limits_reached_total", Help: "Limits that refused something", Unit: "refusals", Kind: Counter, Labels: map[string][]string{"limit": {"sockets", "connections", "connections-per-address", "waiting-per-address", "failed-logins-per-name", "failed-logins-per-address", "password-checks", "messages", "steps", "message-size", "bytes", "slow-browser", "piece-requests", "proxy-only", "page-downloads", "corrections"}}},
 		{Name: "atrinik_packets_total", Help: "Validated protocol packets", Unit: "packets", Kind: Counter, Labels: map[string][]string{"direction": {"in", "out"}, "result": {"accepted", "rejected"}}},
 		{Name: "atrinik_packet_bytes_total", Help: "Validated protocol packet bytes", Unit: "bytes", Kind: Counter, Labels: map[string][]string{"direction": {"in", "out"}}},
 		{Name: "atrinik_messages_sent_total", Help: "Messages to browsers", Unit: "messages", Kind: Counter, Labels: map[string][]string{"kind": SentKinds}},
@@ -127,6 +130,7 @@ func DefaultRegistry() *Registry {
 		{Name: "atrinik_messages_received_total", Help: "Messages from browsers that could be read", Unit: "messages", Kind: Counter, Labels: map[string][]string{"kind": ReceivedKinds}},
 		{Name: "atrinik_message_bytes_received_total", Help: "Bytes of messages from browsers that could be read", Unit: "bytes", Kind: Counter, Labels: map[string][]string{"kind": ReceivedKinds}},
 		{Name: "atrinik_positions_dropped_total", Help: "Positions that newer ones replaced before a slow connection took them", Unit: "positions", Kind: Counter},
+		{Name: "atrinik_corrections_total", Help: "How often a player was not where the browser had foreseen, as browsers report it: tiny is less than 1/8 tile, small less than 1/2, large up to 2, huge more", Unit: "corrections", Kind: Counter, Labels: map[string][]string{"size": CorrectionSizes}},
 		{Name: "atrinik_protocol_rejects_total", Help: "Protocol rejection categories", Unit: "packets", Kind: Counter, Labels: map[string][]string{"reason": {"malformed", "unsupported", "unauthorized", "over-limit"}}},
 		{Name: "atrinik_pieces_listed_total", Help: "Pieces of the world that players were told of", Unit: "pieces", Kind: Counter},
 		{Name: "atrinik_piece_requests_total", Help: "Requests for pieces of the world", Unit: "requests", Kind: Counter, Labels: map[string][]string{"result": {"accepted", "not-found", "over-limit", "rejected"}}},
