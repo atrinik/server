@@ -142,6 +142,7 @@ release artifacts without overwriting an existing directory with
 - [Fresh replacement world](decisions/0003-fresh-world.md)
 - [Operational observability](decisions/0004-observability.md)
 - [Certificate-bound Game Protocol 1 publication](decisions/0005-game-publisher.md)
+- [Walk around: browser protocol, world pieces and movement](decisions/0006-walk-around.md)
 - [Independent implementation policy](CONTRIBUTING.md)
 - [Module provenance](PROVENANCE.md)
 - [Security and privacy](SECURITY.md)
