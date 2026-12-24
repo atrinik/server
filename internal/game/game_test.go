@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"reflect"
+	"runtime"
 	"slices"
 	"sync"
 	"testing"
@@ -742,6 +743,16 @@ func TestSlowConnection(t *testing.T) {
 	}
 	if updates, err := player.visit.Take(); !errors.Is(err, ErrSlow) || len(updates) != 0 {
 		t.Fatal(len(updates), err)
+	}
+}
+
+// usesNil skips a test that recovers from using a nil pointer on Windows. There
+// Go can end the whole program instead, depending on the processor:
+// https://go.dev/issue/81238. Remove this once the Go in go.mod has the fix.
+func usesNil(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("Go may crash here on Windows: go.dev/issue/81238")
 	}
 }
 

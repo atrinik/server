@@ -724,6 +724,7 @@ func crowdOfCreatures(t *testing.T, many int) {
 // the time that the world says.
 func TestANewCreatureAppears(t *testing.T) {
 	t.Parallel()
+	usesNil(t)
 	spawn := spawnAt(place{"overworld", 0, 40.5, 1652.5}, rat())
 	spawn.Every = 10 * TickTime
 	spawn.Creatures = append(spawn.Creatures, world.Creature{Weight: 3, Look: 8, Speed: 0.1})

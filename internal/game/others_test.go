@@ -864,6 +864,7 @@ func TestOnLine(t *testing.T) {
 // costs only the player that it is about.
 func TestMistakeWhileLooking(t *testing.T) {
 	t.Parallel()
+	usesNil(t)
 	game := newGame(t)
 	mistakes := 0
 	game.options.Panicked = func() { mistakes++ }
