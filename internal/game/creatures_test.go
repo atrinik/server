@@ -291,10 +291,11 @@ func TestNoWayBack(t *testing.T) {
 			}
 			continue
 		}
+		one.apart = apartTicks
 		player.me().putAt(place{"overworld", 0, 40.5, 1652.5})
 		left := player.game.tick
 		player.until("is put back", 3*lingerTicks, func() bool { return one.creature.mood == calm })
-		if one.at != one.creature.den.at || player.game.tick-left <= lingerTicks {
+		if one.at != one.creature.den.at || one.apart != 0 || player.game.tick-left <= lingerTicks {
 			t.Error(one.position(), "after", player.game.tick-left)
 		}
 	}
@@ -313,6 +314,25 @@ func TestComesIntoReach(t *testing.T) {
 		one.at.X -= int64(index) * unit / 20
 		one.apart = 0
 		player.until("is there again", 100, func() bool { return one.creature.inReach && isWithin(one.at, player.me().at, reachTiles) })
+	}
+}
+
+// Somebody out of reach who does not stand quite still is no reason to search
+// all the time.
+func TestOutOfReachIsNotSearchedForAllTheTime(t *testing.T) {
+	t.Parallel()
+	player := enterWild(t, place{"overworld", 0, 43.5, 1637.5}, spawnAt(place{"overworld", 0, 50.5, 1636.5}, rat()))
+	one := player.game.creature(0).creature
+	searches := 0
+	for tick := range int64(30 * ticksPerSecond) {
+		// It sees them, but the door is closed.
+		one.mood, one.target, one.seenAt = hunting, player.me(), player.game.tick
+		one.last = walk.Position{X: 43*unit + tick%20, Y: 1637 * unit}
+		player.tick()
+		searches += player.game.effort.Searches
+	}
+	if searches < 5 || searches > 12 {
+		t.Error(searches, "searches in 30 seconds")
 	}
 }
 

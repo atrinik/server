@@ -124,6 +124,7 @@ type way struct {
 	// search might get nearer.
 	left    int64
 	hasMore bool
+	isWhole bool // it leads to the goal
 
 	searched uint32 // the tick of the last search
 	wanted   uint32 // since when the next one is wanted, or 0
@@ -231,13 +232,10 @@ func (den *den) ground(game *Game) creatureGround {
 func (ground *creatureGround) WalkTile(x, y int64) walk.Tile {
 	tile := ground.ground.WalkTile(x, y)
 	cell := ground.cells.Cell(ground.level, x, y)
-	if cell.Spot {
-		spot := ground.level.Spot(x, y)
-		if ground.opensDoors && !cell.Solid && canOpen(spot) {
-			tile.Solid = !cell.Ground
-		}
-		tile.Solid = tile.Solid || spot.Secret
+	if ground.opensDoors && cell.Spot && !cell.Solid && canOpen(ground.level.Spot(x, y)) {
+		tile.Solid = !cell.Ground
 	}
+	// By the rules of the world, every passage blocks sight.
 	tile.Solid = tile.Solid || cell.Opaque || cell.Hidden != ground.inRoom
 	return tile
 }
@@ -552,10 +550,10 @@ func (game *Game) follow(one *character, gait *gait, goal walk.Position) {
 	way := &one.creature.way
 	isAtEnd := way.next >= len(way.points)
 	if !way.isSet || !isWithin(way.goal, goal, 1) ||
-		isAtEnd && (way.goal != goal || game.tick-way.searched >= againTicks) {
+		isAtEnd && (way.isWhole && way.goal != goal || game.tick-way.searched >= againTicks) {
 		// The old way is still about right until the new one is found. At its
-		// end every little step of the goal counts, and a door may have opened
-		// since.
+		// end every little step of the goal counts, if it led there. If not, a
+		// door may have opened since.
 		way.isSet, way.goal, way.left, way.hasMore, way.held = true, goal, math.MaxInt64, true, 0
 		way.want(game.tick)
 	}
@@ -645,7 +643,7 @@ func (game *Game) findWay(one *character) {
 		panic(err) // Only a wrong question has an error.
 	}
 	game.effort.Searches++
-	if path.Outcome == nav.Reached {
+	if way.isWhole = path.Outcome == nav.Reached; way.isWhole {
 		creature.lost = 0
 	}
 	game.effort.Places += max(path.Work, leastPlaces)
