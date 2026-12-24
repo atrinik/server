@@ -172,13 +172,13 @@ func TestLogInCutTheLineAndComeBack(t *testing.T) {
 
 // serveOnce runs a server with this state until stop is called, which waits
 // until everything is saved.
-func serveOnce(t *testing.T, state string, log *bytes.Buffer) (address string, store *accounts.Store, stop func()) {
+func serveOnce(t *testing.T, state, pack string, log *bytes.Buffer) (address string, store *accounts.Store, stop func()) {
 	t.Helper()
 	store, err := accounts.Open(t.Context(), state)
 	if err != nil {
 		t.Fatal(err)
 	}
-	town, err := world.Load(t.Context(), "../../internal/world/testdata/town.twpack")
+	town, err := world.Load(t.Context(), "../../internal/world/testdata/"+pack+".twpack")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +232,7 @@ func TestRegisterMakeRestartAndStandThere(t *testing.T) {
 	t.Parallel()
 	state := t.TempDir()
 	var log bytes.Buffer
-	address, store, stop := serveOnce(t, state, &log)
+	address, store, stop := serveOnce(t, state, "town", &log)
 	code, err := store.AddInvite(t.Context(), 1, time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
@@ -265,7 +265,7 @@ func TestRegisterMakeRestartAndStandThere(t *testing.T) {
 		`1: Mira Test, dwarf female, in "Test Town"`, "refused: REASON_NAME_TAKEN", "tile 36,1651", "leave the world first", "tile 36,1657")
 	stop()
 
-	address, _, stop = serveOnce(t, state, &log)
+	address, _, stop = serveOnce(t, state, "town", &log)
 	output, err = try("a long password\nenter 1\ngo 38 1657\nleave\nmake 2 Second One\nenter 2\ncut\nback\nleave\nenter 1\ngo 36 1657\nquit\n")
 	wants(output, err, "1: Mira Test", "tile 36,1657", "tile 38,1657", "1: Mira Test", "2: Second One, human male", "tile 36,1651", "Back again", "tile 36,1651", "tile 38,1657", "corrected 0 of them", "tile 36,1657")
 	if _, err := try("a long password\nquit\n", "-name", "nobody"); err == nil {
@@ -356,4 +356,67 @@ func delay(t *testing.T, address string, by time.Duration) string {
 		}
 	}()
 	return listener.Addr().String()
+}
+
+// numberOf finds the number before some text.
+func numberOf(t *testing.T, output, text string) string {
+	t.Helper()
+	for line := range strings.Lines(output) {
+		if number, rest, found := strings.Cut(strings.TrimSpace(line), ": "); found && strings.HasPrefix(rest, text) {
+			return number
+		}
+	}
+	t.Fatalf("no %q in %s", text, output)
+	return ""
+}
+
+// This is what somebody can do with items, also after the server has started
+// again.
+func TestItemsStayWithTheirOwner(t *testing.T) {
+	t.Parallel()
+	state := t.TempDir()
+	var log bytes.Buffer
+	address, store, stop := serveOnce(t, state, "items", &log)
+	if err := store.Add(t.Context(), "carrier", "a long password"); err != nil {
+		t.Fatal(err)
+	}
+	try := func(input string) string {
+		t.Helper()
+		var output bytes.Buffer
+		if err := run([]string{"-server", "ws://" + address + playserver.Path, "-name", "carrier"}, strings.NewReader("a long password\n"+input+"quit\n"), &output, &output); err != nil {
+			t.Fatal(output.String(), err)
+		}
+		return output.String()
+	}
+	look := try("make 1 Mira\nenter 1\nthings\nitems\nhelp\ntake\nput 1\nclose\nwear 1 nose\nbag 1\n")
+	for _, want := range []string{"nothing is open", `"nose" is not known`, "type help", "takeall THING"} {
+		if !strings.Contains(look, want) {
+			t.Fatal(want, look)
+		}
+	}
+	// The first numbers of things and items are the same each time.
+	apples, chest := numberOf(t, look, "item 3 apple"), numberOf(t, look, "chest chest at tile 35,1651")
+	inside := try("enter 1\nopen " + chest + "\ntakeall " + chest + "\ntake " + apples + " 2\ntake 9999\n")
+	if !strings.Contains(inside, "REASON_GONE") || !strings.Contains(inside, "5 apples") {
+		t.Fatal(inside)
+	}
+	list := try("enter 1\nitems\n")
+	sword, helmet := numberOf(t, list, "sword ("), numberOf(t, list, "helmet (")
+	did := try("enter 1\nwear " + sword + "\nexamine " + sword + "\nopen " + chest + "\nput " + helmet + "\nput " + sword + "\ndropmoney 3\n")
+	if strings.Count(did, "Done.") != 6 || !strings.Contains(did, "worn: ") || !strings.Contains(did, "Worth 100 copper") {
+		t.Fatal(did)
+	}
+	back := try("enter 1\nopen " + chest + "\nitems\n")
+	if back = try("enter 1\nopen " + chest + "\nget " + numberOf(t, back, "sword (") + "\n"); !strings.Contains(back, "Done.") {
+		t.Fatal(back)
+	}
+	try("enter 1\nwear " + numberOf(t, try("enter 1\nitems\n"), "sword (") + "\n")
+	stop()
+	address, _, stop = serveOnce(t, state, "items", &log)
+	again := try("enter 1\nitems\n")
+	stop()
+	if strings.Contains(again, "helmet") || !strings.Contains(again, "You carry 4 copper") || !strings.Contains(again, "5 apples") ||
+		!strings.Contains(again, "sword (") || strings.Count(again, "worn: ") != 1 {
+		t.Fatal(again)
+	}
 }

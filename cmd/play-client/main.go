@@ -100,7 +100,7 @@ func run(arguments []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if err := client.look(); err != nil {
 		return err
 	}
-	const help = "Type go X Y, use, look, cut, back or quit; at the list make LOOK NAME, name NUMBER NAME or enter NUMBER, and leave to get there."
+	const help = "Type go X Y, use, look, cut, back or quit; at the list make LOOK NAME, name NUMBER NAME or enter NUMBER, and leave to get there. Type help for what to do with items."
 	fmt.Fprintln(stdout, help)
 	for {
 		line, err := lines.ReadString('\n')
@@ -114,6 +114,11 @@ func run(arguments []string, stdin io.Reader, stdout, stderr io.Writer) error {
 			var refusal error
 			if isChoice, refusal = client.choose(words); refusal != nil {
 				fmt.Fprintln(stdout, "That does not work:", refusal)
+			}
+			if !isChoice {
+				if isChoice, refusal = client.handle(words); refusal != nil {
+					fmt.Fprintln(stdout, "That does not work:", refusal)
+				}
 			}
 		}
 		switch command {
@@ -182,6 +187,7 @@ type client struct {
 	knowsCharacters bool
 	picture
 	choice
+	belongings
 }
 
 // look fetches the pieces around the character and says what is there.
@@ -319,9 +325,10 @@ func (client *client) enter(way *playv1alpha1.ClientMessage) error {
 	}
 	entered, hasWorld := false, false
 	client.forget()
+	client.carried, client.money, client.load = make(map[uint32]*playv1alpha1.Item), nil, nil
 	features := []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING}
 	if client.knowsCharacters {
-		features = append(features, playv1alpha1.Feature_FEATURE_CHARACTERS)
+		features = append(features, playv1alpha1.Feature_FEATURE_CHARACTERS, playv1alpha1.Feature_FEATURE_ITEMS, playv1alpha1.Feature_FEATURE_SPEED)
 	}
 	defer func() {
 		if !entered {
@@ -341,6 +348,8 @@ func (client *client) enter(way *playv1alpha1.ClientMessage) error {
 		case *playv1alpha1.ServerMessage_Hello:
 			hasWorld = slices.Contains(kind.Hello.GetFeatures(), playv1alpha1.Feature_FEATURE_WORLD)
 			client.serverHasList = slices.Contains(kind.Hello.GetFeatures(), playv1alpha1.Feature_FEATURE_CHARACTERS)
+			client.serverHasItems = slices.Contains(kind.Hello.GetFeatures(), playv1alpha1.Feature_FEATURE_ITEMS)
+			client.done = 0
 			client.list, client.refused, client.request = nil, nil, 0
 			if way.GetRegister() != nil && !client.serverHasList {
 				return errors.New("this server cannot create accounts")

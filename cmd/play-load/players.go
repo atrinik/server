@@ -1,10 +1,14 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"net/http"
+	"slices"
+	"sync"
 	"time"
 
 	playv1alpha1 "github.com/atrinik/protocol/gen/go/atrinik/play/v1alpha1"
@@ -49,9 +53,14 @@ func playOne(ctx context.Context, settings settings, number int) error {
 	defer func() { _ = socket.CloseNow() }()
 	socket.SetReadLimit(play.MaximumServerMessageBytes)
 	group, ctx := errgroup.WithContext(ctx)
+	features := []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING}
+	if settings.items {
+		features = append(features, playv1alpha1.Feature_FEATURE_CHARACTERS, playv1alpha1.Feature_FEATURE_ITEMS, playv1alpha1.Feature_FEATURE_SPEED)
+	}
+	hands := &hands{random: rand.New(rand.NewPCG(4, uint64(number))), carried: make(map[uint32]bool), lying: make(map[uint32]bool)}
 	group.Go(func() error {
 		if err := send(ctx, socket, &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Hello{Hello: &playv1alpha1.ClientHello{
-			Features: []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING}}}}); err != nil {
+			Features: features}}}); err != nil {
 			return err
 		}
 		hasArrived := false
@@ -67,7 +76,10 @@ func playOne(ctx context.Context, settings settings, number int) error {
 			if err != nil {
 				return err
 			}
+			hands.hear(message)
 			switch kind := message.GetMessage().(type) {
+			case *playv1alpha1.ServerMessage_Characters:
+				err = send(ctx, socket, &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Enter{Enter: &playv1alpha1.Enter{Request: 1, Character: 1}}})
 			case *playv1alpha1.ServerMessage_Hello:
 				err = send(ctx, socket, &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Login{
 					Login: &playv1alpha1.Login{Name: fmt.Sprint(number), Password: "any"}}})
@@ -79,6 +91,9 @@ func playOne(ctx context.Context, settings settings, number int) error {
 				if !hasArrived {
 					hasArrived = true
 					group.Go(func() error { return walk(ctx, socket, settings, number) })
+					if settings.items {
+						group.Go(func() error { return takeAndDrop(ctx, socket, hands) })
+					}
 				}
 			case *playv1alpha1.ServerMessage_Goodbye:
 				err = fmt.Errorf("the server said goodbye: %s", kind.Goodbye.GetReason())
@@ -122,4 +137,80 @@ func send(ctx context.Context, socket *websocket.Conn, message *playv1alpha1.Cli
 		return err
 	}
 	return socket.Write(ctx, websocket.MessageBinary, data)
+}
+
+// hands takes and drops things. It knows what is carried and what lies about.
+type hands struct {
+	mu             sync.Mutex
+	random         *rand.Rand
+	carried, lying map[uint32]bool
+	self           *playv1alpha1.Position // on arrival
+	isWaiting      bool
+	request        uint32
+}
+
+func (hands *hands) hear(message *playv1alpha1.ServerMessage) {
+	hands.mu.Lock()
+	defer hands.mu.Unlock()
+	switch kind := message.GetMessage().(type) {
+	case *playv1alpha1.ServerMessage_Arrived:
+		hands.self = kind.Arrived.GetSelf().GetPosition()
+		clear(hands.lying)
+	case *playv1alpha1.ServerMessage_Inventory:
+		for _, item := range kind.Inventory.GetItems() {
+			hands.carried[item.GetId()] = true
+		}
+		for _, id := range kind.Inventory.GetGone() {
+			delete(hands.carried, id)
+		}
+	case *playv1alpha1.ServerMessage_Sight:
+		for _, thing := range kind.Sight.GetThings() {
+			// The others are out of reach, at least for a crowd.
+			const near = 3 * 1024
+			x, y := thing.GetPosition().GetX()-hands.self.GetX(), thing.GetPosition().GetY()-hands.self.GetY()
+			if thing.GetKind() == playv1alpha1.Thing_KIND_ITEM && max(x, -x, y, -y) < near {
+				hands.lying[thing.GetId()] = true
+			}
+		}
+		for _, id := range kind.Sight.GetGone() {
+			delete(hands.lying, id)
+		}
+	case *playv1alpha1.ServerMessage_Done:
+		hands.isWaiting = false
+	case *playv1alpha1.ServerMessage_Refused:
+		hands.isWaiting = false
+	}
+}
+
+// next returns what to do now, or nil.
+func (hands *hands) next() *playv1alpha1.ClientMessage {
+	hands.mu.Lock()
+	defer hands.mu.Unlock()
+	pick := func(all map[uint32]bool) uint32 {
+		if len(all) == 0 {
+			return 0
+		}
+		return slices.Sorted(maps.Keys(all))[hands.random.IntN(len(all))]
+	}
+	if hands.isWaiting {
+		return nil
+	}
+	hands.isWaiting = true
+	hands.request++
+	request := hands.request + 1 // 1 was for entering.
+	if item := pick(hands.carried); item != 0 && hands.random.IntN(2) == 0 {
+		return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Drop{Drop: &playv1alpha1.Drop{Request: request, Item: item}}}
+	}
+	return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Take{Take: &playv1alpha1.Take{Request: request, What: &playv1alpha1.Take_Thing{Thing: cmp.Or(pick(hands.lying), 1)}}}}
+}
+
+func takeAndDrop(ctx context.Context, socket *websocket.Conn, hands *hands) error {
+	for sleep(ctx, 500*time.Millisecond) {
+		if message := hands.next(); message != nil {
+			if err := send(ctx, socket, message); err != nil {
+				return err
+			}
+		}
+	}
+	return ctx.Err()
 }
