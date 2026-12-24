@@ -16,11 +16,12 @@ import (
 	"github.com/atrinik/server/internal/accounts"
 	"github.com/atrinik/server/internal/game"
 	"github.com/atrinik/server/internal/limit"
+	"github.com/atrinik/server/internal/observability"
 	"github.com/atrinik/server/internal/session"
 )
 
 // knownFeatures are what this server can do beyond what every browser knows.
-var knownFeatures = []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING}
+var knownFeatures = []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING, playv1alpha1.Feature_FEATURE_CORRECTIONS}
 
 // ending is why a connection ends. With a goodbye the browser is told.
 type ending struct {
@@ -95,6 +96,8 @@ type connection struct {
 	tokenReceived bool
 	seesWorld     bool        // the browser knows the messages about the world
 	visit         *game.Visit // what the player sees, for such a browser
+	corrects      bool        // the browser reports corrections
+	reported      time.Time   // the last report that counted, or the arrival
 	waiting       bool        // counted as not yet logged in
 }
 
@@ -452,10 +455,30 @@ func (connection *connection) handle(message *playv1alpha1.ClientMessage) *endin
 		}
 		exit := kind.UseExit
 		connection.visit.UseExit(exit.GetArrival(), game.Tile{Level: exit.GetLevel(), X: exit.GetX(), Y: exit.GetY()})
+	case *playv1alpha1.ClientMessage_Corrections:
+		if connection.visit == nil || !connection.corrects {
+			return connection.unexpected()
+		}
+		connection.countCorrections(kind.Corrections)
 	default:
 		return connection.unexpected()
 	}
 	return nil
+}
+
+// countCorrections believes a browser no more than one report in a while. What
+// it says is for people to look at, and decides nothing.
+func (connection *connection) countCorrections(report *playv1alpha1.Corrections) {
+	now := time.Now()
+	if now.Sub(connection.reported) < connection.server.reportsEvery {
+		return
+	}
+	connection.reported = now
+	for index, count := range []uint32{report.GetTiny(), report.GetSmall(), report.GetLarge(), report.GetHuge()} {
+		if count > 0 {
+			connection.server.count("atrinik_corrections_total", int(count), "size", observability.CorrectionSizes[index])
+		}
+	}
 }
 
 // unexpected ends a connection that sent a good message at the wrong time.
@@ -470,6 +493,7 @@ func (connection *connection) greet(hello *playv1alpha1.ClientHello) *ending {
 	connection.limit.Store(int64(limits.MessageBytes))
 	features := play.SharedFeatures(knownFeatures, hello.GetFeatures())
 	connection.seesWorld = slices.Contains(features, playv1alpha1.Feature_FEATURE_WORLD)
+	connection.corrects = slices.Contains(features, playv1alpha1.Feature_FEATURE_CORRECTIONS)
 	return connection.send(&playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Hello{Hello: &playv1alpha1.ServerHello{
 		Features: features,
 		Limits: &playv1alpha1.Limits{
@@ -551,6 +575,7 @@ func (connection *connection) sit(seat *session.Seat, token session.Token) *endi
 		return endTakenOver
 	default:
 	}
+	connection.reported = time.Now()
 	connection.visit = connection.server.options.Game.Enter(seat.Character(), seat.Number())
 	return nil
 }

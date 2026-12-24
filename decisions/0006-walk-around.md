@@ -497,7 +497,7 @@ The present metrics stay, with "quic-handshake" replaced. New ones:
 | Logins and returns, by result | Can people get in and come back? |
 | Bytes and messages by kind; positions dropped | What does a player cost? |
 | Pieces listed and fetched | Does the browser keep them? |
-| Corrections, by size, which the browser counts and reports once a minute. Not built: `atrinik/protocol` has no message for the report yet | Does walking feel right? |
+| Corrections, by size, which the browser counts and reports once a minute | Does walking feel right? |
 | Limits reached, by limit | Is someone attacking, or a limit too low? |
 
 No names, addresses, tokens or positions are in metrics or logs.
