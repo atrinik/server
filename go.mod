@@ -3,10 +3,8 @@ module github.com/atrinik/server
 go 1.26.12
 
 require (
-	github.com/atrinik/protocol v1.5.6-0.20261004163427-58ed75f13fab
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/trace v1.47.0
-	golang.org/x/sys v0.50.0
 )
 
 require (
@@ -16,7 +14,4 @@ require (
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/otel/log v1.47.0 // indirect
 	go.opentelemetry.io/otel/metric v1.47.0 // indirect
-	golang.org/x/net v0.64.0 // indirect
-	golang.org/x/text v0.44.0 // indirect
-	google.golang.org/protobuf v1.36.11 // indirect
 )
