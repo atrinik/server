@@ -3,7 +3,8 @@
 Status: design for step 2 of the
 [server roadmap](https://github.com/atrinik/classic/issues/684), 2026-12-23.
 Built so far: the messages in `atrinik/protocol`, and in this repository login and connection,
-the pieces of the world, walking with doors, barriers and exits, and other players in sight.
+the pieces of the world, walking with doors, barriers and exits, other players in sight, and
+what a [private server](../docs/private-server.md) needs except WebTransport.
 
 At the end of step 2, two people walk through Brynknot together in their browsers,
 on a private server. This document says how the browser talks to the server, how the
@@ -416,7 +417,7 @@ flood does end it: 2,000 messages on top of 200 a second.
 | Size of a message from the browser | 4 KiB |
 | Messages from the browser, without steps | 20 a second, 40 at once |
 | Steps from the browser | 40 a second, 80 at once; the rest is ignored |
-| Requests for pieces, one address | 500 at once, then 50 a second |
+| Requests for pieces and files of the page, one address | 500 at once, then 50 a second |
 | Waiting for a slow browser | 256 KiB of ordered messages, or 10 s without progress |
 | Nothing heard | 15 s. The server asks every 5 s and the browser answers, because browsers slow down the clocks of pages in the background |
 

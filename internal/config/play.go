@@ -120,9 +120,3 @@ func (configuration Config) Origins() []string {
 	}
 	return []string{"http://localhost:" + port, "http://127.0.0.1:" + port, "http://[::1]:" + port}
 }
-
-// isLoopback says whether only this computer can reach the address.
-func isLoopback(host string) bool {
-	address := net.ParseIP(host)
-	return host == "localhost" || (address != nil && address.IsLoopback())
-}

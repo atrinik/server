@@ -111,11 +111,21 @@ The messages are those of
 [`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.34.0/spec/play.md) in
 `atrinik/protocol`, over a WebSocket at `/v1/play`.
 
-- **Only this computer can connect.** The server has no encryption yet, so it refuses to
-  listen on any other address. Certificates and web proxies come later.
+- **Only this computer can connect** unless the server has a certificate, or the address of a
+  web proxy that has one. Passwords never cross a network unprotected.
+  [A private server for friends](docs/private-server.md) goes through all that is needed.
+- **`-certificate` and `-certificate-key`** name the files. The server looks at them once a
+  minute and uses a renewed certificate for new connections. If the new files are missing,
+  damaged or expired, the old certificate stays and the log says why. The server does not start with
+  such files.
+- **`-proxy`** names the proxy's IP address. Then nobody else may connect, everything between the
+  two is unencrypted, and the log warns of that. The proxy must pass on `Host` unchanged and
+  put the player's address last in `X-Forwarded-For`, because the limits count by it.
+- **`-page`** serves the built web client from a folder, only at the addresses of pages that may connect.
 - **Only known pages can connect.** Without a setting these are pages at `localhost`,
   `127.0.0.1` and `[::1]` with the server's own port. `-allow-origin=http://localhost:5173`
-  names another page and replaces these; repeat it for more.
+  names another page and replaces these; repeat it for more. With a certificate or a proxy, it is
+  required. The list also covers `/v1/info` and the pieces of the world.
 - **Accounts** are in `accounts/accounts.db` inside the state directory. Only the user
   that runs the server may open that directory; the server refuses it otherwise.
   `account add` also works while the server runs. For a backup, stop the server or use SQLite's

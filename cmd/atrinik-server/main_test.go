@@ -3,16 +3,24 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/atrinik/server/internal/buildinfo"
+	"github.com/atrinik/server/internal/certificate"
+	"github.com/atrinik/server/internal/certificate/certificatetest"
+	"github.com/atrinik/server/internal/observability"
 )
 
 func TestVersionAndRedactedConfigCommands(t *testing.T) {
@@ -165,5 +173,106 @@ func TestAddAccountAndServe(t *testing.T) {
 	cancel()
 	if err := <-served; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestServeForOthers(t *testing.T) {
+	pack, err := filepath.Abs(testPack)
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder, now := t.TempDir(), time.Now()
+	t.Chdir(folder)
+	trusted := certificatetest.Write(t, folder, 1, now.Add(-time.Hour), now.Add(time.Hour))
+	if err := os.WriteFile("index.html", []byte("the page"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := listener.Addr().String()
+	_ = listener.Close()
+	common := []string{"-state", "data", "-listen", address, "-pack", pack, "-allow-origin", "https://" + address}
+	for want, wrong := range map[string][]string{
+		"page's folder": {"-page", "missing"},
+		"not there":     {"-certificate", "missing.pem", "-certificate-key", "key.pem"},
+		"damaged":       {"-certificate", "index.html", "-certificate-key", "key.pem"},
+		"one IP":        {"-proxy", "proxy.example"},
+	} {
+		if err := serve(t.Context(), append(slices.Clone(common), wrong...), io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", want, err)
+		}
+	}
+
+	roots := x509.NewCertPool()
+	roots.AddCert(trusted)
+	encrypted := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}}}
+	for name, check := range map[string]struct {
+		client    *http.Client
+		scheme    string
+		event     string
+		arguments []string
+	}{
+		"certificate": {encrypted, "https://", "server.listening", []string{"-certificate", "certificate.pem", "-certificate-key", "key.pem"}},
+		"proxy":       {http.DefaultClient, "http://", "server.unencrypted", []string{"-proxy", "127.0.0.1"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var output bytes.Buffer
+			served := make(chan error, 1)
+			go func() {
+				served <- serve(ctx, append(append(slices.Clone(common), "-page", "."), check.arguments...), &output, io.Discard)
+			}()
+			for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+				request, err := http.NewRequest(http.MethodGet, check.scheme+address+"/", nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				request.Header.Set("X-Forwarded-For", "192.0.2.1")
+				if response, err := check.client.Do(request); err == nil {
+					body, _ := io.ReadAll(response.Body)
+					_ = response.Body.Close()
+					if string(body) != "the page" {
+						t.Fatal(response.Status, string(body))
+					}
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("the server does not answer")
+				}
+			}
+			cancel()
+			if err := <-served; err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(output.String(), check.event) {
+				t.Error(output.String())
+			}
+		})
+	}
+}
+
+func TestTellCertificate(t *testing.T) {
+	var output bytes.Buffer
+	logger, err := observability.NewLogger(&output, "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, check := range []struct {
+		news certificate.News
+		want string
+	}{
+		{certificate.News{Renewed: true, DaysLeft: 89}, `"event":"certificate.renewed"`},
+		{certificate.News{Problem: "not-yet-valid", DaysLeft: 5}, `"reason":"not-yet-valid"`},
+		{certificate.News{DaysLeft: -1}, `"event":"certificate.expired"`},
+		{certificate.News{DaysLeft: 0}, `"event":"certificate.ending"`},
+	} {
+		output.Reset()
+		tellCertificate(logger, check.news)
+		if text := output.String(); !strings.Contains(text, check.want) || !strings.Contains(text, fmt.Sprintf(`"days-left":%d`, check.news.DaysLeft)) {
+			t.Error(text)
+		}
 	}
 }

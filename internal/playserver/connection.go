@@ -115,7 +115,7 @@ func newConnection(server *Server, source netip.Prefix, line *countedConn) *conn
 
 	// A message in many or empty parts counts once, so bytes are limited too:
 	// to what the allowed messages need at their largest. Reads never overlap.
-	largest := float64(limits.MessageBytes + frameBytes)
+	largest := float64(limits.MessageBytes + frameBytes + recordBytes)
 	bytes := limit.Bucket{Burst: float64(limits.MessageBurst) * largest, PerSecond: float64(limits.MessagesPerSecond) * largest}
 	late := 0
 	received := func(count int) error {
