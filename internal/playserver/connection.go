@@ -178,7 +178,7 @@ func (connection *connection) serve() {
 	} else {
 		server.count("atrinik_connections_total", 1, "result", "rejected")
 	}
-	finish() // Before the goodbye, which can take a while.
+	finish() // Before what can take a while: a player who comes back must not wait, nor lose the character again.
 	if end == endUnsure && connection.isClosed() {
 		end = endClosed
 	}
@@ -198,11 +198,10 @@ func (connection *connection) serve() {
 func (connection *connection) isClosed() bool {
 	select {
 	case <-connection.closed.Done():
-		return true
 	case <-connection.server.stopping:
 	case <-time.After(time.Second):
 	}
-	return false
+	return connection.closed.Err() != nil
 }
 
 func (connection *connection) admit() *ending {
