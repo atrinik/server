@@ -166,7 +166,7 @@ func arrange(ctx context.Context, pack *twpack.Pack, rules *twpiece.Rules, cut *
 	}
 	surveyor := &surveyor{ctx: ctx, pack: pack, rules: rules, world: world, strings: make(map[uint32]string),
 		definitions: make(map[string]*definition), zones: make(map[levelZone]uint16), placeIndex: make(map[Place]uint16),
-		lookIndex: make(map[Look]uint16), factions: make(map[string]bool)}
+		lookIndex: make(map[Look]uint16), factions: make(map[string]*bool)}
 	if err := surveyor.survey(); err != nil {
 		return nil, err
 	}

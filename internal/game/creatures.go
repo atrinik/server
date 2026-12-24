@@ -46,6 +46,9 @@ const (
 	leastPlaces  = 100
 	// searchTicks is the time from one search of a creature to its next.
 	searchTicks = ticksPerSecond / 2
+	// againTicks is after how long a creature that got as near as it can looks
+	// again whether there is a way now.
+	againTicks = 5 * ticksPerSecond
 	// heldTicks is after how many ticks without getting on a way is no good.
 	heldTicks = 5
 )
@@ -164,9 +167,10 @@ func (game *Game) populate(spawns []world.Spawn) {
 
 // wait finds out which try succeeds, the first of which is in a tick.
 func (den *den) wait(first uint32) {
-	due, every := int64(first), max(int64(den.spawn.Every/TickTime), 1)
-	for den.random.IntN(den.spawn.OneIn) != 0 && due < never {
-		due += every
+	due, every := float64(first), max(float64(den.spawn.Every/TickTime), 1)
+	if den.spawn.OneIn > 1 {
+		// How often it fails before, without trying each time.
+		due += every * math.Floor(math.Log(1-den.random.Float64())/math.Log1p(-1/float64(den.spawn.OneIn)))
 	}
 	den.due = uint32(min(due, never))
 }
@@ -227,8 +231,12 @@ func (den *den) ground(game *Game) creatureGround {
 func (ground *creatureGround) WalkTile(x, y int64) walk.Tile {
 	tile := ground.ground.WalkTile(x, y)
 	cell := ground.cells.Cell(ground.level, x, y)
-	if ground.opensDoors && cell.Spot && !cell.Solid && canOpen(ground.level.Spot(x, y)) {
-		tile.Solid = !cell.Ground
+	if cell.Spot {
+		spot := ground.level.Spot(x, y)
+		if ground.opensDoors && !cell.Solid && canOpen(spot) {
+			tile.Solid = !cell.Ground
+		}
+		tile.Solid = tile.Solid || spot.Secret
 	}
 	tile.Solid = tile.Solid || cell.Opaque || cell.Hidden != ground.inRoom
 	return tile
@@ -297,7 +305,7 @@ func (game *Game) live() {
 		den.isAwake = false
 		if den.who != nil {
 			den.who.calmDown()
-			den.who.at = den.at
+			den.who.at, den.who.apart = den.at, 0
 		}
 		return true
 	})
@@ -446,14 +454,17 @@ func (one *character) turnTo(at walk.Position) {
 // came down a ledge or a door has closed, it is put there once nobody sees it.
 func (game *Game) goBack(one *character) {
 	creature := one.creature
-	if creature.kind.StandsStill || isWithin(one.at, creature.den.at, max(creature.calm.step, 0.1)) {
+	way := &creature.way
+	// Where something round stands in its place, it cannot get any nearer.
+	isNear := way.isSet && way.wanted == 0 && way.next >= len(way.points) && !way.hasMore && isWithin(one.at, creature.den.at, 1)
+	if creature.kind.StandsStill || isNear || isWithin(one.at, creature.den.at, max(creature.calm.step, 0.1)) {
 		one.calmDown()
 		one.stand()
 		return
 	}
 	if creature.lost >= lostTicks && !game.isWatched(creature) {
 		one.calmDown()
-		one.at, one.jumped = creature.den.at, true
+		one.at, one.jumped, one.apart = creature.den.at, true, 0
 		return
 	}
 	before := one.at
@@ -539,8 +550,12 @@ func wayAfter(last *way) way { return way{searched: last.searched} }
 // one.
 func (game *Game) follow(one *character, gait *gait, goal walk.Position) {
 	way := &one.creature.way
-	if !way.isSet || !isWithin(way.goal, goal, 1) {
-		// The old way is still about right until the new one is found.
+	isAtEnd := way.next >= len(way.points)
+	if !way.isSet || !isWithin(way.goal, goal, 1) ||
+		isAtEnd && (way.goal != goal || game.tick-way.searched >= againTicks) {
+		// The old way is still about right until the new one is found. At its
+		// end every little step of the goal counts, and a door may have opened
+		// since.
 		way.isSet, way.goal, way.left, way.hasMore, way.held = true, goal, math.MaxInt64, true, 0
 		way.want(game.tick)
 	}
@@ -630,6 +645,9 @@ func (game *Game) findWay(one *character) {
 		panic(err) // Only a wrong question has an error.
 	}
 	game.effort.Searches++
+	if path.Outcome == nav.Reached {
+		creature.lost = 0
+	}
 	game.effort.Places += max(path.Work, leastPlaces)
 	end := one.at
 	if len(path.Points) > 0 {

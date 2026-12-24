@@ -1,8 +1,8 @@
 # ADR 0007: play one area
 
 Status: design for step 3 of the [server
-roadmap](https://github.com/atrinik/classic/issues/684), 2026-12-24. Nothing of it is built
-yet.
+roadmap](https://github.com/atrinik/classic/issues/684), 2026-12-24. Of its rows, S1 is
+built.
 
 At the end of step 3 a friend with an invite code makes a character in the browser, fights
 rats in the sewers of Brynknot, trades with the people in town, learns a spell, finishes a
@@ -210,6 +210,27 @@ its target has moved a tile or it is stuck, and at most twice a second. A search
 up still leads nearer. If the next one leads no further, the creature has found no way. All
 searches of a tick have to stay below 2 ms in 99 of 100 ticks; if S1 measures more, the
 limits go down.
+
+**As built in S1.** What the text above leaves open:
+
+- A creature comes within one tile, and goes on when its target is more than 1.5 tiles away.
+- It goes to where it last saw the target. Leaving by an exit, logging out and going out of
+  sight look the same to it.
+- One that finds no way back for 5 seconds is put at its place once nobody has seen it for a
+  moment.
+- Secret passages, and the ways into hidden rooms, are walls for creatures, and they neither
+  notice nor follow anybody through them. Otherwise they would show where these are.
+- Every place has a chance of its own, and creatures that a player sees are the first to get
+  a way. So what a player sees does not depend on how many others are out of their sight. One case
+  is left: a creature may wait for a tick because of those that other players see.
+- A place where nobody can stand has no creature. In the converted world these are 23 of
+  3,151, four of them near Brynknot, such as the small water dragon in its pond. Creatures of more
+  than one tile are left out as well. Those that walk along a way set by the author stand still.
+- The hours in which some appear do not count until the server has a time of day.
+
+Measured on 2026-12-24, 500 players:
+
+@@TABLE@@
 
 **Bodies.** Creatures and players walk through each other, as players do. Then nobody can be
 shut in by a crowd in a narrow sewer, and the browser never foresees a step that a moving

@@ -2,6 +2,7 @@ package playserver
 
 import (
 	"math"
+	"strings"
 	"testing"
 
 	playv1alpha1 "github.com/atrinik/protocol/gen/go/atrinik/play/v1alpha1"
@@ -25,6 +26,17 @@ func TestLargestUpdate(t *testing.T) {
 	update := game.Update{
 		Tick: math.MaxUint32, Arrival: math.MaxUint32, Sights: math.MaxUint32, Self: &self, Moved: many,
 		Sight: &game.Sight{Own: &game.Own{ID: 1, New: true, Position: far, Facing: 255}, Others: many, Moved: many, Gone: gone, Tiles: make([]game.TileState, 512)},
+	}
+	// Creatures have names besides.
+	for _, message := range messages(&update, nil) {
+		for _, thing := range message.GetSight().GetThings() {
+			thing.Kind, thing.Name = playv1alpha1.Thing_KIND_CREATURE, strings.Repeat("n", play.MaximumTextBytes)
+			thing.Image = strings.Repeat("i", world.MostLookBytes-len(thing.Name)-1)
+			thing.Animation = "a"
+		}
+		if _, err := play.EncodeServer(message); err != nil {
+			t.Fatal(err)
+		}
 	}
 	moved, selves := 0, 0
 	for _, message := range messages(&update, nil) {

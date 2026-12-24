@@ -258,28 +258,74 @@ func TestDoorsForCreatures(t *testing.T) {
 	}
 }
 
-// A creature without a way back is put back, but nobody sees that.
+// A creature without a way back is put back, but nobody sees that. If there is
+// a way later, it goes itself.
 func TestNoWayBack(t *testing.T) {
 	t.Parallel()
-	player := enterWild(t, place{"overworld", 0, 49.5, 1642.5}, spawnAt(place{"overworld", 0, 45.5, 1642.5}, rat()))
-	one := player.game.creature(0)
-	one.at.X += 2 * unit
-	one.creature.mood, one.creature.lost = returning, lostTicks
-	for range 3 * lingerTicks {
-		before := one.at
-		one.creature.way = way{isSet: true, goal: one.creature.den.at} // There is none.
-		if player.tick(); one.at != before {
-			t.Fatal("moved while somebody watched")
+	for _, opens := range []bool{false, true} {
+		// Its place is outside, and the door of the hut is closed.
+		player := enterWild(t, place{"overworld", 0, 43.5, 1637.5}, spawnAt(place{"overworld", 0, 50.5, 1636.5}, rat()))
+		one := player.game.creature(0)
+		one.at, one.creature.mood = walk.Position{X: 44*unit + 100, Y: 1636*unit + 500}, returning
+		moved := 0
+		for range 2 * lostTicks {
+			before := one.at
+			if player.tick(); !isWithin(before, one.at, 0.1) || one.at.X > 46*unit {
+				t.Fatal("got out while somebody watched")
+			}
+			if before != one.at {
+				moved++
+			}
+		}
+		if one.creature.mood != returning || moved > lostTicks {
+			t.Fatal(one.creature.mood, "moved in", moved)
+		}
+		if opens {
+			door := player.game.options.World.Level("overworld", 0).Spot(46, 1636)
+			player.until("goes home", againTicks+15*ticksPerSecond, func() bool {
+				player.game.open(door)
+				return one.creature.mood == calm
+			})
+			if one.jumped {
+				t.Error("did not walk")
+			}
+			continue
+		}
+		player.me().putAt(place{"overworld", 0, 40.5, 1652.5})
+		left := player.game.tick
+		player.until("is put back", 3*lingerTicks, func() bool { return one.creature.mood == calm })
+		if one.at != one.creature.den.at || player.game.tick-left <= lingerTicks {
+			t.Error(one.position(), "after", player.game.tick-left)
 		}
 	}
-	player.me().putAt(place{"overworld", 0, 43.5, 1636.5}) // into the hut
-	left := player.game.tick
-	player.until("is put back", 3*lingerTicks, func() bool {
-		one.creature.way = way{isSet: true, goal: one.creature.den.at}
-		return one.creature.mood == calm
-	})
-	if one.at != one.creature.den.at || player.game.tick-left <= lingerTicks {
-		t.Error(one.position(), "after", player.game.tick-left)
+}
+
+// A creature comes back into reach of somebody who stands still, wherever its
+// last way ended.
+func TestComesIntoReach(t *testing.T) {
+	t.Parallel()
+	for index := range 40 {
+		player := enterWild(t, place{"overworld", 0, 43, 1652.5}, spawnAt(place{"overworld", 0, 40.5, 1652.5}, rat()))
+		one := player.game.creature(0)
+		player.until("comes", 40, func() bool { return one.moved })
+		player.me().at.X += int64(index) * unit / 20 // up to two tiles on
+		player.until("is there", 100, func() bool { return one.creature.inReach })
+		one.at.X -= int64(index) * unit / 20
+		one.apart = 0
+		player.until("is there again", 100, func() bool { return one.creature.inReach && isWithin(one.at, player.me().at, reachTiles) })
+	}
+}
+
+// Something round in the middle of its place keeps nobody from coming home.
+func TestHomeInATree(t *testing.T) {
+	t.Parallel()
+	tree := place{"overworld", 0, 39.5, 1640.5}
+	player := enterWild(t, place{"overworld", 0, 45.5, 1645.5}, spawnAt(tree, rat()))
+	one := player.game.creature(0)
+	one.at.X, one.creature.mood = one.at.X+3*unit, returning
+	player.until("is home", 200, func() bool { return one.creature.mood == calm })
+	if one.jumped {
+		t.Error("was put there")
 	}
 }
 
@@ -564,10 +610,11 @@ func TestCreaturesRepeat(t *testing.T) {
 		}
 		return text
 	}
-	if play(1) != play(1) {
+	first := play(1)
+	if again := play(1); again != first {
 		t.Error("the same input gives something else")
 	}
-	if play(1) == play(2) {
+	if play(2) == first {
 		t.Error("chance does nothing")
 	}
 }
@@ -603,11 +650,12 @@ func TestSleep(t *testing.T) {
 	if !one.creature.den.isAwake || one.creature.mood != hunting {
 		t.Fatal("asleep though somebody is in the next area")
 	}
+	one.apart = apartTicks // as if it had been pushed for long
 	me.putAt(place{"overworld", 0, 96.5, 1652.5})
 	for range restTicks {
 		player.tick()
 	}
-	if len(player.game.awake) != 0 || one.at != one.creature.den.at || one.creature.mood != calm {
+	if len(player.game.awake) != 0 || one.at != one.creature.den.at || one.creature.mood != calm || one.apart != 0 {
 		t.Fatal("not asleep at its place")
 	}
 }
@@ -697,7 +745,7 @@ func TestWaiting(t *testing.T) {
 		t.Error("fails", average, "times before it succeeds")
 	}
 	spawn.OneIn = 1 << 40
-	if den.wait(100); den.due < 1<<20 {
+	if den.wait(100); den.due < 1<<20 { // and at once
 		t.Error(den.due)
 	}
 }

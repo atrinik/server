@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -118,4 +119,20 @@ func TestRealSpawns(t *testing.T) {
 	}
 	t.Log(len(world.Spawns()), "places,", notice, "notice players;", solid, "where nobody can stand,", near, "of them near Brynknot;",
 		passage, "in passages,", hidden, "in hidden rooms,", never, "without tries;", len(world.looks)-1, "looks")
+}
+
+// Odd values in the world do not become odd work for the server.
+func TestOddCreatures(t *testing.T) {
+	t.Parallel()
+	surveyor := &surveyor{world: &World{looks: make([]Look, 1)}, lookIndex: make(map[Look]uint16), factions: map[string]*bool{"open": nil}}
+	made, err := surveyor.creature(fields{"spawn.weight": 1e30, "level": -5.0, "monster.sight_range": -1.0, "monster.wanders": true, "monster.movement_pattern": "none"}, levelZone{})
+	if err != nil || made != (Creature{Weight: 1e6, Look: 1, Level: 1, Wanders: true, StandsStill: true}) {
+		t.Errorf("%+v %v", made, err)
+	}
+	if _, err := surveyor.creature(fields{"faction.name": "open"}, levelZone{}); err == nil {
+		t.Error("a faction above itself is accepted")
+	}
+	if _, err := surveyor.look(Look{Name: strings.Repeat("n", 100), Image: strings.Repeat("i", MostLookBytes-99)}); err == nil {
+		t.Error("long names are accepted")
+	}
 }

@@ -258,8 +258,8 @@ type surveyor struct {
 	zones       map[levelZone]uint16
 	placeIndex  map[Place]uint16
 	lookIndex   map[Look]uint16
-	// factions says which of them attack players.
-	factions map[string]bool
+	// factions says which of them attack players. Nil is one being looked at.
+	factions map[string]*bool
 }
 
 type levelZone struct{ plane, zone string }
@@ -617,6 +617,11 @@ func (own fields) flag(name string) bool { return own[name] == true }
 func (own fields) number(name string) float64 {
 	value, _ := own[name].(float64)
 	return value
+}
+
+// whole is a number that counts something. No world needs more than a million.
+func (own fields) whole(name string, least int) int {
+	return int(min(max(own.number(name), float64(least)), 1e6))
 }
 
 func (own fields) text(name string) string {

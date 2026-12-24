@@ -50,6 +50,10 @@ type Creature struct {
 // Look is what a creature looks like, by the names in the art.
 type Look struct{ Name, Image, Animation string }
 
+// MostLookBytes is how long the names in a Look are together at most, so that
+// many creatures fit into one message.
+const MostLookBytes = 160
+
 // Spawns are all places where creatures appear, always in the same order. The
 // caller must not change them.
 func (world *World) Spawns() []Spawn { return world.spawns }
@@ -63,11 +67,11 @@ func (surveyor *surveyor) addSpawn(at twpiece.Position, object *twpack.Object, o
 	spawn := Spawn{
 		At: Position{Plane: at.Plane, Level: at.Layer,
 			X: middle(at.CX*ChunkTiles + int64(object.Tile)%ChunkTiles), Y: middle(at.CY*ChunkTiles + int64(object.Tile)/ChunkTiles)},
-		OneIn: max(int(own.number("spawn.chance_one_in")), 1), FirstIsCertain: own.flag("spawn.first_try_is_certain"),
+		OneIn: own.whole("spawn.chance_one_in", 1), FirstIsCertain: own.flag("spawn.first_try_is_certain"),
 	}
 	if tries := own.number("spawn.tries_per_second"); tries > 0 {
-		// A longer time means the same as never.
-		spawn.Every = time.Duration(min(1/tries, 1e6) * float64(time.Second))
+		// A longer time means the same as never, and a shorter one as always.
+		spawn.Every = time.Duration(min(max(1/tries, 0.001), 1e6) * float64(time.Second))
 	}
 	for index := range object.Inventory {
 		inside, err := surveyor.judgeObject(&object.Inventory[index])
@@ -96,16 +100,17 @@ func (surveyor *surveyor) creature(own fields, zone levelZone) (Creature, error)
 		list, _ := own["monster.behavior"].([]any)
 		return slices.Contains(list, any(behavior))
 	}
+	pattern := own.text("monster.movement_pattern")
 	made := Creature{
-		Weight: max(int(own.number("spawn.weight")), 1),
-		Level:  max(int(own.number("level")), 1),
+		Weight: own.whole("spawn.weight", 1),
+		Level:  own.whole("level", 1),
 		// The world counts actions, and an action is a step of a tile. A calm
 		// creature acts at twice the number that it gives.
 		Speed:       2 * own.number("monster.base_actions_per_second"),
-		StandsStill: own.flag("monster.stands_still"),
+		StandsStill: own.flag("monster.stands_still") || own.number("monster.base_actions_per_second") <= 0,
 		// The other patterns lead along a way, which is not built yet.
-		Wanders: own.flag("monster.wanders") && own.text("monster.movement_pattern") == "" || own.text("monster.movement_pattern") == "random",
-		WanderX: int(own.number("monster.wander_distance_x")), WanderY: int(own.number("monster.wander_distance_y")),
+		Wanders: own.flag("monster.wanders") && (pattern == "" || pattern == "none") || pattern == "random",
+		WanderX: own.whole("monster.wander_distance_x", 0), WanderY: own.whole("monster.wander_distance_y", 0),
 		OpensDoors: has("opens_doors"),
 	}
 	if color := own.text("spawn.level_color"); color != "" && color != "none" {
@@ -120,7 +125,7 @@ func (surveyor *surveyor) creature(own fields, zone levelZone) (Creature, error)
 		return Creature{}, err
 	}
 	if hates && !own.flag("monster.attacks_only_when_provoked") && !own.flag("monster.never_attacks") {
-		made.Notices = max(int(own.number("monster.sight_range")), 0)
+		made.Notices = own.whole("monster.sight_range", 0)
 	}
 	look := Look{Name: own.text("name"), Image: own.text("image"), Animation: own.text("animation")}
 	if !own.flag("is_animated") {
@@ -134,7 +139,7 @@ func (surveyor *surveyor) look(look Look) (uint16, error) {
 	if number, known := surveyor.lookIndex[look]; known {
 		return number, nil
 	}
-	if max(len(look.Name), len(look.Image), len(look.Animation)) > play.MaximumTextBytes {
+	if max(len(look.Name), len(look.Image), len(look.Animation)) > play.MaximumTextBytes || len(look.Name)+len(look.Image)+len(look.Animation) > MostLookBytes {
 		return 0, errors.New("the name or picture of a creature is longer than browsers can be told")
 	}
 	number := len(surveyor.world.looks)
@@ -177,9 +182,12 @@ func (surveyor *surveyor) hatesPlayers(faction string) (bool, error) {
 		return false, nil
 	}
 	if hates, known := surveyor.factions[faction]; known {
-		return hates, nil
+		if hates == nil {
+			return false, errors.New("a faction is above itself")
+		}
+		return *hates, nil
 	}
-	surveyor.factions[faction] = false // Should one be above itself, this ends.
+	surveyor.factions[faction] = nil // It is being looked at.
 	row, found, err := surveyor.pack.Definition(surveyor.ctx, "faction", faction)
 	if err != nil || !found {
 		return false, errors.Join(errors.New("a faction is missing"), err)
@@ -203,6 +211,6 @@ func (surveyor *surveyor) hatesPlayers(faction string) (bool, error) {
 		}
 		hates = hates || above
 	}
-	surveyor.factions[faction] = hates
+	surveyor.factions[faction] = &hates
 	return hates, nil
 }
