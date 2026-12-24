@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"errors"
 	"net"
 	"net/url"
@@ -29,6 +30,22 @@ type PlayConfig struct {
 	AliveInterval          time.Duration `json:"alive_interval"`
 	WriteTimeout           time.Duration `json:"write_timeout"`
 	ResumeWindow           time.Duration `json:"resume_window"`
+}
+
+// MarshalJSON writes times as people write them.
+func (play PlayConfig) MarshalJSON() ([]byte, error) {
+	type numbers PlayConfig
+	return json.Marshal(struct {
+		numbers
+		LoginTimeout   string `json:"login_timeout"`
+		SilenceTimeout string `json:"silence_timeout"`
+		AliveInterval  string `json:"alive_interval"`
+		WriteTimeout   string `json:"write_timeout"`
+		ResumeWindow   string `json:"resume_window"`
+	}{
+		numbers(play), play.LoginTimeout.String(), play.SilenceTimeout.String(),
+		play.AliveInterval.String(), play.WriteTimeout.String(), play.ResumeWindow.String(),
+	})
 }
 
 func defaultPlay() PlayConfig {
@@ -74,8 +91,9 @@ func (play PlayConfig) validate() error {
 	for _, origin := range play.AllowedOrigins {
 		parsed, err := url.Parse(origin)
 		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" ||
-			origin != strings.ToLower(parsed.Scheme+"://"+parsed.Host) || strings.Contains(origin, "*") {
-			return errors.New(`an allowed origin must look like "https://play.example.org", in lower case and without a path`)
+			origin != strings.ToLower(parsed.Scheme+"://"+parsed.Host) || strings.Contains(origin, "*") ||
+			strings.HasSuffix(parsed.Host, ":") || parsed.Port() == map[string]string{"http": "80", "https": "443"}[parsed.Scheme] {
+			return errors.New(`an allowed origin must look like "https://play.example.org", in lower case and without a path or the usual port`)
 		}
 	}
 	return nil

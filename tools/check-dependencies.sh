@@ -9,8 +9,8 @@ jq -e '
   (.modules | length > 0) and
   ([.modules[].name] | length == (unique | length)) and
   ([.modules[] | has("version")] | any | not) and
-  ([.modules[].license] - .allowed_spdx | length == 0) and
-  ([.modules[].license] | all(test("^(AGPL|GPL)-") | not))
+  ([.modules[].license | split(" AND ")[]] - .allowed_spdx | length == 0) and
+  ([.modules[].license | split(" AND ")[]] | all(test("^(AGPL|GPL)-") | not))
 ' policy/dependencies.json >/dev/null
 
 actual=$(mktemp /tmp/atrinik-server-modules.XXXXXX)
@@ -40,16 +40,20 @@ if grep -Eiq '(^|[,;[:space:]])(AGPL|GPL)-?[123](\.[0-9])?([+-]|$|[,;[:space:]])
   exit 1
 fi
 
+# The review of a module ends when its content changes.
+while IFS=$'\t' read -r module reviewed; do
+  if [[ $(go list -m -f '{{.Sum}}' "${module}") != "${reviewed}" ]]; then
+    echo "dependency has changed since its licenses were reviewed: ${module}" >&2
+    exit 1
+  fi
+done < <(jq -r '.modules[] | select(.reviewed_sum) | [.name, .reviewed_sum] | @tsv' policy/dependencies.json)
+
 while IFS=, read -r module _source license; do
-  # go-licenses does not recognize every license text. A module may name the
-  # digest of the text that a person has read; any other text is refused.
-  if [[ ${license} == Unknown ]]; then
-    reviewed=$(jq -r --arg name "${module}" '.modules[] | select(.name == $name) | .reviewed_license_sha256 // empty' policy/dependencies.json)
-    directory=$(go list -m -f '{{.Dir}}' "${module}" 2>/dev/null || true)
-    if [[ -n ${reviewed} && -f ${directory}/LICENSE ]] &&
-      sha256sum --check --status <<<"${reviewed}  ${directory}/LICENSE"; then
-      continue
-    fi
+  # go-licenses does not recognize every license. A person may have reviewed
+  # exactly this content of the module instead; that was checked above.
+  if [[ ${license} == Unknown ]] &&
+    jq -e --arg name "${module}" 'any(.modules[]; .name == $name and .reviewed_sum)' policy/dependencies.json >/dev/null; then
+    continue
   fi
   if ! jq -e --arg license "${license}" '.allowed_spdx | index($license) != null' policy/dependencies.json >/dev/null; then
     echo "dependency has an unapproved or unknown license: ${license}" >&2

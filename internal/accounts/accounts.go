@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -59,10 +60,20 @@ func Open(ctx context.Context, stateDirectory string) (*Store, error) {
 	if err := privatedir.Ensure(directory); err != nil {
 		return nil, fmt.Errorf("open accounts directory: %w", err)
 	}
-	file := url.URL{Path: filepath.ToSlash(filepath.Join(directory, "accounts.db"))}
+	path := filepath.Join(directory, "accounts.db")
+	// The directory protects the files here; their own modes protect copies.
+	// SQLite gives its log the mode of this file.
+	empty, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("open accounts: %w", err)
+	}
+	if err := empty.Close(); err != nil {
+		return nil, fmt.Errorf("open accounts: %w", err)
+	}
+	file := url.URL{Path: filepath.ToSlash(path)}
 	database, err := sql.Open("sqlite3", "file:"+file.EscapedPath()+
 		"?_pragma=busy_timeout(5000)&_pragma=journal_mode(wal)&_pragma=synchronous(full)"+
-		"&_pragma=foreign_keys(on)&_pragma=trusted_schema(off)")
+		"&_pragma=foreign_keys(on)&_pragma=trusted_schema(off)&modeof="+strings.ReplaceAll(url.QueryEscape(path), "+", "%20"))
 	if err != nil {
 		return nil, fmt.Errorf("open accounts: %w", err)
 	}

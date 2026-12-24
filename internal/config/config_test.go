@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -92,12 +93,28 @@ func TestPlaySettings(t *testing.T) {
 		func(play *PlayConfig) { play.AllowedOrigins = []string{"https://play.example.org/"} },
 		func(play *PlayConfig) { play.AllowedOrigins = []string{"https://Play.example.org"} },
 		func(play *PlayConfig) { play.AllowedOrigins = []string{"https://user@play.example.org"} },
+		func(play *PlayConfig) { play.AllowedOrigins = []string{"https://play.example.org:443"} },
+		func(play *PlayConfig) { play.AllowedOrigins = []string{"http://play.example.org:80"} },
+		func(play *PlayConfig) { play.AllowedOrigins = []string{"http://play.example.org:"} },
 		func(play *PlayConfig) { play.AllowedOrigins = make([]string, 33) },
 	} {
 		invalid := Default()
 		mutate(&invalid.Play)
 		if err := invalid.Validate(); err == nil {
 			t.Errorf("setting %d was accepted", index)
+		}
+	}
+}
+
+func TestShowsWhatIsInForce(t *testing.T) {
+	t.Parallel()
+	shown, err := json.Marshal(Default().Redacted())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"http://localhost:13327"`, `"login_timeout":"30s"`, `"write_timeout":"10s"`, `"max_connections":1000`} {
+		if !strings.Contains(string(shown), want) {
+			t.Error(want, "is missing in", string(shown))
 		}
 	}
 }

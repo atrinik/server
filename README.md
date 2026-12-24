@@ -103,7 +103,8 @@ The messages are those of
 - **Accounts** are in `accounts/accounts.db` inside the state directory. Only the user
   that runs the server may open that directory; the server refuses it otherwise.
   `account add` also works while the server runs. For a backup, stop the server or use SQLite's
-  `VACUUM INTO`: copying only the file while it is in use can miss the newest changes.
+  `VACUUM INTO`: copying only the file while it is in use can miss the newest changes. Keep
+  copies as private as the directory: they contain the password hashes.
 - **Limits** are settings; `atrinik-server serve -help` lists them. `atrinik-server config` shows
   what is in force.
 

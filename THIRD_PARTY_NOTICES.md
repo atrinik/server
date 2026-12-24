@@ -12,7 +12,7 @@ This file is generated from the effective Go dependency graph and
 | `github.com/go-logr/logr` | `Apache-2.0` | https://github.com/go-logr/logr |
 | `github.com/go-logr/stdr` | `Apache-2.0` | https://github.com/go-logr/stdr |
 | `github.com/ncruces/go-sqlite3` | `MIT` | https://github.com/ncruces/go-sqlite3 |
-| `github.com/ncruces/go-sqlite3-wasm/v6` | `MIT-0` | https://github.com/ncruces/go-sqlite3-wasm |
+| `github.com/ncruces/go-sqlite3-wasm/v6` | `MIT-0 AND blessing` | https://github.com/ncruces/go-sqlite3-wasm |
 | `github.com/ncruces/julianday` | `MIT` | https://github.com/ncruces/julianday |
 | `golang.org/x/crypto` | `BSD-3-Clause` | https://go.googlesource.com/crypto |
 | `golang.org/x/sys` | `BSD-3-Clause` | https://go.googlesource.com/sys |

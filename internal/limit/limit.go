@@ -30,11 +30,16 @@ type Bucket struct {
 
 // Take uses one. If there is none, it returns how long to wait for the next.
 func (bucket *Bucket) Take(now time.Time) (wait time.Duration, ok bool) {
+	return bucket.TakeMany(1, now)
+}
+
+// TakeMany uses that many, or none if there are too few.
+func (bucket *Bucket) TakeMany(count float64, now time.Time) (wait time.Duration, ok bool) {
 	bucket.refill(now)
-	if bucket.used+1 > bucket.Burst {
-		return time.Duration((bucket.used + 1 - bucket.Burst) / bucket.PerSecond * float64(time.Second)), false
+	if bucket.used+count > bucket.Burst {
+		return time.Duration((bucket.used + count - bucket.Burst) / bucket.PerSecond * float64(time.Second)), false
 	}
-	bucket.used++
+	bucket.used += count
 	return 0, true
 }
 

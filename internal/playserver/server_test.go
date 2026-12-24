@@ -42,6 +42,9 @@ func (fake *fakeAccounts) Authenticate(ctx context.Context, name, password strin
 		return 0, errors.New("disk of " + name + " with " + password + " failed")
 	case "panic":
 		panic("mistake with " + password)
+	case "one after the end":
+		<-ctx.Done()
+		return 1, nil
 	case "slow":
 		<-ctx.Done()
 		return 0, ctx.Err()
@@ -89,6 +92,15 @@ func testLimits() Limits {
 
 func start(t *testing.T, change func(*Limits)) *harness {
 	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return startOn(t, listener, change)
+}
+
+func startOn(t *testing.T, listener net.Listener, change func(*Limits)) *harness {
+	t.Helper()
 	limits := testLimits()
 	if change != nil {
 		change(&limits)
@@ -99,10 +111,6 @@ func start(t *testing.T, change func(*Limits)) *harness {
 		t.Fatal(err)
 	}
 	harness.server = New(Options{Accounts: harness.fake, Limits: limits, Origins: []string{testOrigin}, Logger: logger, Metrics: observability.DefaultRegistry()})
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
 	harness.address = listener.Addr().String()
 	served := make(chan error, 1)
 	go func() { served <- harness.server.Serve(listener) }()
@@ -364,7 +372,8 @@ func TestLoginElsewhereTakesOver(t *testing.T) {
 
 func TestManyLoginsWithOneAccountAtOnce(t *testing.T) {
 	t.Parallel()
-	harness := start(t, nil)
+	// Attempts count as failed until they are checked.
+	harness := start(t, func(limits *Limits) { limits.FailedLoginsPerName, limits.FailedLoginsPerSource = 100, 100 })
 	var browsers []*browser
 	for range 24 {
 		browsers = append(browsers, harness.greeted())
@@ -381,6 +390,9 @@ func TestManyLoginsWithOneAccountAtOnce(t *testing.T) {
 				}
 				if message.GetLoggedIn() != nil {
 					loggedIn.Add(1)
+				}
+				if refused := message.GetLoginRefused(); refused != nil {
+					t.Error("refused:", refused.GetReason())
 				}
 				if message.GetGoodbye().GetReason() == playv1alpha1.Goodbye_REASON_TAKEN_OVER {
 					takenOver.Add(1)
@@ -430,6 +442,7 @@ func TestWrongPasswords(t *testing.T) {
 func TestFailedLoginsFromOneAddressAtOnce(t *testing.T) {
 	t.Parallel()
 	harness := start(t, nil)
+	begun := time.Now()
 	var denied, limited atomic.Int64
 	var wait sync.WaitGroup
 	for index := range 40 {
@@ -454,7 +467,8 @@ func TestFailedLoginsFromOneAddressAtOnce(t *testing.T) {
 		})
 	}
 	wait.Wait()
-	if denied.Load() != 20 || limited.Load() != 20 {
+	// One more every three seconds, if this computer is that slow.
+	if more := int64(time.Since(begun)/(3*time.Second)) + 1; denied.Load() < 20 || denied.Load() > 20+more || denied.Load()+limited.Load() != 40 {
 		t.Fatalf("%d checked, %d limited", denied.Load(), limited.Load())
 	}
 }
@@ -699,7 +713,7 @@ func TestTimes(t *testing.T) {
 		begun, checks := time.Now(), 0
 		for {
 			message, err := quiet.read()
-			if err != nil {
+			if err != nil || time.Since(begun) > longTime {
 				break
 			}
 			if message.GetAliveCheck() != nil {

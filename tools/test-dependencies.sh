@@ -15,7 +15,7 @@ jq '.modules += [{
   "name": "example.com/windows-only",
   "license": "MIT",
   "source": "https://example.com/windows-only"
-}]' "${fixture}/policy/dependencies.json" >"${fixture}/policy/dependencies.next.json"
+}] | .modules |= map(del(.reviewed_sum))' "${fixture}/policy/dependencies.json" >"${fixture}/policy/dependencies.next.json"
 mv "${fixture}/policy/dependencies.next.json" "${fixture}/policy/dependencies.json"
 jq -r '.modules[].name | select(. != "example.com/windows-only")' \
   "${fixture}/policy/dependencies.json" >"${fixture}/modules.txt"
@@ -44,7 +44,7 @@ if [[ "$*" == *'.Version'* ]]; then
   exit 1
 fi
 if [[ "${2:-}" == "-m" ]]; then
-  printf '%s\n' "${MOCK_MODULE_DIRECTORY:-}"
+  printf '%s\n' "${MOCK_MODULE_SUM:-}"
   exit 0
 fi
 cat modules.txt
@@ -61,7 +61,7 @@ if [[ "${1:-}" != "report" ]]; then
   exit 1
 fi
 jq -r --arg override "${MOCK_LICENSE_OVERRIDE:-}" \
-  '.modules[] | [.name, .source, (if $override == "" then .license else $override end)] | @csv' \
+  '.modules[] | [.name, .source, (if $override == "" then (.license | split(" AND ")[0]) else $override end)] | @csv' \
   policy/dependencies.json \
   | tr -d '"'
 EOF
@@ -91,20 +91,19 @@ fixture_path="${fixture}/bin:${PATH}"
   fi
   grep -Fq 'unapproved or unknown license: Unknown' <<<"${output}"
 
-  # Only the reviewed license text of the module passes, and no other.
-  mkdir reviewed && printf 'reviewed text\n' >reviewed/LICENSE
-  jq --arg digest "$(sha256sum reviewed/LICENSE | cut -d' ' -f1)" \
-    '.modules |= map(.reviewed_license_sha256 = $digest)' policy/dependencies.json >policy/reviewed.json
+  # A reviewed module passes, but only with the content that was reviewed.
   cp policy/dependencies.json policy/original.json
-  mv policy/reviewed.json policy/dependencies.json
-  PATH="${fixture_path}" MOCK_MODULE_DIRECTORY="${fixture}/reviewed" MOCK_LICENSE_OVERRIDE=Unknown \
+  jq '.modules |= map(.reviewed_sum = "h1:reviewed")' policy/original.json >policy/dependencies.json
+  PATH="${fixture_path}" MOCK_MODULE_SUM=h1:reviewed MOCK_LICENSE_OVERRIDE=Unknown \
     tools/check-dependencies.sh
-  printf 'changed text\n' >reviewed/LICENSE
-  if PATH="${fixture_path}" MOCK_MODULE_DIRECTORY="${fixture}/reviewed" MOCK_LICENSE_OVERRIDE=Unknown \
-      tools/check-dependencies.sh >/dev/null 2>&1; then
-    echo "changed license text unexpectedly passed" >&2
-    exit 1
-  fi
+  for license in Unknown MIT; do
+    if output=$(PATH="${fixture_path}" MOCK_MODULE_SUM=h1:changed MOCK_LICENSE_OVERRIDE=${license} \
+        tools/check-dependencies.sh 2>&1); then
+      echo "changed reviewed dependency unexpectedly passed" >&2
+      exit 1
+    fi
+    grep -Fq 'dependency has changed since its licenses were reviewed' <<<"${output}"
+  done
   mv policy/original.json policy/dependencies.json
 
   jq '.modules += [{

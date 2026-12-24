@@ -19,7 +19,9 @@ authenticated adapter.
 - **Pages** must be on an exact list. The same host name is not enough, because any
   name can be made to point to the player's own computer.
 - **Every limit refuses or ends**; none waits without a bound or lets a queue grow. An address is
-  one IPv4 address or an IPv6 /64.
+  one IPv4 address or an IPv6 /64. What a connection sends is limited in messages and in
+  bytes, and the server closes the line itself when a browser does not answer a goodbye
+  within 3 seconds.
 
 Logs and traces exclude passwords, tokens, salts, private keys, unrestricted
 chat/dialog, account/player names, raw network addresses, arbitrary errors, and

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/atrinik/server/internal/buildinfo"
-	"github.com/atrinik/server/internal/config"
 )
 
 func TestVersionAndRedactedConfigCommands(t *testing.T) {
@@ -36,7 +35,11 @@ func TestVersionAndRedactedConfigCommands(t *testing.T) {
 	if strings.Contains(output.String(), strings.Repeat("s", 32)) {
 		t.Fatal("config command exposed diagnostics token")
 	}
-	var settings config.RedactedConfig
+	var settings struct {
+		AdminToken      string `json:"admin_token"`
+		QueueCapacity   int    `json:"queue_capacity"`
+		CommandsPerTick int    `json:"commands_per_tick"`
+	}
 	if err := json.Unmarshal(output.Bytes(), &settings); err != nil {
 		t.Fatal(err)
 	}

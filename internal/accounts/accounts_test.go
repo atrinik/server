@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -198,5 +199,29 @@ func TestFewPasswordChecksAtOnce(t *testing.T) {
 	}
 	if len(gate.admitted) != 0 || len(gate.running) != 0 {
 		t.Fatal("left something behind")
+	}
+}
+
+func TestFilesAndSettings(t *testing.T) {
+	t.Parallel()
+	state := t.TempDir()
+	store := open(t, state)
+	if err := store.Add(t.Context(), "someone", "a long password"); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"journal_mode": "wal", "synchronous": "2", "foreign_keys": "1", "trusted_schema": "0"} {
+		var value string
+		if err := store.database.QueryRow("PRAGMA " + name).Scan(&value); err != nil || value != want {
+			t.Error(name, value, err)
+		}
+	}
+	for _, name := range []string{"accounts.db", "accounts.db-wal"} {
+		information, err := os.Stat(filepath.Join(state, "accounts", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if runtime.GOOS != "windows" && information.Mode().Perm() != 0o600 {
+			t.Error(name, information.Mode())
+		}
 	}
 }

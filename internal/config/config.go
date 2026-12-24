@@ -108,10 +108,12 @@ func (configuration Config) Redacted() RedactedConfig {
 	if configuration.AdminToken != "" {
 		redacted = "[redacted]"
 	}
+	play := configuration.Play
+	play.AllowedOrigins = configuration.Origins()
 	return RedactedConfig{
 		ListenAddress: configuration.ListenAddress, StateDirectory: configuration.StateDirectory,
 		LogFormat: configuration.LogFormat, QueueCapacity: configuration.QueueCapacity,
 		CommandsPerTick: configuration.CommandsPerTick, ShutdownTimeout: configuration.ShutdownTimeout.String(),
-		AdminToken: redacted, Play: configuration.Play,
+		AdminToken: redacted, Play: play,
 	}
 }

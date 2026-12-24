@@ -47,16 +47,23 @@ type incoming struct {
 	end     *ending
 }
 
+var errFlood = errors.New("too much arrived")
+
 // connection is one browser. Its own goroutine decides everything; a second
 // one only reads, one message ahead, so that nothing piles up.
 type connection struct {
 	server *Server
 	source netip.Prefix
+	line   *countedConn
 	socket *websocket.Conn
 
-	// ctx ends the socket at once.
+	// ctx closes the line at once. The library's own ways to close can wait
+	// for the browser, and one of them without an end.
 	ctx    context.Context
 	cancel context.CancelFunc
+	// open ends when nothing more can be read.
+	open     context.Context
+	readEnds context.CancelFunc
 
 	messages chan incoming
 	done     chan struct{} // closed when nobody takes messages any more
@@ -64,6 +71,7 @@ type connection struct {
 	heard    atomic.Int64  // when, since started
 	started  time.Time
 	flooded  atomic.Bool
+	closing  atomic.Bool
 
 	// Usually only one goroutine reads. While the connection closes, both may.
 	rateMu sync.Mutex
@@ -75,20 +83,38 @@ type connection struct {
 	waiting       bool // counted as not yet logged in
 }
 
-func newConnection(server *Server, source netip.Prefix) *connection {
+func newConnection(server *Server, source netip.Prefix, line *countedConn) *connection {
+	limits := server.options.Limits
 	connection := &connection{
-		server: server, source: source, started: time.Now(),
+		server: server, source: source, line: line, started: time.Now(),
 		messages: make(chan incoming), done: make(chan struct{}),
-		rate: limit.Bucket{Burst: float64(server.options.Limits.MessageBurst), PerSecond: float64(server.options.Limits.MessagesPerSecond)},
+		rate: limit.Bucket{Burst: float64(limits.MessageBurst), PerSecond: float64(limits.MessagesPerSecond)},
 	}
 	connection.ctx, connection.cancel = context.WithCancel(server.base)
+	connection.open, connection.readEnds = context.WithCancel(connection.ctx)
+	context.AfterFunc(connection.ctx, func() { _ = line.Close() })
+
+	// A message in many or empty parts counts once, so bytes are limited too:
+	// to what the allowed messages need at their largest. Reads never overlap.
+	largest := float64(limits.MessageBytes + frameBytes)
+	bytes := limit.Bucket{Burst: float64(limits.MessageBurst) * largest, PerSecond: float64(limits.MessagesPerSecond) * largest}
+	received := func(count int) error {
+		if _, ok := bytes.TakeMany(float64(count), time.Now()); ok || connection.closing.Load() {
+			return nil
+		}
+		if !connection.flooded.Swap(true) {
+			server.limited("bytes")
+		}
+		return errFlood
+	}
+	line.received.Store(&received)
 	connection.limit.Store(play.MinimumClientMessageBytes)
 	return connection
 }
 
 func (connection *connection) serve() {
-	defer connection.cancel()
 	defer func() { _ = connection.socket.CloseNow() }()
+	defer connection.cancel() // First, so that nothing waits for the browser.
 	finish := sync.OnceFunc(func() {
 		close(connection.done)
 		if connection.seat != nil {
@@ -106,6 +132,9 @@ func (connection *connection) serve() {
 		server.count("atrinik_connections_total", 1, "result", "accepted")
 		go connection.read()
 		end = connection.run()
+		if end == endBroken && connection.flooded.Load() {
+			end = endTooMany // The flood ended the line while something was being sent.
+		}
 	} else {
 		server.count("atrinik_connections_total", 1, "result", "rejected")
 	}
@@ -114,9 +143,10 @@ func (connection *connection) serve() {
 	if end.goodbye != 0 && connection.send(&playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Goodbye{
 		Goodbye: &playv1alpha1.Goodbye{Reason: end.goodbye}}}) == nil {
 		// Closing in order lets the goodbye arrive before the end.
-		stop := context.AfterFunc(connection.ctx, func() { _ = connection.socket.CloseNow() })
+		connection.closing.Store(true)
+		giveUp := time.AfterFunc(goodbyeTime, connection.cancel)
+		defer giveUp.Stop()
 		_ = connection.socket.Close(websocket.StatusNormalClosure, "")
-		stop()
 	}
 }
 
@@ -151,8 +181,12 @@ func (connection *connection) stopWaiting() {
 func (connection *connection) read() {
 	defer connection.server.contain()
 	defer close(connection.messages)
+	defer connection.readEnds()
 	for {
 		message, end := connection.readOne()
+		if end != nil {
+			connection.readEnds()
+		}
 		select {
 		case connection.messages <- incoming{message, end}:
 		case <-connection.done:
@@ -237,6 +271,7 @@ func (connection *connection) run() *ending {
 	login := time.NewTimer(limits.Login)
 	defer login.Stop()
 	silence := time.NewTimer(limits.Silence)
+	silence.Stop() // Before its hello the browser does not know this limit.
 	defer silence.Stop()
 	alive := time.NewTicker(limits.AliveEvery)
 	defer alive.Stop()
@@ -257,12 +292,11 @@ func (connection *connection) run() *ending {
 				return endLoginTimeout
 			}
 		case <-silence.C:
-			// Before its hello the browser does not know this limit.
 			quiet := time.Since(connection.started) - time.Duration(connection.heard.Load())
-			if connection.greeted && quiet >= limits.Silence {
+			if quiet >= limits.Silence {
 				return endSilence
 			}
-			silence.Reset(max(limits.Silence-quiet, time.Millisecond))
+			silence.Reset(limits.Silence - quiet)
 		case <-alive.C:
 			if connection.greeted {
 				number++
@@ -280,6 +314,7 @@ func (connection *connection) run() *ending {
 			end = connection.handle(next.message)
 			if !greeted && connection.greeted {
 				login.Reset(limits.Login)
+				silence.Reset(limits.Silence)
 			}
 		}
 		if end != nil {
@@ -359,7 +394,7 @@ func (connection *connection) login(login *playv1alpha1.Login) *ending {
 		result("over-limit")
 		return connection.refuse(playv1alpha1.LoginRefused_REASON_TOO_MANY_ATTEMPTS, wait)
 	}
-	character, err := server.options.Accounts.Authenticate(connection.ctx, login.GetName(), login.GetPassword())
+	character, err := server.options.Accounts.Authenticate(connection.open, login.GetName(), login.GetPassword())
 	server.observe("password-check", time.Since(now))
 	if errors.Is(err, accounts.ErrDenied) {
 		result("denied")
@@ -368,13 +403,15 @@ func (connection *connection) login(login *playv1alpha1.Login) *ending {
 	server.failedSources.Return(connection.source)
 	server.failedNames.Return(name)
 	switch {
+	case connection.open.Err() != nil:
+		// Nobody is there any more. Taking the character now could take it
+		// from the player, who has come back in the meantime.
+		return nil // The reason comes from the reader.
 	case err == nil:
 	case errors.Is(err, accounts.ErrBusy):
 		server.limited("password-checks")
 		result("over-limit")
 		return connection.refuse(playv1alpha1.LoginRefused_REASON_TOO_MANY_ATTEMPTS, 5*time.Second)
-	case connection.ctx.Err() != nil:
-		return endBroken
 	default:
 		result("error")
 		server.options.Logger.Event(connection.ctx, slog.LevelError, "network", "login.error", "a login could not be checked")

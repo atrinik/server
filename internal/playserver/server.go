@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/atrinik/server/internal/limit"
@@ -35,8 +36,11 @@ const (
 
 	rememberedKeys = 16_384
 
-	// Part of the shutdown is kept for connections that do not answer.
-	politeShutdown = 3 * time.Second
+	// goodbyeTime is how long a browser may take to answer the goodbye.
+	goodbyeTime = 3 * time.Second
+
+	// frameBytes is the most that a WebSocket adds to a message sent whole.
+	frameBytes = 14
 )
 
 // Limits are the operator's settings. The caller has checked them.
@@ -116,8 +120,11 @@ func New(options Options) *Server {
 	var protocols http.Protocols
 	protocols.SetHTTP1(true)
 	server.http = &http.Server{
-		Handler:           http.HandlerFunc(server.serveHTTP),
-		Protocols:         &protocols,
+		Handler:   http.HandlerFunc(server.serveHTTP),
+		Protocols: &protocols,
+		ConnContext: func(ctx context.Context, line net.Conn) context.Context {
+			return context.WithValue(ctx, lineKey{}, line)
+		},
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       5 * time.Second,
 		WriteTimeout:      5 * time.Second,
@@ -163,7 +170,12 @@ func (server *Server) Drain(ctx context.Context) error {
 		close(ended)
 	}()
 	defer server.abandon()
-	polite := time.NewTimer(politeShutdown)
+	// Part of the time is kept for connections that do not answer.
+	politely := goodbyeTime
+	if deadline, ok := ctx.Deadline(); ok {
+		politely = min(politely, time.Until(deadline)/2)
+	}
+	polite := time.NewTimer(politely)
 	defer polite.Stop()
 	select {
 	case <-ended:
@@ -232,7 +244,13 @@ func (server *Server) serveHTTP(response http.ResponseWriter, request *http.Requ
 		http.Error(response, "unknown address", http.StatusBadRequest)
 		return
 	}
-	connection := newConnection(server, limit.Address(remote.Addr()))
+	line, ok := request.Context().Value(lineKey{}).(*countedConn)
+	if !ok {
+		http.Error(response, "unknown connection", http.StatusInternalServerError)
+		return
+	}
+	connection := newConnection(server, limit.Address(remote.Addr()), line)
+	defer connection.cancel()
 	socket, err := websocket.Accept(response, request, &websocket.AcceptOptions{
 		InsecureSkipVerify: true, // The origin was checked above, more strictly.
 		OnPingReceived:     func(context.Context, []byte) bool { return connection.control() },
@@ -319,9 +337,23 @@ func (listener *limitedListener) Accept() (net.Conn, error) {
 	}
 }
 
+// countedConn is one TCP connection.
 type countedConn struct {
 	net.Conn
 	leave func()
+	// received is called with the size of all that arrives, once it is set.
+	received atomic.Pointer[func(int) error]
+}
+
+// lineKey finds the TCP connection of a request.
+type lineKey struct{}
+
+func (connection *countedConn) Read(data []byte) (int, error) {
+	count, err := connection.Conn.Read(data)
+	if received := connection.received.Load(); received != nil && err == nil {
+		err = (*received)(count)
+	}
+	return count, err
 }
 
 func (connection *countedConn) Close() error {

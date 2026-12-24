@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "allowed_spdx": ["Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MIT", "MIT-0"],
+  "allowed_spdx": ["Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MIT", "MIT-0", "blessing"],
   "forbidden_spdx": ["AGPL-1.0-only", "AGPL-1.0-or-later", "AGPL-3.0-only", "AGPL-3.0-or-later", "GPL-1.0-only", "GPL-1.0-or-later", "GPL-2.0-only", "GPL-2.0-or-later", "GPL-3.0-only", "GPL-3.0-or-later"],
   "modules": [
     {"name": "github.com/atrinik/protocol", "license": "MIT", "source": "https://github.com/atrinik/protocol"},
@@ -9,7 +9,7 @@
     {"name": "github.com/go-logr/logr", "license": "Apache-2.0", "source": "https://github.com/go-logr/logr"},
     {"name": "github.com/go-logr/stdr", "license": "Apache-2.0", "source": "https://github.com/go-logr/stdr"},
     {"name": "github.com/ncruces/go-sqlite3", "license": "MIT", "source": "https://github.com/ncruces/go-sqlite3"},
-    {"name": "github.com/ncruces/go-sqlite3-wasm/v6", "license": "MIT-0", "source": "https://github.com/ncruces/go-sqlite3-wasm", "reviewed_license_sha256": "13219037ddf63dbbcf174bf59525d602df7a2e30083f63be566715c858fcb19e"},
+    {"name": "github.com/ncruces/go-sqlite3-wasm/v6", "license": "MIT-0 AND blessing", "source": "https://github.com/ncruces/go-sqlite3-wasm", "reviewed_sum": "h1:3OpU6umShLMvdcUlk5sCNDgr/Lb0p49kHeXXE9ZRu/Q="},
     {"name": "github.com/ncruces/julianday", "license": "MIT", "source": "https://github.com/ncruces/julianday"},
     {"name": "go.opentelemetry.io/auto/sdk", "license": "Apache-2.0", "source": "https://github.com/open-telemetry/opentelemetry-go-instrumentation"},
     {"name": "go.opentelemetry.io/otel", "license": "Apache-2.0", "source": "https://github.com/open-telemetry/opentelemetry-go"},
