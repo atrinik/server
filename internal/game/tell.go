@@ -29,6 +29,10 @@ type Update struct {
 	Sight  *Sight
 	// Self is where the player's character is.
 	Self *Self
+	// Moved is where others are who have moved.
+	Moved []Other
+	// Arrival and Sights are those of the positions.
+	Arrival, Sights uint32
 }
 
 // Arrived starts the picture of a plane.
@@ -51,6 +55,10 @@ type Self struct {
 type Sight struct {
 	// Own is the player's character, if it is new or was moved.
 	Own *Own
+	// Others are new. Moved have stopped, or were moved in another way than by
+	// walking. Gone are the numbers of those who are not in sight any more.
+	Others, Moved []Other
+	Gone          []uint32
 	// Tiles are doors, and tiles that stop this player.
 	Tiles []TileState
 }
@@ -72,8 +80,10 @@ type TileState struct {
 }
 
 func (update *Update) isEmpty() bool {
-	return update.Arrived == nil && len(update.Chunks) == 0 && update.Place == nil && update.Sight == nil && update.Self == nil
+	return update.Arrived == nil && len(update.Chunks) == 0 && update.Place == nil && update.Sight == nil && !update.hasPositions()
 }
+
+func (update *Update) hasPositions() bool { return update.Self != nil || len(update.Moved) > 0 }
 
 // size is about how many bytes the update has as messages.
 func (update *Update) size() int {
@@ -82,7 +92,7 @@ func (update *Update) size() int {
 		bytes += 16 + 18*len(chunk.Names)
 	}
 	if update.Sight != nil {
-		bytes += 32 + 16*len(update.Sight.Tiles)
+		bytes += 32 + 16*len(update.Sight.Tiles) + 32*(len(update.Sight.Others)+len(update.Sight.Moved)) + 4*len(update.Sight.Gone)
 	}
 	if update.Arrived != nil || update.Place != nil {
 		bytes += 256
@@ -93,7 +103,6 @@ func (update *Update) size() int {
 // view is what a connection has been told.
 type view struct {
 	arrives bool // to be told everything anew
-	jumped  bool // was moved in another way than by walking
 
 	arrival, sights, lastID uint32
 	own                     uint32
@@ -106,6 +115,9 @@ type view struct {
 	place   world.Place
 	tiles   map[*world.Spot]TileState
 	hasMore bool
+
+	others  map[*character]*other
+	inOrder []*other // by number
 }
 
 // tell says what has changed for a player since the last tick.
@@ -137,12 +149,12 @@ func (game *Game) tell(character *character) {
 	if hasMoved || game.doorsChanged || view.hasMore {
 		game.tellTiles(character, &update)
 	}
-	stopped := !character.moved && character.idle >= stoppedTicks
-	if update.Arrived == nil && (view.jumped || stopped && view.told != position) {
+	stopped := !character.moved && character.hasStopped()
+	if update.Arrived == nil && (character.jumped || stopped && view.told != position) {
 		update.sight().Own = &Own{ID: view.own, Position: position, Facing: character.facing}
 		view.told = position
 	}
-	view.jumped = false
+	game.tellOthers(character, &update)
 	if update.Sight != nil {
 		view.sights++
 	}
@@ -150,6 +162,7 @@ func (game *Game) tell(character *character) {
 		self := character.self()
 		update.Self = &self
 	}
+	update.Arrival, update.Sights = view.arrival, view.sights
 	if !update.isEmpty() {
 		character.visit.give(update)
 	}
@@ -160,7 +173,7 @@ func (game *Game) tell(character *character) {
 func viewAfter(last *view) view {
 	return view{
 		arrival: last.arrival + 1, lastID: last.lastID + 1, own: last.lastID + 1,
-		chunks: make(map[Tile][]world.Name), tiles: make(map[*world.Spot]TileState),
+		chunks: make(map[Tile][]world.Name), tiles: make(map[*world.Spot]TileState), others: make(map[*character]*other),
 	}
 }
 
@@ -275,13 +288,14 @@ type sightGrid struct {
 	number int32
 	level  *world.Level
 	known  bool
+	lookup world.Lookup
 }
 
 func (grid *sightGrid) cell(number int32, x, y int64) world.Cell {
 	if !grid.known || grid.number != number {
 		grid.level, grid.number, grid.known = grid.game.options.World.Level(grid.plane, number), number, true
 	}
-	return grid.level.Cell(x, y)
+	return grid.lookup.Cell(grid.level, x, y)
 }
 
 // isSeen says whether one sees a tile, or a tile beside it from which one

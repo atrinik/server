@@ -3,7 +3,7 @@
 Status: design for step 2 of the
 [server roadmap](https://github.com/atrinik/classic/issues/684), 2026-12-23.
 Built so far: the messages in `atrinik/protocol`, and in this repository login and connection,
-the pieces of the world, and walking for one player, with doors, barriers and exits.
+the pieces of the world, walking with doors, barriers and exits, and other players in sight.
 
 At the end of step 2, two people walk through Brynknot together in their browsers,
 on a private server. This document says how the browser talks to the server, how the
@@ -286,7 +286,12 @@ piece are sent while in sight:
   it is, because one sees a door in a side wall before its middle. That tile must not be in a
   hidden room that the player has not found.
 - Someone who goes out of sight stays for a quarter of a second more, so that nobody
-  flickers at a corner. The browser fades them in and out.
+  flickers at a corner. The browser fades them in and out. Meanwhile the server does not say where
+  they are.
+- Someone inside a secret passage sees nobody and is seen by nobody, because that would show where
+  the passage is.
+- Characters have no names of their own yet. Their login names are not told to others (decided
+  by the owner, 2026-12-24).
 - A door that changes out of sight looks as last seen, or as its author drew it.
 - For doors in sight the server says whether they are open and whether they **open
   for you**.
@@ -382,7 +387,8 @@ picture goes on; otherwise it fades until they are.
 there with ordinary steps. The server needs no path finding for players.
 
 **Players who meet** pass through each other. Two who stand still closer than 0.6 tiles
-are moved apart slowly, never into a wall. The server does this, and the browser shows
+are moved apart slowly, never into a wall, onto an exit or down a ledge, and for at most five
+seconds after they last walked, so that nobody can be pushed far. The server does this, and the browser shows
 it like any other position.
 
 ### Others on the screen

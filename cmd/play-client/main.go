@@ -16,6 +16,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	playv1alpha1 "github.com/atrinik/protocol/gen/go/atrinik/play/v1alpha1"
@@ -57,6 +58,7 @@ func run(arguments []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if *origin == "" {
 		*origin = "http" + strings.TrimPrefix(address.Scheme, "ws") + "://" + address.Host
 	}
+	stdout = &lockedWriter{writer: stdout} // What others do is reported at any time.
 	lines := bufio.NewReader(stdin)
 	password, _, err := passwordinput.Read(stdin, lines, stderr, "Password: ")
 	if err != nil {
@@ -123,6 +125,17 @@ func run(arguments []string, stdin io.Reader, stdout, stderr io.Writer) error {
 			return nil // The input has ended.
 		}
 	}
+}
+
+type lockedWriter struct {
+	mu     sync.Mutex
+	writer io.Writer
+}
+
+func (locked *lockedWriter) Write(data []byte) (int, error) {
+	locked.mu.Lock()
+	defer locked.mu.Unlock()
+	return locked.writer.Write(data)
 }
 
 type client struct {
