@@ -3,8 +3,9 @@
 Status: design for step 2 of the
 [server roadmap](https://github.com/atrinik/classic/issues/684), 2026-12-23.
 Built so far: the messages in `atrinik/protocol`, and in this repository login and connection,
-the pieces of the world, walking with doors, barriers and exits, other players in sight, and
-what a [private server](../docs/private-server.md) needs except WebTransport.
+the pieces of the world, walking with doors, barriers and exits, other players in sight, what a
+[private server](../docs/private-server.md) needs except WebTransport, and the measurement with
+500 simulated players.
 
 At the end of step 2, two people walk through Brynknot together in their browsers,
 on a private server. This document says how the browser talks to the server, how the
@@ -87,6 +88,8 @@ checks and encoding, on one processor core:
 
 A tick may take 50 ms; the longest at 1000 players took 42 ms. Sending itself is not
 included.
+
+@@RESULTS@@
 
 **Other numbers the design rests on**
 
@@ -442,7 +445,7 @@ The present metrics stay, with "quic-handshake" replaced. New ones:
 | Logins and returns, by result | Can people get in and come back? |
 | Bytes and messages by kind; positions dropped | What does a player cost? |
 | Pieces listed and fetched | Does the browser keep them? |
-| Corrections, by size, which the browser counts and reports once a minute | Does walking feel right? |
+| Corrections, by size, which the browser counts and reports once a minute. Not built: `atrinik/protocol` has no message for the report yet | Does walking feel right? |
 | Limits reached, by limit | Is someone attacking, or a limit too low? |
 
 No names, addresses, tokens or positions are in metrics or logs.

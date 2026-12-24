@@ -886,3 +886,41 @@ func TestWalkersDoNotPush(t *testing.T) {
 		}
 	}
 }
+
+// Who may see somebody after a push depends on the tile they are on then.
+func TestPushingNotesTheTile(t *testing.T) {
+	t.Parallel()
+	game := newGame(t)
+	game.Enter(1, 1)
+	game.Tick()
+	one := game.characters[0]
+	one.putAt(place{"overworld", -1, 63.5, 1658.5})
+	one.found = game.options.World.RoomsAt(one.position())
+	one.inRoom, one.inWall = false, true // as if they had come from elsewhere
+	one.pushX = unit
+	before := one.at
+	if game.standApart(one); one.at.X == before.X || !one.inRoom || one.inWall {
+		t.Fatal(one.at, before, one.inRoom, one.inWall)
+	}
+}
+
+// A connection that takes nothing is woken to hear that this ends it.
+func TestTooSlowIsWoken(t *testing.T) {
+	t.Parallel()
+	player := enter(t)
+	select {
+	case <-player.visit.Wake():
+	default:
+	}
+	player.visit.waiting = mostWaitingBytes
+	player.game.Enter(2, 2)
+	player.game.Tick()
+	select {
+	case <-player.visit.Wake():
+	default:
+		t.Fatal("not woken")
+	}
+	if _, err := player.visit.Take(); err != ErrSlow {
+		t.Fatal(err)
+	}
+}
