@@ -69,8 +69,8 @@ first one whose conditions hold, do these things. S9 builds that.
 When three scripts do the same thing, it becomes an effect in Go that data can use. A script
 never decides whether somebody may do something. It can only make things happen
 afterwards. "You may only take mushrooms for the quest" is a condition, so it is data. The ladder
-has two cases in the data: with room behind it, climbing is refused and the script moves it;
-without, the script puts it back and climbing is allowed.
+has two cases in the data: if a tile beside it is free, climbing is refused and the script moves it to
+a free one; otherwise the script puts it back and climbing is allowed.
 
 ## How a script runs
 
@@ -128,8 +128,9 @@ keeps this as plain data. At most 32 later runs wait for each trigger, for up to
 - Each run is all or nothing for itself. A run that takes something cannot ask for a later one,
   so nobody pays now for something that never comes.
 - If the series ends early, the later runs are dropped, what the trigger remembers is forgotten,
-  and the things it names go back to how the world has them. It does not matter why it ends: a
-  run fails, the operator switches the script off, or a limit is reached.
+  and the things it names go back to how the world has them. It does not
+  matter why it ends: any run of this trigger fails, the operator switches the script off, or a limit is
+  reached.
 - `event.player` is empty once that player has left the world, and a `tell` then reaches nobody.
 
 **What is remembered.**
@@ -176,9 +177,10 @@ take seconds. So the server accepts a smaller language, in which the cost of a s
   tile.
 - `+`, `-`, `*`, `//` and `%` work with numbers only. Texts are never put together. What players
   read is written in the data, with places for names and numbers, and the script names it.
-- Only numbers, texts, yes or no and things can be compared, printed, remembered, or given to
-  functions of the game. Only texts and things can be keys, because the library becomes slow with
-  certain numbers as keys.
+- Only numbers, texts, yes or no and things can be compared, printed, remembered, be keys, or be
+  given to functions of the game. The one exception is `after`, which also takes a function of the
+  same file.
+- Dictionaries are our own, on those of Go. The library's become slow with keys chosen for that.
 - `range` goes to 10,000. Of the built-in functions and methods only a short list exists. What
   goes through a list counts as many steps as the list is long.
 - Not allowed: `while`, functions that call themselves, slices, and passing on arguments with
@@ -190,8 +192,11 @@ errors still have the right line. The trial of this has about 470 lines. In 45 s
 276,000 random programs, of which 15,900 reached the step limit. The slowest took 0.7 ms, the
 largest used 1.7 MB.
 
-My first trial had four gaps: printing, `get`, numbers as keys, and values outside functions. The
-review of this document and a second look found them. So L1 starts from the list of everything the
+My first trial had five gaps: printing, `get`, numbers as keys, values outside functions, and chosen
+short texts as keys. The review of this document and a second look found them. The trial closes the
+first four. The last one made a run of 10,000 steps take 1.0 ms instead of 0.09 ms with 480 such
+texts; our own dictionaries, which the trial does not have yet, close it, and L1 has it as program 21.
+So L1 starts from the list of everything the
 language has and allows single parts of it, never the other way round.
 
 | Measured with the trial | |
@@ -275,8 +280,7 @@ for data and scripts.
 - A function never changes its meaning. A different one gets a new name.
 - An old one is removed only when no script uses it, after a release that warns of it.
 - `atrinik/content` pins the release of the server that it checks with, as it pins Tilewright.
-- `go.starlark.net` has no version numbers either. It is pinned to a commit, and an update runs the
-  20 programs and the random ones again.
+- `go.starlark.net` has no version numbers either. It is pinned to a commit, and an update runs the 21 programs and the random ones again.
 
 ## Writing a script
 
@@ -344,7 +348,7 @@ Small PRs as in 0007, after its rows C5 and S9. W8 and T1 do not wait for them.
 
 | | Repository | What | After | Try it |
 | --- | --- | --- | --- | --- |
-| **L1** | `server` | The checked language, its limits, `scripts check` for the language | S9 | The 20 programs and the random ones stay within the limits. A forbidden operator is reported with its line |
+| **L1** | `server` | The checked language, its limits, `scripts check` for the language | S9 | The 21 programs and the random ones stay within the limits. A forbidden operator is reported with its line |
 | L2 | `server` | Scripts as an effect of triggers, the first functions, later runs, memory, switching one off, `scripts check` for functions and names, `scripts test`, `-scripts` | L1 | The bell on a private server. A script that fails halfway changes nothing. A wrong name is reported with its line |
 | L3 | `content` | The folder with licence and guide, scripts in the pack, both checks for pull requests | L2 | A pull request with a broken script turns red and names the line |
 | L4 | `content` | The four torches, with tests | L3 | **Put out the last torch, and the gate opens** |
