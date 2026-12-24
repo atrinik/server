@@ -228,9 +228,23 @@ limits go down.
   than one tile are left out as well. Those that walk along a way set by the author stand still.
 - The hours in which some appear do not count until the server has a time of day.
 
-Measured on 2026-12-24, 500 players:
+**Measured** on 2026-12-24 with 500 players in the converted world. Other programs were running on
+the PC, so each number has a range. The first two rows are `cmd/play-load`, three runs of 20 seconds before
+and three to six after, mostly taking turns; the others are `BenchmarkTick`, 1,200 ticks.
 
-@@TABLE@@
+| 500 players | Creatures awake | After somebody | Before: p50 / p99 | Now: p50 / p99 |
+| --- | --- | --- | --- | --- |
+| Walking freely | 440 | 2 | 4.0 to 4.1 / 6.3 to 8.2 ms | 5.3 to 5.8 / 8.0 to 9.9 ms |
+| Walking on one spot | 100 | none | 6.0 to 6.3 / 8.4 to 11.0 ms | 6.7 to 6.9 / 8.8 to 11.6 ms |
+| Walking in the sewers | 286 | 39 | | 4.9 / 6.5 ms |
+| Standing in the sewers | 286 | 55 | | 4.1 / 4.7 ms |
+
+- One run of six walking freely is left out of the table: p99 36.3 ms, longest 50.9 ms. Other
+  work ran on the PC at that time, and three more runs after it were normal.
+- Finding ways took at most 0.2 ms in 99 of 100 ticks, far below the 2 ms, and no search had to
+  wait. So the limits stay as they are.
+- Everything else that creatures do took at most 0.3 ms. What costs more is that 440 more things can be
+  in sight of 500 players. Fighting has to fit into what is left below 10 ms.
 
 **Bodies.** Creatures and players walk through each other, as players do. Then nobody can be
 shut in by a crowd in a narrow sewer, and the browser never foresees a step that a moving
