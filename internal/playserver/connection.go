@@ -16,7 +16,6 @@ import (
 	"github.com/atrinik/server/internal/accounts"
 	"github.com/atrinik/server/internal/game"
 	"github.com/atrinik/server/internal/limit"
-	"github.com/atrinik/server/internal/observability"
 	"github.com/atrinik/server/internal/session"
 )
 
@@ -459,7 +458,7 @@ func (connection *connection) handle(message *playv1alpha1.ClientMessage) *endin
 		if connection.visit == nil || !connection.corrects {
 			return connection.unexpected()
 		}
-		connection.countCorrections(kind.Corrections)
+		connection.countCorrections(kind.Corrections, time.Now())
 	default:
 		return connection.unexpected()
 	}
@@ -468,16 +467,15 @@ func (connection *connection) handle(message *playv1alpha1.ClientMessage) *endin
 
 // countCorrections believes a browser no more than one report in a while. What
 // it says is for people to look at, and decides nothing.
-func (connection *connection) countCorrections(report *playv1alpha1.Corrections) {
-	now := time.Now()
-	if now.Sub(connection.reported) < connection.server.reportsEvery {
+func (connection *connection) countCorrections(report *playv1alpha1.Corrections, now time.Time) {
+	server := connection.server
+	if now.Sub(connection.reported) < server.reportsEvery {
+		server.limited("corrections")
 		return
 	}
 	connection.reported = now
 	for index, count := range []uint32{report.GetTiny(), report.GetSmall(), report.GetLarge(), report.GetHuge()} {
-		if count > 0 {
-			connection.server.count("atrinik_corrections_total", int(count), "size", observability.CorrectionSizes[index])
-		}
+		server.corrections[index].Add(uint64(count))
 	}
 }
 
@@ -493,6 +491,9 @@ func (connection *connection) greet(hello *playv1alpha1.ClientHello) *ending {
 	connection.limit.Store(int64(limits.MessageBytes))
 	features := play.SharedFeatures(knownFeatures, hello.GetFeatures())
 	connection.seesWorld = slices.Contains(features, playv1alpha1.Feature_FEATURE_WORLD)
+	if !slices.Contains(features, playv1alpha1.Feature_FEATURE_WALKING) { // It foresees nothing.
+		features = slices.DeleteFunc(features, func(feature playv1alpha1.Feature) bool { return feature == playv1alpha1.Feature_FEATURE_CORRECTIONS })
+	}
 	connection.corrects = slices.Contains(features, playv1alpha1.Feature_FEATURE_CORRECTIONS)
 	return connection.send(&playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Hello{Hello: &playv1alpha1.ServerHello{
 		Features: features,

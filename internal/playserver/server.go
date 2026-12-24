@@ -155,7 +155,8 @@ type Server struct {
 
 	sent, received traffic
 	dropped        observability.Count
-	reportsEvery   time.Duration // between two reports of corrections that count
+	corrections    [4]observability.Count // by size
+	reportsEvery   time.Duration          // between two reports of corrections that count
 
 	mu      sync.Mutex
 	stopped bool
@@ -186,6 +187,9 @@ func New(options Options) *Server {
 	server.sent = newTraffic(options.Metrics, "out", "sent", observability.SentKinds)
 	server.received = newTraffic(options.Metrics, "in", "received", observability.ReceivedKinds)
 	server.dropped, _ = options.Metrics.Count("atrinik_positions_dropped_total", nil)
+	for index, size := range observability.CorrectionSizes {
+		server.corrections[index], _ = options.Metrics.Count("atrinik_corrections_total", map[string]string{"size": size})
+	}
 	var protocols http.Protocols
 	protocols.SetHTTP1(true)
 	server.http = &http.Server{
