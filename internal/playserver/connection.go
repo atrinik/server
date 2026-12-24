@@ -61,6 +61,8 @@ type connection struct {
 	// for the browser, and one of them without an end.
 	ctx    context.Context
 	cancel context.CancelFunc
+	// keepLine leaves the line to the HTTP server when ctx ends.
+	keepLine func() bool
 	// open ends when nothing more can be read.
 	open     context.Context
 	readEnds context.CancelFunc
@@ -92,14 +94,22 @@ func newConnection(server *Server, source netip.Prefix, line *countedConn) *conn
 	}
 	connection.ctx, connection.cancel = context.WithCancel(server.base)
 	connection.open, connection.readEnds = context.WithCancel(connection.ctx)
-	context.AfterFunc(connection.ctx, func() { _ = line.Close() })
+	connection.keepLine = context.AfterFunc(connection.ctx, func() { _ = line.Close() })
 
 	// A message in many or empty parts counts once, so bytes are limited too:
 	// to what the allowed messages need at their largest. Reads never overlap.
 	largest := float64(limits.MessageBytes + frameBytes)
 	bytes := limit.Bucket{Burst: float64(limits.MessageBurst) * largest, PerSecond: float64(limits.MessagesPerSecond) * largest}
+	late := 0
 	received := func(count int) error {
-		if _, ok := bytes.TakeMany(float64(count), time.Now()); ok || connection.closing.Load() {
+		if connection.closing.Load() {
+			// What was on its way is let in, so that the goodbye arrives.
+			if late += count; late > lateBytes {
+				return errFlood
+			}
+			return nil
+		}
+		if _, ok := bytes.TakeMany(float64(count), time.Now()); ok {
 			return nil
 		}
 		if !connection.flooded.Swap(true) {

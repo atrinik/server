@@ -39,6 +39,9 @@ const (
 	// goodbyeTime is how long a browser may take to answer the goodbye.
 	goodbyeTime = 3 * time.Second
 
+	// lateBytes is how much may still arrive after the goodbye.
+	lateBytes = 1 << 20
+
 	// frameBytes is the most that a WebSocket adds to a message sent whole.
 	frameBytes = 14
 )
@@ -257,6 +260,7 @@ func (server *Server) serveHTTP(response http.ResponseWriter, request *http.Requ
 		OnPongReceived:     func(context.Context, []byte) { connection.control() },
 	})
 	if err != nil {
+		connection.keepLine() // The refusal still has to be sent.
 		server.count("atrinik_connections_total", 1, "result", "rejected")
 		return
 	}

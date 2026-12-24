@@ -115,8 +115,12 @@ func TestShutdownDoesNotWaitForSilentBrowsers(t *testing.T) {
 func TestCharacterIsFreeBeforeTheGoodbyeIsAnswered(t *testing.T) {
 	t.Parallel()
 	harness := start(t, nil)
+	line := harness.hostile(message(t, hello()), message(t, login("one", testPassword)))
+	harness.waitFor("the player is there", func() bool { _, connected := harness.server.sessions.Count(); return connected == 1 })
 	begun := time.Now()
-	harness.hostile(message(t, hello()), message(t, login("one", testPassword)), endless())
+	if _, err := line.Write(endless()); err != nil {
+		t.Fatal(err)
+	}
 	harness.waitFor("the player has left", func() bool {
 		present, connected := harness.server.sessions.Count()
 		return present == 1 && connected == 0
@@ -157,6 +161,46 @@ func TestFloodsOfFrames(t *testing.T) {
 				t.Fatal("not counted")
 			}
 		})
+	}
+}
+
+func TestFloodAfterTheGoodbye(t *testing.T) {
+	t.Parallel()
+	harness := start(t, nil)
+	line := harness.hostile(frame(frameBinary|frameLast, 0, nil), frame(frameBinary, 1, []byte{0}))
+	harness.waitFor("the end", func() bool {
+		return harness.metric(`atrinik_connections_ended_total{reason="bad-message",way="websocket"}`) == 1
+	})
+	begun := time.Now()
+	many := bytes.Repeat(frame(frameContinues, 0, nil), 1_000)
+	for {
+		if _, err := line.Write(many); err != nil {
+			break
+		}
+	}
+	if took := time.Since(begun); took >= goodbyeTime-time.Second {
+		t.Fatal(took)
+	}
+}
+
+func TestRefusedUpgradeIsAnswered(t *testing.T) {
+	t.Parallel()
+	harness := start(t, nil)
+	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+	for range 500 {
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+harness.address+Path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("Origin", testOrigin)
+		response, err := client.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+		if response.StatusCode != http.StatusUpgradeRequired {
+			t.Fatal(response.Status)
+		}
 	}
 }
 
