@@ -42,7 +42,7 @@ walk:
 | What | Where (`overworld`) |
 | --- | --- |
 | Creatures for beginners | 47 rats, 18 frogs and 14 snakes on the first level of the sewers, whose difficulty is 3. A sewer plate is 7 tiles from the start |
-| The next step up | 37 slimes and oozes in the south of the second level, difficulty 7 |
+| The next step up | 34 slimes and oozes in the south of the second level, difficulty 7 |
 | The quest's creatures | Three evil treants and three quickwoods, level 5, around 82,1643. The treant at 82,1646 has the stick. They attack only when attacked |
 | Melanye, who gives the quest | In the tavern, 30,1627 |
 | Goods | Conbran Strongfist, the smith, 22,1667 |
@@ -107,11 +107,13 @@ belongs to a character:
    list.
 3. An account has one session, and one character in the world. `Login` ends the earlier
    token and connection of the whole account. If its character is still in the world,
-   entering it goes on where it stands. Entering another one first makes that one leave.
+   entering it goes on where it stands. Entering another one first makes that one leave, by
+   the rule in 4, and waits for it.
 4. A message to leave leads back to the list. Leaving takes 30 seconds if something has
    attacked the character in the last 10; the player sees the time and can stop it.
 5. This feature is required. An older page gets `REASON_FEATURE_MISSING` and asks the player
-   to reload. All later features are optional.
+   to reload. All later features are optional. Between S2 and W2 the browser can only be
+   tried with the server release before S2.
 
 **Somebody whose connection breaks in a fight** stays in the world for the 30 seconds of
 0006, can be hit and can die, and does not strike. So neither closing the page nor leaving
@@ -205,8 +207,9 @@ A goal that cannot be reached is what costs: with a limit of 131,072, one such s
 town took about 100 ms. So a search looks at 4,000 places at most, all searches of a tick
 together at 8,000, and the rest wait for the next tick. A creature searches again only when
 its target has moved a tile or it is stuck, and at most twice a second. A search that gave
-up still leads nearer. If the next one leads no further, the creature has found no way. All searches
-of a tick have to stay below 2 ms; if S1 measures more, the limits go down.
+up still leads nearer. If the next one leads no further, the creature has found no way. All
+searches of a tick have to stay below 2 ms in 99 of 100 ticks; if S1 measures more, the
+limits go down.
 
 **Bodies.** Creatures and players walk through each other, as players do. Then nobody can be
 shut in by a crowd in a narrow sewer, and the browser never foresees a step that a moving
@@ -316,8 +319,10 @@ quests.
 
 - A quest item is found only by those who need it and don't have it yet. Everyone with a
   share in the fight finds their own, so nobody waits for the next treant.
-- Quest items cannot be sold, given away or taken by others. Dropped, they vanish, and can
-  be found again.
+- Quest items cannot be sold, given away or taken by others. Whether one can be dropped is
+  written in the world. Loot such as the stick vanishes then and can be found again. What a
+  talk gives only once, such as Sam's barrel, cannot be dropped. C1 lists quest items from a
+  talk that could be lost.
 - Reward and end of a part happen in the same tick and are saved together, so a reward
   cannot be had twice.
 
@@ -335,20 +340,20 @@ characters.
    tick**. A purchase, a quest part, a new level and a goodbye ask for an earlier copy, but
    there is at most one a second.
 2. A writer of its own puts that copy into one transaction. The game does not wait for it.
-   Each copy holds all that is not saved yet, and at
-   most one waits, so a newer one simply takes its place. A character counts as saved only
-   when the transaction is through. Copying must not cost the
-   tick much, so what did not change, such as most of the items, is shared with the last
-   copy.
+   Each copy holds all that is not saved yet, and at most one waits, so a newer one simply
+   takes its place. A character counts as saved only when the transaction is through.
+   Copying must not cost the tick much, so what did not change, such as most of the items,
+   is shared with the last copy.
 3. **A character that has left stays in memory until its last state is saved.** Who enters
    it again gets it from there, never an older one from the database. Otherwise somebody
    could drop a sword for a friend, leave, and come back with the sword while the disk is
    slow.
 4. An orderly stop writes everything before the program ends.
 
-After a crash everybody is back at the same earlier moment, at most 10 seconds ago. That is
-why the copy has one tick for all: if one player drops a sword and another takes it, either
-both know or neither. Nothing can be doubled; at worst, something just dropped is gone.
+After a crash everybody is back at the same earlier moment, at most 10 seconds ago as long
+as saving works. That is why the copy has one tick for all: if one player drops a sword and
+another takes it, either both know or neither. Nothing can be doubled; at worst, something
+just dropped is gone.
 
 If writing fails, the server tries again and reports itself as unhealthy. After 60 seconds
 without success it lets nobody new in, says so to those who play, and goes on trying.
@@ -406,8 +411,9 @@ required, so a page that does not know the others still walks around.
 - The speed of a character can change while it plays. The message says from which step on,
   so that the browser foresees with the right one.
 - What a character carries, what is in a chest and what a merchant offers or takes come in
-  as many messages as needed, each at most 64 KiB, with a mark on the last. The largest
-  imported inventory and the largest shop have to fit.
+  as many messages as needed, each at most 64 KiB, with a mark on the last. The next one is
+  sent only when the one before has gone out, so even the largest imported inventory never
+  fills the 256 KiB that may wait.
 - Limits: 1,000 stacks to pick up more, 16 answers, 4 KiB for a text. Requests share the 20
   messages a second that 0006 allows.
 
@@ -481,8 +487,8 @@ Each line is one small PR and ends in something to try. A line can start when th
 | W7 | `web-client` | Spells, shots, quick slots | W6, S7 | The same in the browser |
 | S8 | `server` | Tuning against Classic, the way to the dangers in the sewers, and 500 players among creatures | W7, step 2's row 10 | A table of fights in both games. **A new character plays Brynknot from beginning to end** |
 | C5 | `content` | The island's scripts become triggers in the data | C1 | The report lists none of them any more |
-| S9 | `server` | Triggers: reach a place, use an item on something, pick up. New characters start on the island | S8, C5 | The island's quest by command line |
-| W8 | `web-client` | Use an item on something in the world | S9 | **From waking up on the boat to Melanye's thanks** |
+| S9 | `server` | Triggers: reach a place, use an item on something, pick up. A setting says where new characters start; it stays Brynknot | S8, C5 | The island's quest by command line |
+| W8 | `web-client`, `server` | Use an item on something in the world. Then new characters start on the island | S9 | **From waking up on the boat to Melanye's thanks** |
 | T1 | `playtester` | The new protocol; its own design first | S8 | The playtester does the same alone, the island as soon as it is there |
 
 **The first PRs are S1, P1, C1 and C2.** They do not wait for each other. S1 needs no new
@@ -492,10 +498,10 @@ definitions, so the later one takes in the earlier. P2 to P4 change the same fil
 be written at the same time and are merged one after the other.
 
 Of step 2, rows 8 (a private server for others) and 10 (simulated players) are needed where
-the table says so; row 9 is not. The longest chain is P1, S2 to S8, S9, W8, with the
-browser's rows beside it. The `server` rows follow each other because they change the same
-game loop. Rules that need no world (items and weight, a fight, quests, offers) get packages
-of their own, so they can be written and tested ahead of their row.
+the table says so; row 9 is not. The longest chain is P1, S2 to S7, W7, S8, S9, W8. The
+`server` rows follow each other because they change the same game loop. Rules that need no
+world (items and weight, a fight, quests, offers) get packages of their own, so they can be
+written and tested ahead of their row.
 
 ## What is measured
 
