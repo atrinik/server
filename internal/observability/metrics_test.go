@@ -153,3 +153,35 @@ func TestCount(t *testing.T) {
 		count.Add(1)
 	}
 }
+
+// A new label value must not stop the server at its start, and every series
+// that the labels allow must find room.
+func TestDefaultMetricsFitTheirBounds(t *testing.T) {
+	all := 0
+	for _, descriptor := range defaultDescriptors() {
+		series := 1
+		for name, values := range descriptor.Labels {
+			if len(values) > maxLabelValues {
+				t.Errorf("%s: label %s has %d values, more than maxLabelValues, %d", descriptor.Name, name, len(values), maxLabelValues)
+			}
+			series *= len(values)
+		}
+		all += series
+	}
+	if all > maxMetricSeries {
+		t.Errorf("the labels allow %d series, more than maxMetricSeries, %d", all, maxMetricSeries)
+	}
+}
+
+func TestLabelValuesAreBounded(t *testing.T) {
+	for count, isFine := range map[int]bool{maxLabelValues: true, maxLabelValues + 1: false} {
+		values := make([]string, count)
+		for index := range values {
+			values[index] = fmt.Sprintf("value-%d", index)
+		}
+		_, err := NewRegistry([]Descriptor{{Name: "tests_total", Help: "Tests", Unit: "tests", Kind: Counter, Labels: map[string][]string{"value": values}}})
+		if (err == nil) != isFine {
+			t.Error(count, err)
+		}
+	}
+}

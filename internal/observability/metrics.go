@@ -13,7 +13,8 @@ import (
 )
 
 const (
-	maxMetricSeries  = 512
+	maxMetricSeries  = 512 // in a registry, whatever its labels allow
+	maxLabelValues   = 32
 	maxMetricBuckets = 32
 	maxMetricHelp    = 160
 	maxMetricUnit    = 32
@@ -78,7 +79,7 @@ func NewRegistry(descriptors []Descriptor) (*Registry, error) {
 		}
 		labels := make(map[string][]string, len(descriptor.Labels))
 		for name, values := range descriptor.Labels {
-			if len(name) > maxFieldKey || !stableName.MatchString(name) || len(values) == 0 || len(values) > 16 {
+			if len(name) > maxFieldKey || !stableName.MatchString(name) || len(values) == 0 || len(values) > maxLabelValues {
 				return nil, errors.New("metric label is unbounded")
 			}
 			for _, value := range values {
@@ -116,9 +117,9 @@ var (
 	CorrectionSizes = []string{"tiny", "small", "large", "huge"}
 )
 
-// DefaultRegistry contains the complete M1 operational surface.
-func DefaultRegistry() *Registry {
-	descriptors := []Descriptor{
+// defaultDescriptors are the complete M1 operational surface.
+func defaultDescriptors() []Descriptor {
+	return []Descriptor{
 		{Name: "atrinik_connections_total", Help: "Accepted connections", Unit: "connections", Kind: Counter, Labels: map[string][]string{"result": {"accepted", "rejected"}}},
 		{Name: "atrinik_connections_ended_total", Help: "Why accepted and refused connections ended", Unit: "connections", Kind: Counter, Labels: map[string][]string{"way": {"websocket", "webtransport"}, "reason": {"broken", "closed", "silence", "slow", "taken-over", "shutting-down", "server-full", "login-timeout", "bad-message", "too-many-messages", "internal-error"}}},
 		{Name: "atrinik_logins_total", Help: "Logins with a password and returns with a token", Unit: "attempts", Kind: Counter, Labels: map[string][]string{"kind": {"password", "token"}, "result": {"accepted", "denied", "over-limit", "error"}}},
@@ -154,7 +155,11 @@ func DefaultRegistry() *Registry {
 		{Name: "atrinik_tick_seconds", Help: "How long a tick of the game and its parts took", Unit: "seconds", Kind: Histogram, Labels: map[string][]string{"part": {"walking", "creatures", "paths", "telling", "all"}}, Buckets: []float64{0.0001, 0.00025, 0.001, 0.005, 0.01, 0.025, 0.05, 0.1}},
 		{Name: "atrinik_operation_seconds", Help: "Bounded operation duration", Unit: "seconds", Kind: Histogram, Labels: map[string][]string{"operation": {"packet", "map-load", "save", "content-handler", "password-check"}}, Buckets: []float64{0.001, 0.01, 0.1, 1, 5}},
 	}
-	registry, err := NewRegistry(descriptors)
+}
+
+// DefaultRegistry registers the complete M1 operational surface.
+func DefaultRegistry() *Registry {
+	registry, err := NewRegistry(defaultDescriptors())
 	if err != nil {
 		panic(err)
 	}
