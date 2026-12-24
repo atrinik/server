@@ -255,7 +255,7 @@ func (game *Game) tellTiles(character *character, update *Update) {
 	eye := sight.Point{Layer: character.level, X: character.at.X, Y: character.at.Y}
 	grid := game.gridOf(character.plane)
 	for number := character.level - sightLevels; number <= character.level+sightLevels; number++ {
-		level := grid.plane[number]
+		level := grid.at(number).level
 		level.Spots(at.X-sightTiles, at.Y-sightTiles, at.X+sightTiles, at.Y+sightTiles, func(spot *world.Spot) {
 			center := sight.Center(spot.Level, int64(spot.X), int64(spot.Y))
 			x, y := center.X-eye.X, center.Y-eye.Y
@@ -303,27 +303,49 @@ type sightGrid struct {
 	game  *Game
 	name  string
 	plane world.Plane
-	// The last level asked for. Lines stay on one for long.
+	// layers are the levels asked for lately, by their number. Sight spans fewer
+	// than there is room for.
+	layers [16]layer
+}
+
+// layer is a level of a sightGrid.
+type layer struct {
+	isSet  bool
 	number int32
 	level  *world.Level
 	lookup world.Lookup
 }
 
+func (layer *layer) isClear(fromX, fromY, toX, toY int64) bool {
+	return layer.lookup.IsClear(layer.level, fromX, fromY, toX, toY)
+}
+
+// gridOf returns the last one again if it is of this plane. It depends on
+// nothing that changes.
 func (game *Game) gridOf(plane string) *sightGrid {
-	levels := game.options.World.Plane(plane)
-	return &sightGrid{game: game, name: plane, plane: levels, level: levels[0]}
+	return game.gridIn(&game.grid, plane)
+}
+
+// gridIn is gridOf for a goroutine with a grid of its own.
+func (game *Game) gridIn(grid **sightGrid, plane string) *sightGrid {
+	if *grid == nil || (*grid).name != plane {
+		*grid = &sightGrid{game: game, name: plane, plane: game.options.World.Plane(plane)}
+	}
+	return *grid
 }
 
 // at returns a level.
-func (grid *sightGrid) at(number int32) *world.Level {
-	if grid.number != number {
-		grid.number, grid.level = number, grid.plane[number]
+func (grid *sightGrid) at(number int32) *layer {
+	layer := &grid.layers[number&int32(len(grid.layers)-1)]
+	if layer.number != number || !layer.isSet {
+		layer.isSet, layer.number, layer.level, layer.lookup = true, number, grid.plane[number], world.Lookup{}
 	}
-	return grid.level
+	return layer
 }
 
 func (grid *sightGrid) cell(number int32, x, y int64) *world.Cell {
-	return grid.lookup.Cell(grid.at(number), x, y)
+	layer := grid.at(number)
+	return layer.lookup.Cell(layer.level, x, y)
 }
 
 // isSeen says whether one sees a tile, or a tile beside it from which one
@@ -356,7 +378,7 @@ func (grid *sightGrid) showsExit(eye sight.Point, spot *world.Spot, found []int)
 
 func (grid *sightGrid) Opaque(number int32, x, y int64) bool {
 	cell := grid.cell(number, x, y)
-	return cell.Opaque || cell.OpaqueDoor && !grid.game.isOpen(grid.level.Spot(x, y))
+	return cell.Opaque || cell.OpaqueDoor && !grid.game.isOpen(grid.at(number).level.Spot(x, y))
 }
 
 func (grid *sightGrid) Ground(number int32, x, y int64) bool { return grid.cell(number, x, y).Ground }

@@ -785,7 +785,7 @@ func TestUnfoundRoomHidesPeople(t *testing.T) {
 			t.Fatal("no room")
 		}
 		game.gather()
-		game.look(game.characters[0])
+		game.look()
 		if len(one.inSight) != 0 || len(two.inSight) != 1 {
 			t.Error("sees", len(one.inSight), len(two.inSight))
 		}
@@ -794,6 +794,33 @@ func TestUnfoundRoomHidesPeople(t *testing.T) {
 		if one.pushX != 0 || two.pushX != 0 {
 			t.Error("pushed")
 		}
+	}
+}
+
+// Several goroutines look around for the players. A mistake in one of them
+// costs only the player that it is about.
+func TestMistakeWhileLooking(t *testing.T) {
+	t.Parallel()
+	game := newGame(t)
+	mistakes := 0
+	game.options.Panicked = func() { mistakes++ }
+	for id := range session.Character(100) {
+		game.Enter(id+1, 1)
+	}
+	game.Tick()
+	broken := game.characters[50]
+	broken.putAt(place{"hall", 0, 36.5, 1635.5})
+	game.gather()
+	at := areaOf(broken)
+	game.areas[at] = append(game.areas[at], nil)
+	game.look()
+	for _, one := range game.characters {
+		if one.broken != (one == broken) || one != broken && len(one.inSight) != 98 {
+			t.Fatal(one.id, one.broken, len(one.inSight))
+		}
+	}
+	if mistakes != 1 {
+		t.Error(mistakes)
 	}
 }
 
@@ -806,7 +833,7 @@ func TestSightLevels(t *testing.T) {
 		player.game.gather()
 		player.game.find(2).putAt(place{"overworld", level, 36.5, 1649.5})
 		player.game.gather()
-		if player.game.look(player.game.characters[0]); len(player.me().inSight) != want {
+		if player.game.look(); len(player.me().inSight) != want {
 			t.Error(level, len(player.me().inSight))
 		}
 	}

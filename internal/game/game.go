@@ -90,7 +90,12 @@ type Game struct {
 	gaits   map[float64]*gait
 	effort  Effort
 	scratch nav.Scratch
-	grid    *sightGrid // of the last creature that looked
+	grid    *sightGrid // the last one that was asked for
+	// glances has for each player whom they see, failed where that made a
+	// mistake, and grids is what the other goroutines work with.
+	glances [][]glance
+	failed  []bool
+	grids   [3]*sightGrid
 	wants   []*character
 
 	// known and moved are room to work for tellOthers.
@@ -168,9 +173,7 @@ func (game *Game) Tick() {
 	}
 	game.closeDoors()
 	stood := time.Now()
-	for _, character := range game.characters {
-		game.contain(character, game.look)
-	}
+	game.look()
 	for _, character := range game.characters {
 		if character.visit != nil {
 			game.contain(character, game.tell)
