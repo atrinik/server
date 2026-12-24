@@ -93,9 +93,17 @@ func (picture *picture) clear() {
 func (client *client) hear(message *playv1alpha1.ServerMessage) {
 	client.mu.Lock()
 	defer client.mu.Unlock()
+	defer func() {
+		select {
+		case client.news <- struct{}{}:
+		default:
+		}
+	}()
+	client.hearChoice(message)
 	switch kind := message.GetMessage().(type) {
 	case *playv1alpha1.ServerMessage_Arrived:
 		client.clear()
+		client.last = max(client.last, kind.Arrived.GetSelf().GetLastStep())
 		client.arrived = kind.Arrived
 		rule := kind.Arrived.GetWalking()
 		// The values were checked when the message was read.
@@ -180,7 +188,7 @@ func (client *client) hear(message *playv1alpha1.ServerMessage) {
 // nameOf says what to call a player or creature. The number tells those with
 // the same name apart.
 func nameOf(thing *playv1alpha1.Thing) string {
-	if thing.GetKind() == playv1alpha1.Thing_KIND_PLAYER {
+	if thing.GetKind() == playv1alpha1.Thing_KIND_PLAYER && thing.GetName() == "" {
 		return fmt.Sprintf("Player %d", thing.GetId())
 	}
 	return fmt.Sprintf("%s (%d)", cmp.Or(thing.GetName(), "Something"), thing.GetId())
@@ -357,7 +365,7 @@ func (client *client) walkTo(x, y int64) error {
 	client.mu.Lock()
 	if client.arrived == nil {
 		client.mu.Unlock()
-		return errors.New("this server has no world")
+		return errors.New("you are not in the world")
 	}
 	way := client.findWay(walk.TileXY{X: x, Y: y})
 	start, jumps, corrections := client.last, client.jumps, client.corrections
@@ -463,6 +471,10 @@ func (client *client) useExit() error {
 		return errors.New("the line is cut")
 	}
 	client.mu.Lock()
+	if client.arrived == nil {
+		client.mu.Unlock()
+		return errors.New("you are not in the world")
+	}
 	at, jumps := client.at.Tile(), client.jumps
 	message := &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_UseExit{UseExit: &playv1alpha1.UseExit{
 		Arrival: client.arrived.GetArrival(), Level: client.level, X: int32(at.X), Y: int32(at.Y)}}}

@@ -57,8 +57,9 @@ type Sight struct {
 	Own *Own
 	// Others are new. Moved have stopped, or were moved in another way than by
 	// walking. Gone are the numbers of those who are not in sight any more.
-	Others, Moved []Other
-	Gone          []uint32
+	Others []Newcomer
+	Moved  []Other
+	Gone   []uint32
 	// Tiles are doors, tiles that stop this player, and exits that take players
 	// along.
 	Tiles []TileState
@@ -70,6 +71,9 @@ type Own struct {
 	New      bool
 	Position world.Position
 	Facing   uint8
+	// Name and Look are there if it is new.
+	Name string
+	Look uint16
 }
 
 // TileState is how a tile differs from its piece.
@@ -102,12 +106,8 @@ func (update *Update) size() int {
 		bytes += 16 + 18*len(chunk.Names)
 	}
 	if update.Sight != nil {
-		bytes += 32 + 20*len(update.Sight.Tiles) + 32*(len(update.Sight.Others)+len(update.Sight.Moved)) + 4*len(update.Sight.Gone)
-		for _, one := range update.Sight.Others {
-			if one.Look != 0 {
-				bytes += 64 // names
-			}
-		}
+		// Whoever is new comes with names.
+		bytes += 32 + 20*len(update.Sight.Tiles) + 96*len(update.Sight.Others) + 32*len(update.Sight.Moved) + 4*len(update.Sight.Gone)
 	}
 	if update.Arrived != nil || update.Place != nil {
 		bytes += 256
@@ -142,7 +142,7 @@ func (game *Game) tell(character *character) {
 		*view = viewAfter(view)
 		view.told = position
 		update.Arrived = &Arrived{Self: character.self(), Own: view.own}
-		update.sight().Own = &Own{ID: view.own, New: true, Position: position, Facing: character.facing}
+		update.sight().Own = &Own{ID: view.own, New: true, Position: position, Facing: character.facing, Name: character.name, Look: character.look}
 	}
 	corner := position
 	corner.X, corner.Y = corner.X&^(walk.UnitsPerTile-1), corner.Y&^(walk.UnitsPerTile-1)
@@ -152,6 +152,7 @@ func (game *Game) tell(character *character) {
 		for _, room := range game.options.World.RoomsAt(position) {
 			if !slices.Contains(character.found, room) {
 				character.found = append(character.found, room)
+				character.unsavedRooms++
 			}
 		}
 		game.tellPieces(character, &update)

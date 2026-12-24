@@ -163,7 +163,7 @@ func TestChangeTheWay(t *testing.T) {
 		browser.send(received())
 		before = browser
 	}
-	if present, connected := harness.server.sessions.Count(); present != 1 || connected != 1 {
+	if present, connected, _ := harness.server.sessions.Count(); present != 1 || connected != 1 {
 		t.Fatal(present, connected)
 	}
 }

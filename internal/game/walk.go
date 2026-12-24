@@ -3,6 +3,7 @@ package game
 import (
 	"math"
 
+	saved "github.com/atrinik/server/internal/character"
 	"github.com/atrinik/server/internal/session"
 	"github.com/atrinik/server/internal/world"
 	"github.com/seraphinastudios/tilewright-world/go/walk"
@@ -38,11 +39,13 @@ type character struct {
 	idle   int  // ticks without a step, or since it stopped
 	index  int  // in Game.everybody, in this tick
 	visit  *Visit
-	look   uint16 // of a creature, or 0
+	look   uint16
+	names  uint32 // how often the name has changed
 	// creature is nil for the character of a player.
 	creature *creature
 
 	id     session.Character
+	name   string // of a player's
 	seat   uint64
 	broken bool
 	// hasLeft: the character is not in the world any more.
@@ -56,9 +59,13 @@ type character struct {
 	lastStep uint32
 	use      *use
 
-	// found has the hidden rooms that the player knows, until the character
-	// leaves the world.
-	found []int
+	// found has the hidden rooms that the player knows, and state all that is
+	// saved, as it was at copyOf. What was handed over last is in saved.
+	found        []int
+	unsavedRooms int // at the end of found, not in state
+	state, saved saved.State
+	// mustSave: it has entered, which is to be saved even if nothing changed.
+	mustSave bool
 
 	view view
 

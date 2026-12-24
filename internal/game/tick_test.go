@@ -77,7 +77,7 @@ func BenchmarkTick(b *testing.B) {
 					return
 				}
 				for index := range visits {
-					visits[index] = game.Enter(session.Character(index+1), uint64(tick+2))
+					visits[index] = game.enter(session.Character(index+1), uint64(tick+2))
 				}
 			}},
 	} {
@@ -86,7 +86,7 @@ func BenchmarkTick(b *testing.B) {
 			random := rand.New(rand.NewPCG(1, 2))
 			visits, ways := make([]*Visit, scene.players), make([]Direction, scene.players)
 			for index := range visits {
-				visits[index] = game.Enter(session.Character(index+1), 1)
+				visits[index] = game.enter(session.Character(index+1), 1)
 			}
 			if scene.among {
 				goAmongCreatures(game)

@@ -65,6 +65,11 @@ DEFINITIONS = {
     "ladder": {"layer": "item", "kind": "exit", "image": "ladder.111", **FIXED},
     "trap": {"layer": "item", "kind": "trap", "image": "secret_trap.111", **FIXED},
     "treasure": {"layer": "item", "kind": "misc", "image": "secret_treasure.111", **FIXED},
+    # What players can look like. They lie nowhere.
+    "human_male": {"layer": "living", "kind": "player", "race": "human", "is_male": True, "image": "human.111",
+                   "is_animated": True, "animation": "human_male", **FIXED},
+    "dwarf_female": {"base": "human_male", "layer": "living", "race": "dwarf", "is_male": False, "is_female": True,
+                     "image": "dwarf.111", "is_animated": False},
 }
 
 # The top left corner of each picture is that of chunk 1,51; the start is @.

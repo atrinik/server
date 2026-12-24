@@ -62,7 +62,8 @@ func (browser *browser) arrives() []string {
 		browser.Fatal(place)
 	}
 	things := browser.ordered().GetSight().GetThings()
-	if len(things) != 1 || things[0].GetId() != 1 || things[0].GetKind() != playv1alpha1.Thing_KIND_PLAYER || things[0].GetPosition().GetX() != position.GetX() || things[0].GetBody() != 0 {
+	if len(things) != 1 || things[0].GetId() != 1 || things[0].GetKind() != playv1alpha1.Thing_KIND_PLAYER || things[0].GetPosition().GetX() != position.GetX() || things[0].GetBody() != 0 ||
+		things[0].GetImage() != "human.111" || things[0].GetAnimation() != "human_male" {
 		browser.Fatal(things)
 	}
 	return names

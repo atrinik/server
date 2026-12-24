@@ -59,7 +59,7 @@ func ownGame(t *testing.T) *player {
 		t.Fatal(err)
 	}
 	player := &player{T: t, game: New(Options{World: town})}
-	player.visit = player.game.Enter(1, 1)
+	player.visit = player.game.enter(1, 1)
 	player.tick()
 	return player
 }
@@ -131,7 +131,7 @@ func TestExitsOfAWorld(t *testing.T) {
 	}
 	exits := readExits(t, pack)
 	player := &player{T: t, game: New(Options{World: places})}
-	player.visit = player.game.Enter(1, 1)
+	player.visit = player.game.enter(1, 1)
 	player.tick()
 	random := rand.New(rand.NewPCG(1, 2))
 	told := make(map[exitTile]bool)

@@ -47,7 +47,8 @@ type Creature struct {
 	OpensDoors  bool
 }
 
-// Look is what a creature looks like, by the names in the art.
+// Look is what a creature or a player looks like, by the names in the art. The
+// Name of a player's is empty, because each player has one of their own.
 type Look struct{ Name, Image, Animation string }
 
 // MostLookBytes is how long the names in a Look are together at most, so that
@@ -58,7 +59,7 @@ const MostLookBytes = 160
 // caller must not change them.
 func (world *World) Spawns() []Spawn { return world.spawns }
 
-// Look returns what creatures of a kind look like. 0 is nothing.
+// Look returns the look with a number. 0 is nothing.
 func (world *World) Look(number uint16) Look { return world.looks[number] }
 
 // addSpawn reads a spawn point. Left out are creatures that nobody can see,
@@ -140,11 +141,11 @@ func (surveyor *surveyor) look(look Look) (uint16, error) {
 		return number, nil
 	}
 	if max(len(look.Name), len(look.Image), len(look.Animation)) > play.MaximumTextBytes || len(look.Name)+len(look.Image)+len(look.Animation) > MostLookBytes {
-		return 0, errors.New("the name or picture of a creature is longer than browsers can be told")
+		return 0, errors.New("the name or picture of a creature or player is longer than browsers can be told")
 	}
 	number := len(surveyor.world.looks)
 	if number > 1<<16-1 {
-		return 0, errors.New("there are too many kinds of creatures")
+		return 0, errors.New("there are too many looks")
 	}
 	surveyor.world.looks = append(surveyor.world.looks, look)
 	surveyor.lookIndex[look] = uint16(number)

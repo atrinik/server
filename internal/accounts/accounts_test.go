@@ -114,7 +114,7 @@ func TestRefusesNewerAndOpenStores(t *testing.T) {
 	t.Parallel()
 	state := t.TempDir()
 	store := open(t, state)
-	if _, err := store.database.Exec("PRAGMA user_version = 2"); err != nil {
+	if _, err := store.database.Exec("PRAGMA user_version = 3"); err != nil {
 		t.Fatal(err)
 	}
 	if other, err := Open(t.Context(), state); err == nil {

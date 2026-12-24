@@ -17,6 +17,7 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -29,6 +30,7 @@ import (
 	"github.com/atrinik/server/internal/observability"
 	"github.com/atrinik/server/internal/passwordinput"
 	"github.com/atrinik/server/internal/playserver"
+	"github.com/atrinik/server/internal/saving"
 	"github.com/atrinik/server/internal/world"
 	"github.com/seraphinastudios/tilewright-world/go/twpiece"
 )
@@ -41,7 +43,7 @@ func main() {
 }
 
 func run(arguments []string, stdin io.Reader, stdout, stderr io.Writer) error {
-	usage := errors.New("usage: atrinik-server version|config|serve|account|secrets")
+	usage := errors.New("usage: atrinik-server version|config|serve|account|invite|backup|secrets")
 	if len(arguments) == 0 {
 		return usage
 	}
@@ -64,6 +66,10 @@ func run(arguments []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		return serve(ctx, arguments[1:], stdout, stderr)
 	case "account":
 		return addAccount(arguments[1:], stdin, stdout, stderr)
+	case "invite":
+		return addInvite(arguments[1:], stdout, stderr)
+	case "backup":
+		return backUp(arguments[1:], stdout, stderr)
 	case "secrets":
 		return listSecrets(arguments[1:], stdout)
 	default:
@@ -111,6 +117,7 @@ func parseConfig(arguments []string, stderr io.Writer) (config.Config, error) {
 	flags.DurationVar(&play.ResumeWindow, "resume-window", play.ResumeWindow, "how long a character waits for its player after the connection broke")
 	flags.IntVar(&play.PieceRequests, "piece-requests", play.PieceRequests, "requests at once for pieces of the world and files of the page from one address")
 	flags.IntVar(&play.PieceRequestsPerSecond, "piece-requests-per-second", play.PieceRequestsPerSecond, "requests a second for pieces of the world and files of the page from one address")
+	flags.StringVar(&play.RefusedNames, "refused-names", "", "`file` with words that no name of a new character may contain, one in each line")
 	flags.StringVar(&settings.World.Pack, "pack", settings.World.Pack, "compiled world `file`, a Tilewright pack")
 	flags.StringVar(&settings.World.ArtRelease, "art-release", settings.World.ArtRelease, "`release` of atrinik/content that the pack was made from, such as v1.2.3")
 	settings.AdminToken = os.Getenv("ATRINIK_ADMIN_TOKEN")
@@ -156,20 +163,111 @@ func addAccount(arguments []string, stdin io.Reader, stdout, stderr io.Writer) e
 			return errors.New("the passwords differ")
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	store, err := accounts.Open(ctx, settings.StateDirectory)
-	if err != nil {
-		return err
-	}
-	if err := store.Add(ctx, flags.Arg(0), password); err != nil {
-		return errors.Join(err, store.Close())
-	}
-	if err := store.Close(); err != nil {
+	if err := withStore(settings.StateDirectory, stderr, func(ctx context.Context, store *accounts.Store) error {
+		return store.Add(ctx, flags.Arg(0), password)
+	}); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintln(stdout, "The account was created.")
 	return err
+}
+
+// withStore does something with the accounts, also beside a running server.
+func withStore(state string, stderr io.Writer, act func(context.Context, *accounts.Store) error) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	store, err := accounts.Open(ctx, state)
+	if err != nil {
+		return err
+	}
+	if copied := store.Upgraded(); copied != "" {
+		fmt.Fprintln(stderr, "The accounts now have the form of this version. A copy of them as they were is", copied)
+	}
+	return errors.Join(act(ctx, store), store.Close())
+}
+
+// addInvite makes a code and shows it to the operator, once.
+func addInvite(arguments []string, stdout, stderr io.Writer) error {
+	usage := errors.New("usage: atrinik-server invite add [-state DIRECTORY] [-accounts NUMBER] [-days NUMBER]")
+	if len(arguments) == 0 || arguments[0] != "add" {
+		return usage
+	}
+	settings := config.Default()
+	flags := flag.NewFlagSet("invite add", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	flags.StringVar(&settings.StateDirectory, "state", settings.StateDirectory, "operator-owned mutable state directory (relative path)")
+	count := flags.Int("accounts", 1, "how many accounts can be created with the code")
+	days := flags.Int("days", 7, "for how many days the code works")
+	if err := flags.Parse(arguments[1:]); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 {
+		return usage
+	}
+	if err := settings.Validate(); err != nil {
+		return err
+	}
+	if *days < 1 || *days > 366 {
+		return errors.New("an invite code works for 1 to 366 days")
+	}
+	code, ends := "", time.Now().Add(time.Duration(*days)*24*time.Hour)
+	if err := withStore(settings.StateDirectory, stderr, func(ctx context.Context, store *accounts.Store) (err error) {
+		code, err = store.AddInvite(ctx, *count, ends)
+		return err
+	}); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintf(stdout, "%s\nThis code creates %d account(s) until %s. It is not shown again.\n", code, *count, ends.Format("2006-01-02 15:04 MST"))
+	return err
+}
+
+// backUp copies the accounts and characters, also beside a running server.
+func backUp(arguments []string, stdout, stderr io.Writer) error {
+	settings := config.Default()
+	flags := flag.NewFlagSet("backup", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	flags.StringVar(&settings.StateDirectory, "state", settings.StateDirectory, "operator-owned mutable state directory (relative path)")
+	if err := flags.Parse(arguments); err != nil {
+		return err
+	}
+	if flags.NArg() != 1 {
+		return errors.New("usage: atrinik-server backup [-state DIRECTORY] FILE")
+	}
+	if err := settings.Validate(); err != nil {
+		return err
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	if err := accounts.Backup(ctx, settings.StateDirectory, flags.Arg(0)); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintln(stdout, "The accounts and characters were copied. The copy holds login names and hashes of passwords, so keep it as safe as the original.")
+	return err
+}
+
+// readWords reads a file with a word in each line. Empty lines and those that
+// begin with # do not count.
+func readWords(path string) ([]string, error) {
+	if path == "" {
+		return nil, nil
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, errors.New("the file with refused names cannot be read")
+	}
+	defer file.Close()
+	const most = 1 << 20
+	data, err := io.ReadAll(io.LimitReader(file, most+1))
+	if err != nil || len(data) > most {
+		return nil, errors.New("the file with refused names cannot be read, or is larger than 1 MiB")
+	}
+	var words []string
+	for line := range strings.Lines(string(data)) {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+			words = append(words, line)
+		}
+	}
+	return words, nil
 }
 
 // listSecrets shows what players must not know, to find mistakes in the world.
@@ -268,20 +366,35 @@ func serve(ctx context.Context, arguments []string, stdout, stderr io.Writer) (f
 	if err != nil {
 		return err
 	}
+	refusedNames, err := readWords(settings.Play.RefusedNames)
+	if err != nil {
+		return err
+	}
+	unlock, err := accounts.Lock(ctx, settings.StateDirectory)
+	if err != nil {
+		return err
+	}
+	defer func() { failure = errors.Join(failure, unlock()) }()
 	store, err := accounts.Open(ctx, settings.StateDirectory)
 	if err != nil {
 		return err
 	}
+	store.RefuseNames(refusedNames)
+	if store.Upgraded() != "" {
+		logger.Event(ctx, slog.LevelWarn, "storage", "accounts.upgraded",
+			"the accounts now have the form of this version, which older servers cannot read; a copy of them as they were is beside them, with accounts-version in its name")
+	}
 	runtime := app.New(settings, logger)
+	saver := saving.New(saving.Options{Store: store, Reported: runtime.Saved, Working: runtime.Saving})
 	play := settings.Play
 	var seed [16]byte
 	_, _ = rand.Read(seed[:]) // It never fails.
-	world := game.New(game.Options{World: places, Seed: [2]uint64{binary.LittleEndian.Uint64(seed[:8]), binary.LittleEndian.Uint64(seed[8:])}, Ticked: runtime.Ticked, Panicked: func() {
+	world := game.New(game.Options{World: places, Seed: [2]uint64{binary.LittleEndian.Uint64(seed[:8]), binary.LittleEndian.Uint64(seed[8:])}, Save: saver.Take, Ticked: runtime.Ticked, Panicked: func() {
 		logger.Event(context.Background(), slog.LevelError, "simulation", "game.panic",
 			"a character left the world because of a mistake in the server", observability.String("diagnostic-id", observability.PanicPlace()))
 	}})
 	server := playserver.New(playserver.Options{
-		Accounts: store, World: places, Game: world, ArtRelease: settings.World.ArtRelease, Origins: settings.Origins(), Logger: logger, Metrics: runtime.Metrics(),
+		Accounts: store, Saver: saver, World: places, Game: world, ArtRelease: settings.World.ArtRelease, Origins: settings.Origins(), Logger: logger, Metrics: runtime.Metrics(),
 		Certificate: getCertificate, WebTransport: webTransport, Proxies: hosting.ProxyAddresses(), Page: hosting.Page,
 		Limits: playserver.Limits{
 			Connections: play.MaxConnections, ConnectionsPerAddress: play.MaxPerAddress, WaitingPerAddress: play.MaxWaitingPerAddress,
@@ -294,8 +407,10 @@ func serve(ctx context.Context, arguments []string, stdout, stderr io.Writer) (f
 		},
 	})
 	running, stopGame := context.WithCancel(context.Background())
-	gameEnded := make(chan struct{})
+	saves, stopSaves := context.WithCancel(context.Background())
+	gameEnded, savesEnded := make(chan struct{}), make(chan struct{})
 	defer stopGame()
+	defer stopSaves()
 	err = errors.Join(
 		runtime.Register(app.StageAdmissionStop, app.HookFunc(server.StopAdmission)),
 		runtime.Register(app.StageConnectionDrain, app.HookFunc(server.Drain)),
@@ -308,7 +423,15 @@ func serve(ctx context.Context, arguments []string, stdout, stderr io.Writer) (f
 				return errors.New("the game did not stop in time")
 			}
 		})),
-		runtime.Register(app.StagePersistenceCheckpoint, app.HookFunc(func(context.Context) error { return store.Close() })),
+		runtime.Register(app.StagePersistenceCheckpoint, app.HookFunc(func(ctx context.Context) error {
+			err := saver.Finish(ctx)
+			if err != nil {
+				logger.Event(ctx, slog.LevelError, "storage", "save.lost", "what the last players did could not be saved")
+			}
+			stopSaves() // It also ends a save that hangs.
+			<-savesEnded
+			return errors.Join(err, store.Close())
+		})),
 	)
 	if err != nil {
 		return errors.Join(err, store.Close())
@@ -329,6 +452,10 @@ func serve(ctx context.Context, arguments []string, stdout, stderr io.Writer) (f
 		}
 		return errors.Join(err, listener.Close(), store.Close())
 	}
+	go func() {
+		defer close(savesEnded)
+		saver.Run(saves)
+	}()
 	go func() {
 		defer close(gameEnded)
 		world.Run(running)

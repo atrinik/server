@@ -13,6 +13,7 @@ import (
 	"slices"
 
 	"github.com/atrinik/protocol/play"
+	"github.com/atrinik/server/internal/character"
 	"github.com/seraphinastudios/tilewright-world/go/twpack"
 	"github.com/seraphinastudios/tilewright-world/go/twpiece"
 	"github.com/seraphinastudios/tilewright-world/go/walk"
@@ -90,7 +91,9 @@ type World struct {
 	places []Place
 	spawns []Spawn
 	looks  []Look // by number; the first is empty
-	start  Position
+	// players are what a player can look like, by name.
+	players []PlayerLook
+	start   Position
 }
 
 // Load checks a pack, cuts it into pieces and finds the hidden rooms. Its
@@ -170,6 +173,9 @@ func arrange(ctx context.Context, pack *twpack.Pack, rules *twpiece.Rules, cut *
 	if err := surveyor.survey(); err != nil {
 		return nil, err
 	}
+	if err := surveyor.findPlayers(); err != nil {
+		return nil, err
+	}
 	start := rules.Starts[0]
 	world.start = Position{Plane: start.Plane, Level: start.Layer, X: middle(start.X), Y: middle(start.Y)}
 	return world, nil
@@ -231,6 +237,18 @@ func (world *World) Piece(name Name) (Piece, bool) {
 func (world *World) IsKnown(plane string, level int32, x, y int64, found []int) bool {
 	room, isHidden := world.cut.RoomAt(twpiece.Tile{Plane: plane, Layer: level, X: x, Y: y})
 	return !isHidden || slices.Contains(found, room)
+}
+
+// Room returns the hidden room that a tile is in, if it is in one.
+func (world *World) Room(tile character.Tile) (int, bool) {
+	return world.cut.RoomAt(twpiece.Tile{Plane: tile.Plane, Layer: tile.Level, X: tile.X, Y: tile.Y})
+}
+
+// RoomTile returns a tile of a hidden room. Unlike the room's number, it leads
+// to the room in later versions of the world too.
+func (world *World) RoomTile(room int) character.Tile {
+	first := world.cut.Rooms[room].First
+	return character.Tile{Plane: first.Plane, Level: first.Layer, X: first.X, Y: first.Y}
 }
 
 // RoomsAt returns the hidden rooms that somebody sees from inside or from the

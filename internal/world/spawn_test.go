@@ -62,7 +62,7 @@ func TestSpawns(t *testing.T) {
 			}
 		}
 	}
-	if len(world.looks) != 4 || world.Look(0) != (Look{}) {
+	if len(world.looks) != 4+len(world.players) || world.Look(0) != (Look{}) {
 		t.Error(world.looks) // Nothing of those that are left out.
 	}
 	// Creatures change no piece, and none says where they appear.

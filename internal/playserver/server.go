@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/atrinik/server/internal/accounts"
 	"github.com/atrinik/server/internal/game"
 	"github.com/atrinik/server/internal/limit"
 	"github.com/atrinik/server/internal/observability"
@@ -88,14 +89,21 @@ type Limits struct {
 	PieceRequestsPerSecond int
 }
 
-// Accounts checks a name and a password.
+// Accounts knows the accounts and their characters. Its errors are those of the
+// package accounts.
 type Accounts interface {
-	Authenticate(ctx context.Context, name, password string) (session.Character, error)
+	Authenticate(ctx context.Context, name, password string) (session.Account, error)
+	CheckInvite(ctx context.Context, code string) error
+	Register(ctx context.Context, code, name, password string) (session.Account, error)
+	Characters(context.Context, session.Account) ([]accounts.Character, error)
+	MakeCharacter(ctx context.Context, account session.Account, name, look string) (session.Character, error)
+	NameCharacter(ctx context.Context, account session.Account, id session.Character, name string) error
 }
 
 // Options are what a server needs.
 type Options struct {
 	Accounts Accounts
+	Saver    Saver
 	World    *world.World
 	Game     *game.Game
 	// ArtRelease is told to pages; empty if it is not known.
@@ -141,6 +149,7 @@ type Server struct {
 	waiting       *limit.Counter[netip.Prefix] // of these, not yet logged in
 	failedNames   *limit.Buckets[loginName]
 	failedSources *limit.Buckets[netip.Prefix]
+	takenNames    *limit.Buckets[session.Account] // of characters
 	pieceRequests *limit.Buckets[netip.Prefix]
 	downloads     *limit.Counter[netip.Prefix] // files of the page
 
@@ -178,6 +187,7 @@ func New(options Options) *Server {
 		waiting:       limit.NewCounter[netip.Prefix](limits.Connections, limits.WaitingPerAddress),
 		failedNames:   limit.NewBuckets[loginName](limits.FailedLoginsPerName, time.Minute, rememberedKeys),
 		failedSources: limit.NewBuckets[netip.Prefix](limits.FailedLoginsPerSource, time.Minute, rememberedKeys),
+		takenNames:    limit.NewBuckets[session.Account](takenNames, time.Minute, rememberedKeys),
 		pieceRequests: limit.NewBucketsWithBurst[netip.Prefix](limits.PieceRequests, float64(limits.PieceRequestsPerSecond), rememberedKeys),
 		downloads:     limit.NewCounter[netip.Prefix](pageDownloads, addressPageDownloads),
 		stopping:      make(chan struct{}),
@@ -328,9 +338,11 @@ func (server *Server) housekeep(done <-chan struct{}) {
 			server.failedNames.Expire(now)
 			server.failedSources.Expire(now)
 			server.pieceRequests.Expire(now)
-			_, playing := server.sessions.Count()
+			server.takenNames.Expire(now)
+			_, _, playing := server.sessions.Count()
 			server.gauge("atrinik_connected_clients", server.connections.Count())
 			server.gauge("atrinik_playing_clients", playing)
+			server.gauge("atrinik_unsaved_seconds", int(server.options.Saver.Unsaved()/time.Second))
 		}
 	}
 }

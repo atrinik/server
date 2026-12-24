@@ -17,6 +17,8 @@ func (connection *connection) tell() *ending {
 		if end := connection.sendUpdate(&updates[index]); end != nil {
 			return end
 		}
+		connection.known.add(&updates[index])
+		connection.isThere = connection.isThere || updates[index].Arrived != nil
 	}
 	switch {
 	case err == nil:
@@ -25,6 +27,9 @@ func (connection *connection) tell() *ending {
 		connection.server.limited("slow-browser")
 		return endSlow
 	default:
+		// The character is not in the world any more, and the player comes back
+		// with what was saved of it.
+		connection.seat.LeaveWorld()
 		return endInternal
 	}
 }
@@ -125,18 +130,19 @@ func sight(tick uint32, sight *game.Sight, places *world.World) *playv1alpha1.Si
 	message := &playv1alpha1.Sight{Tick: tick, Gone: sight.Gone}
 	if own := sight.Own; own != nil && own.New {
 		message.Things = []*playv1alpha1.Thing{{
-			Id: own.ID, Kind: playv1alpha1.Thing_KIND_PLAYER, Position: position(own.Position), Facing: uint32(own.Facing)}}
+			Id: own.ID, Kind: playv1alpha1.Thing_KIND_PLAYER, Position: position(own.Position), Facing: uint32(own.Facing),
+			Name: own.Name, Image: places.Look(own.Look).Image, Animation: places.Look(own.Look).Animation}}
 	} else if own != nil {
 		message.Moved = []*playv1alpha1.Moved{{Id: own.ID, Position: position(own.Position), Facing: uint32(own.Facing)}}
 	}
 	for _, other := range sight.Others {
-		// Players pass through each other, so no body is named. They have no
-		// names of their own yet, and the one for logging in is nobody's business.
+		// Players pass through each other, so no body is named.
+		look := places.Look(other.Look)
 		thing := &playv1alpha1.Thing{
-			Id: other.ID, Kind: playv1alpha1.Thing_KIND_PLAYER, Position: point(other.Position), Facing: uint32(other.Facing)}
-		if other.Look != 0 {
-			look := places.Look(other.Look)
-			thing.Kind, thing.Name, thing.Image, thing.Animation = playv1alpha1.Thing_KIND_CREATURE, look.Name, look.Image, look.Animation
+			Id: other.ID, Kind: playv1alpha1.Thing_KIND_CREATURE, Position: point(other.Position), Facing: uint32(other.Facing),
+			Name: look.Name, Image: look.Image, Animation: look.Animation}
+		if other.IsPlayer {
+			thing.Kind, thing.Name = playv1alpha1.Thing_KIND_PLAYER, other.Name
 		}
 		message.Things = append(message.Things, thing)
 	}

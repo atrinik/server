@@ -28,7 +28,7 @@ func TestMeasure(t *testing.T) {
 			if err != nil {
 				t.Fatal(err, problems.String())
 			}
-			for _, wanted := range []string{"5 players for 1s", "tick:      half within", "connections lost: 0, mistakes: 0"} {
+			for _, wanted := range []string{"5 players for 1s", "tick:      half within", "connections lost: 0, mistakes: 0", "; 0 failed"} {
 				if !strings.Contains(output.String(), wanted) {
 					t.Errorf("no %q in %s", wanted, output.String())
 				}

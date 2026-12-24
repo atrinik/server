@@ -60,6 +60,14 @@ func sentKind(message *playv1alpha1.ServerMessage) string {
 		return "login-refused"
 	case *playv1alpha1.ServerMessage_Goodbye:
 		return "goodbye"
+	case *playv1alpha1.ServerMessage_Characters:
+		return "characters"
+	case *playv1alpha1.ServerMessage_Refused:
+		return "refused"
+	case *playv1alpha1.ServerMessage_Leaving:
+		return "leaving"
+	case *playv1alpha1.ServerMessage_Saving:
+		return "saving"
 	}
 	return "unknown"
 }
@@ -82,6 +90,18 @@ func receivedKind(message *playv1alpha1.ClientMessage) string {
 		return "resume"
 	case *playv1alpha1.ClientMessage_TokenReceived:
 		return "token-received"
+	case *playv1alpha1.ClientMessage_Register:
+		return "register"
+	case *playv1alpha1.ClientMessage_MakeCharacter:
+		return "make-character"
+	case *playv1alpha1.ClientMessage_NameCharacter:
+		return "name-character"
+	case *playv1alpha1.ClientMessage_Enter:
+		return "enter"
+	case *playv1alpha1.ClientMessage_Leave:
+		return "leave"
+	case *playv1alpha1.ClientMessage_Stay:
+		return "stay"
 	}
 	return "unknown"
 }

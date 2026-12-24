@@ -1,5 +1,5 @@
-// Package session knows which connection plays which character, and lets a
-// player come back after the connection broke.
+// Package session knows which connection plays for which account and with which
+// character, and lets a player come back after the connection broke.
 package session
 
 import (
@@ -9,6 +9,9 @@ import (
 	"sync"
 	"time"
 )
+
+// Account identifies an account, apart from its name.
+type Account int64
 
 // Character identifies a character, apart from its account and name.
 type Character int64
@@ -22,67 +25,88 @@ func (Token) String() string { return "[redacted]" }
 // GoString keeps a token out of logs and errors.
 func (Token) GoString() string { return "[redacted]" }
 
-// ErrTokenEnded means that the player has to log in again.
-var ErrTokenEnded = errors.New("token has ended")
+var (
+	// ErrTokenEnded means that the player has to log in again.
+	ErrTokenEnded = errors.New("token has ended")
+	// ErrTaken means that another connection has the account now.
+	ErrTaken = errors.New("another connection has the account")
+	// ErrChanged means that a character has left the world, or is there after
+	// all.
+	ErrChanged = errors.New("the character is not where it was")
+)
 
 type tokenHash [sha256.Size]byte
 
-// presence is a character in the world, with a connection or shortly after.
+// presence is an account with a connection or shortly after.
 type presence struct {
-	character Character
+	account Account
 	// The server accepts the newest token, and the one before it until the
 	// browser has the newest.
 	newest      tokenHash
 	previous    tokenHash
 	hasPrevious bool
 	seat        *Seat
-	// When the character leaves the world, if it has no seat.
+	// When the session ends, if it has no seat.
+	ends time.Time
+
+	// character is the one in the world, or 0. The player is there with it, or
+	// at the list after a login from elsewhere.
+	character Character
+	isPlaying bool
+	// When the character leaves the world, unless somebody plays with it.
 	leaves time.Time
 }
 
-// Seat is one connection's hold on a character.
+// Seat is one connection's hold on an account.
 type Seat struct {
 	registry *Registry
 	number   uint64
 	presence *presence
 	taken    chan struct{}
+	changed  chan struct{}
 }
 
-// Registry holds every character in the world. It keeps only hashes of tokens.
+// Registry holds every account that is logged in. It keeps only hashes of
+// tokens.
 type Registry struct {
 	window time.Duration
 	now    func() time.Time
 	left   func(Character)
 
-	mu         sync.Mutex
-	characters map[Character]*presence
-	tokens     map[tokenHash]*presence
-	seats      int
-	lastSeat   uint64
+	mu       sync.Mutex
+	accounts map[Account]*presence
+	tokens   map[tokenHash]*presence
+	seats    int
+	lastSeat uint64
 }
 
-// NewRegistry creates a registry. A character without a connection stays for
-// the window. Then left is called; it must not wait or use the registry.
+// NewRegistry creates a registry. A session without a connection lasts for the
+// window, and a character that nobody plays stays in the world for as long.
+// Then left is called; it must not wait or use the registry.
 func NewRegistry(window time.Duration, now func() time.Time, left func(Character)) *Registry {
-	return &Registry{window: window, now: now, left: left, characters: make(map[Character]*presence), tokens: make(map[tokenHash]*presence)}
+	return &Registry{window: window, now: now, left: left, accounts: make(map[Account]*presence), tokens: make(map[tokenHash]*presence)}
 }
 
-// Login gives the character to a new connection after a login with the
-// password. All earlier tokens end, and so does an earlier connection.
-func (registry *Registry) Login(character Character) (*Seat, Token) {
+// Login gives the account to a new connection after a login with the password.
+// All earlier tokens end, and so does an earlier connection. The player is at
+// the list then.
+func (registry *Registry) Login(account Account) (*Seat, Token) {
 	registry.mu.Lock()
 	defer registry.mu.Unlock()
-	current := registry.characters[character]
+	current := registry.accounts[account]
 	if current == nil {
-		current = &presence{character: character}
-		registry.characters[character] = current
+		current = &presence{account: account}
+		registry.accounts[account] = current
 	} else {
+		registry.expire(current)
 		registry.endTokens(current)
+		registry.accounts[account] = current // Its time may just have been over.
 	}
+	current.stopPlaying(registry)
 	return registry.sit(current)
 }
 
-// Resume gives the character to a new connection that has a token. The token
+// Resume gives the account to a new connection that has a token. The token
 // stays valid until the browser has the new one.
 func (registry *Registry) Resume(token Token) (*Seat, Token, error) {
 	hash := tokenHash(sha256.Sum256(token[:]))
@@ -92,8 +116,7 @@ func (registry *Registry) Resume(token Token) (*Seat, Token, error) {
 	if current == nil {
 		return nil, Token{}, ErrTokenEnded
 	}
-	if registry.gone(current) {
-		registry.remove(current)
+	if registry.expire(current); registry.accounts[current.account] != current {
 		return nil, Token{}, ErrTokenEnded
 	}
 	// Whichever token it is, the browser has no newer one: the other one ends.
@@ -115,7 +138,7 @@ func (registry *Registry) sit(current *presence) (*Seat, Token) {
 	current.newest = sha256.Sum256(token[:])
 	registry.tokens[current.newest] = current
 	registry.lastSeat++
-	current.seat = &Seat{registry: registry, number: registry.lastSeat, presence: current, taken: make(chan struct{})}
+	current.seat = &Seat{registry: registry, number: registry.lastSeat, presence: current, taken: make(chan struct{}), changed: make(chan struct{}, 1)}
 	return current.seat, token
 }
 
@@ -127,43 +150,129 @@ func (registry *Registry) endTokens(current *presence) {
 	}
 }
 
-func (registry *Registry) gone(current *presence) bool {
-	return current.seat == nil && !registry.now().Before(current.leaves)
+// stopPlaying lets the character wait for its player, who is not there any
+// more. The time counts from when the player last had it.
+func (current *presence) stopPlaying(registry *Registry) {
+	if current.isPlaying && current.seat != nil {
+		current.leaves = registry.now().Add(registry.window)
+	}
+	current.isPlaying = false
 }
 
-func (registry *Registry) remove(current *presence) {
-	registry.endTokens(current)
-	delete(registry.characters, current.character)
-	registry.left(current.character)
+// takeOut takes the character out of the world, if there is one.
+func (registry *Registry) takeOut(current *presence) {
+	if current.character != 0 {
+		registry.left(current.character)
+	}
+	current.character, current.isPlaying = 0, false
 }
 
-// Expire removes characters whose time to come back is over.
-func (registry *Registry) Expire() {
-	registry.mu.Lock()
-	defer registry.mu.Unlock()
-	for _, current := range registry.characters {
-		if registry.gone(current) {
-			registry.remove(current)
+// expire ends what is over by now: first the character's time, then that of
+// the session.
+func (registry *Registry) expire(current *presence) {
+	now := registry.now()
+	if current.character != 0 && !(current.isPlaying && current.seat != nil) && !now.Before(current.leaves) {
+		registry.takeOut(current)
+		if current.seat != nil {
+			select {
+			case current.seat.changed <- struct{}{}:
+			default:
+			}
 		}
+	}
+	if current.seat == nil && !now.Before(current.ends) {
+		registry.takeOut(current)
+		registry.endTokens(current)
+		delete(registry.accounts, current.account)
 	}
 }
 
-// Count returns how many characters are in the world, and how many of them
-// have a connection.
-func (registry *Registry) Count() (present, connected int) {
+// Expire takes out characters that nobody came back for, and ends sessions.
+func (registry *Registry) Expire() {
 	registry.mu.Lock()
 	defer registry.mu.Unlock()
-	return len(registry.characters), registry.seats
+	for _, current := range registry.accounts {
+		registry.expire(current)
+	}
 }
 
-// Character is whose seat it is.
-func (seat *Seat) Character() Character { return seat.presence.character }
+// Count returns how many accounts have a session, how many of them have a
+// connection, and how many of those play.
+func (registry *Registry) Count() (sessions, connected, playing int) {
+	registry.mu.Lock()
+	defer registry.mu.Unlock()
+	for _, current := range registry.accounts {
+		if current.isPlaying && current.seat != nil {
+			playing++
+		}
+	}
+	return len(registry.accounts), registry.seats, playing
+}
+
+// Present returns the character of an account that is in the world, or 0.
+func (registry *Registry) Present(account Account) Character {
+	registry.mu.Lock()
+	defer registry.mu.Unlock()
+	if current := registry.accounts[account]; current != nil {
+		registry.expire(current)
+		return current.character
+	}
+	return 0
+}
+
+// Account is whose seat it is.
+func (seat *Seat) Account() Account { return seat.presence.account }
 
 // Number is higher than that of every earlier seat.
 func (seat *Seat) Number() uint64 { return seat.number }
 
-// Taken is closed when another connection got the character.
+// Taken is closed when another connection got the account.
 func (seat *Seat) Taken() <-chan struct{} { return seat.taken }
+
+// Changed receives when the character has left the world because its time was
+// over.
+func (seat *Seat) Changed() <-chan struct{} { return seat.changed }
+
+// Character returns the one in the world, or 0, and whether the player is
+// there with it.
+func (seat *Seat) Character() (character Character, isPlaying bool) {
+	seat.registry.mu.Lock()
+	defer seat.registry.mu.Unlock()
+	return seat.presence.character, seat.presence.isPlaying
+}
+
+// Enter brings a character into the world, or back to one that is there. If
+// another one of the account is there, that one leaves. The caller says whether
+// the character was there when it looked. While enter runs nobody else gets the
+// account, and nobody leaves; it must not wait or use the registry.
+func (seat *Seat) Enter(character Character, wasThere bool, enter func()) error {
+	registry := seat.registry
+	registry.mu.Lock()
+	defer registry.mu.Unlock()
+	current := seat.presence
+	if current.seat != seat {
+		return ErrTaken
+	}
+	if (current.character == character) != wasThere {
+		return ErrChanged
+	}
+	if !wasThere {
+		registry.takeOut(current)
+	}
+	current.character, current.isPlaying = character, true
+	enter()
+	return nil
+}
+
+// LeaveWorld takes the character out of the world. The player is at the list
+// then.
+func (seat *Seat) LeaveWorld() {
+	seat.registry.mu.Lock()
+	defer seat.registry.mu.Unlock()
+	if seat.presence.seat == seat {
+		seat.registry.takeOut(seat.presence)
+	}
+}
 
 // TokenReceived ends the token before the newest one.
 func (seat *Seat) TokenReceived() {
@@ -176,15 +285,18 @@ func (seat *Seat) TokenReceived() {
 	}
 }
 
-// Leave says that the connection has ended. The character waits for the player
-// to come back. It does nothing if another connection has the character.
+// Leave says that the connection has ended. The session waits for the player to
+// come back. It does nothing if another connection has the account.
 func (seat *Seat) Leave() {
 	registry := seat.registry
 	registry.mu.Lock()
 	defer registry.mu.Unlock()
 	if current := seat.presence; current.seat == seat {
+		current.ends = registry.now().Add(registry.window)
+		if current.isPlaying {
+			current.leaves = current.ends
+		}
 		current.seat = nil
-		current.leaves = registry.now().Add(registry.window)
 		registry.seats--
 	}
 }

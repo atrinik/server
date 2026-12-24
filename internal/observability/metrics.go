@@ -110,8 +110,10 @@ func NewRegistry(descriptors []Descriptor) (*Registry, error) {
 // The kinds of messages of the browser play protocol, as labels. "unknown" is
 // one that this server does not know.
 var (
-	SentKinds     = []string{"unknown", "hello", "logged-in", "login-refused", "alive-check", "goodbye", "arrived", "pieces", "place", "sight", "positions"}
-	ReceivedKinds = []string{"unknown", "hello", "login", "resume", "token-received", "alive", "steps", "use-exit", "corrections"}
+	SentKinds = []string{"unknown", "hello", "logged-in", "login-refused", "alive-check", "goodbye", "arrived", "pieces", "place", "sight", "positions",
+		"characters", "refused", "leaving", "saving"}
+	ReceivedKinds = []string{"unknown", "hello", "login", "resume", "token-received", "alive", "steps", "use-exit", "corrections",
+		"register", "make-character", "name-character", "enter", "leave", "stay"}
 
 	// CorrectionSizes are the distances in a report, from the smallest.
 	CorrectionSizes = []string{"tiny", "small", "large", "huge"}
@@ -122,8 +124,8 @@ func defaultDescriptors() []Descriptor {
 	return []Descriptor{
 		{Name: "atrinik_connections_total", Help: "Accepted connections", Unit: "connections", Kind: Counter, Labels: map[string][]string{"result": {"accepted", "rejected"}}},
 		{Name: "atrinik_connections_ended_total", Help: "Why accepted and refused connections ended", Unit: "connections", Kind: Counter, Labels: map[string][]string{"way": {"websocket", "webtransport"}, "reason": {"broken", "closed", "silence", "slow", "taken-over", "shutting-down", "server-full", "login-timeout", "bad-message", "too-many-messages", "internal-error"}}},
-		{Name: "atrinik_logins_total", Help: "Logins with a password and returns with a token", Unit: "attempts", Kind: Counter, Labels: map[string][]string{"kind": {"password", "token"}, "result": {"accepted", "denied", "over-limit", "error"}}},
-		{Name: "atrinik_limits_reached_total", Help: "Limits that refused something", Unit: "refusals", Kind: Counter, Labels: map[string][]string{"limit": {"sockets", "connections", "connections-per-address", "waiting-per-address", "failed-logins-per-name", "failed-logins-per-address", "password-checks", "messages", "steps", "message-size", "bytes", "slow-browser", "piece-requests", "proxy-only", "page-downloads", "corrections"}}},
+		{Name: "atrinik_logins_total", Help: "Logins with a password, returns with a token and new accounts", Unit: "attempts", Kind: Counter, Labels: map[string][]string{"kind": {"password", "token", "register"}, "result": {"accepted", "denied", "over-limit", "error"}}},
+		{Name: "atrinik_limits_reached_total", Help: "Limits that refused something", Unit: "refusals", Kind: Counter, Labels: map[string][]string{"limit": {"sockets", "connections", "connections-per-address", "waiting-per-address", "failed-logins-per-name", "failed-logins-per-address", "password-checks", "messages", "steps", "message-size", "bytes", "slow-browser", "piece-requests", "proxy-only", "page-downloads", "corrections", "character-names"}}},
 		{Name: "atrinik_packets_total", Help: "Validated protocol packets", Unit: "packets", Kind: Counter, Labels: map[string][]string{"direction": {"in", "out"}, "result": {"accepted", "rejected"}}},
 		{Name: "atrinik_packet_bytes_total", Help: "Validated protocol packet bytes", Unit: "bytes", Kind: Counter, Labels: map[string][]string{"direction": {"in", "out"}}},
 		{Name: "atrinik_messages_sent_total", Help: "Messages to browsers", Unit: "messages", Kind: Counter, Labels: map[string][]string{"kind": SentKinds}},
@@ -140,6 +142,9 @@ func defaultDescriptors() []Descriptor {
 		{Name: "atrinik_queue_drops_total", Help: "Rejected bounded queue submissions", Unit: "commands", Kind: Counter, Labels: map[string][]string{"queue": {"simulation", "storage", "telemetry"}}},
 		{Name: "atrinik_map_loads_total", Help: "Map load outcomes", Unit: "maps", Kind: Counter, Labels: map[string][]string{"result": {"accepted", "rejected"}}},
 		{Name: "atrinik_saves_total", Help: "Persistence outcomes", Unit: "transactions", Kind: Counter, Labels: map[string][]string{"result": {"committed", "rolled-back"}}},
+		{Name: "atrinik_saved_characters_total", Help: "Characters in the transactions that were committed", Unit: "characters", Kind: Counter},
+		{Name: "atrinik_unsaved_seconds", Help: "Age of the oldest change to a character that is not saved", Unit: "seconds", Kind: Gauge},
+		{Name: "atrinik_requests_refused_total", Help: "Requests at the list of characters that were refused", Unit: "requests", Kind: Counter, Labels: map[string][]string{"reason": {"too-many-attempts", "cannot-save", "name-taken", "name-not-allowed", "name-missing", "too-many-characters", "other"}}},
 		{Name: "atrinik_plugin_failures_total", Help: "Native extension failures", Unit: "failures", Kind: Counter, Labels: map[string][]string{"kind": {"compiled-content", "native-handler"}}},
 		{Name: "atrinik_connected_clients", Help: "Current connected clients", Unit: "clients", Kind: Gauge},
 		{Name: "atrinik_playing_clients", Help: "Current playing clients", Unit: "clients", Kind: Gauge},
@@ -152,7 +157,7 @@ func defaultDescriptors() []Descriptor {
 		{Name: "atrinik_path_searches_total", Help: "Searches for the way of a creature", Unit: "searches", Kind: Counter},
 		{Name: "atrinik_path_places_total", Help: "Places that searches for a way looked at", Unit: "places", Kind: Counter},
 		{Name: "atrinik_path_searches_waited_total", Help: "Times that a search was left for the next tick", Unit: "searches", Kind: Counter},
-		{Name: "atrinik_tick_seconds", Help: "How long a tick of the game and its parts took", Unit: "seconds", Kind: Histogram, Labels: map[string][]string{"part": {"walking", "creatures", "paths", "telling", "all"}}, Buckets: []float64{0.0001, 0.00025, 0.001, 0.005, 0.01, 0.025, 0.05, 0.1}},
+		{Name: "atrinik_tick_seconds", Help: "How long a tick of the game and its parts took", Unit: "seconds", Kind: Histogram, Labels: map[string][]string{"part": {"walking", "creatures", "paths", "telling", "saving", "all"}}, Buckets: []float64{0.0001, 0.00025, 0.001, 0.005, 0.01, 0.025, 0.05, 0.1}},
 		{Name: "atrinik_operation_seconds", Help: "Bounded operation duration", Unit: "seconds", Kind: Histogram, Labels: map[string][]string{"operation": {"packet", "map-load", "save", "content-handler", "password-check"}}, Buckets: []float64{0.001, 0.01, 0.1, 1, 5}},
 	}
 }

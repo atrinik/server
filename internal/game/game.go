@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	saved "github.com/atrinik/server/internal/character"
+	"github.com/atrinik/server/internal/saving"
 	"github.com/atrinik/server/internal/session"
 	"github.com/atrinik/server/internal/world"
 	"github.com/seraphinastudios/tilewright-world/go/nav"
@@ -39,6 +41,9 @@ type Options struct {
 	// Seed is where chance comes from. It must be another one at each start,
 	// and nobody may learn it.
 	Seed [2]uint64
+	// Save gets the characters that have changed, all as they are at the end of
+	// the same tick. It must not wait. Without it nothing is saved.
+	Save func([]saving.Saved)
 	// Ticked is called after each tick. It must not wait.
 	Ticked func(Ticked)
 	// Panicked is called from a deferred function while a mistake is being
@@ -48,14 +53,14 @@ type Options struct {
 
 // Ticked says how long the parts of a tick took, and what creatures did in it.
 type Ticked struct {
-	Walking, Creatures, Telling time.Duration
+	Walking, Creatures, Telling, Saving time.Duration
 	// Effort has the time for finding ways, which is not part of Creatures.
 	Effort
 }
 
 // All is how long the whole tick took.
 func (ticked *Ticked) All() time.Duration {
-	return ticked.Walking + ticked.Creatures + ticked.Paths + ticked.Telling
+	return ticked.Walking + ticked.Creatures + ticked.Paths + ticked.Telling + ticked.Saving
 }
 
 // Game is the world and everybody in it.
@@ -101,6 +106,12 @@ type Game struct {
 	lookers int
 	wants   []*character
 
+	// mustSave: somebody came, went or lost the connection in this tick. Those
+	// who went are in gone, and those who wait for the end of the tick in syncs.
+	mustSave bool
+	gone     []saving.Saved
+	syncs    []chan struct{}
+
 	// known and moved are room to work for tellOthers.
 	known []int32
 	moved []Other
@@ -122,7 +133,8 @@ func New(options Options) *Game {
 	return game
 }
 
-// Run is the loop. It ends with ctx.
+// Run is the loop. It ends with ctx, after a last tick in which everybody is
+// saved.
 func (game *Game) Run(ctx context.Context) {
 	timer := time.NewTimer(0)
 	defer timer.Stop()
@@ -130,6 +142,8 @@ func (game *Game) Run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
+			game.mustSave = true
+			game.Tick()
 			return
 		case <-timer.C:
 		}
@@ -155,11 +169,11 @@ func (game *Game) Tick() {
 	arrivals := game.arrivals
 	game.arrivals = nil
 	game.mu.Unlock()
+	game.doorsChanged = false
 	for _, arrive := range arrivals {
 		arrive()
 	}
 	game.tick++
-	game.doorsChanged = false
 	for _, character := range game.characters {
 		game.contain(character, game.walk)
 	}
@@ -191,9 +205,11 @@ func (game *Game) Tick() {
 		}
 	}
 	game.characters = slices.DeleteFunc(game.characters, func(character *character) bool { return character.broken })
+	told := time.Now()
+	game.save()
 	if game.options.Ticked != nil {
 		game.options.Ticked(Ticked{Walking: walked.Sub(start) + stood.Sub(lived), Creatures: lived.Sub(walked) - game.effort.Paths,
-			Telling: time.Since(stood), Effort: game.effort})
+			Telling: told.Sub(stood), Saving: time.Since(told), Effort: game.effort})
 	}
 }
 
@@ -233,25 +249,48 @@ func (game *Game) find(id session.Character) *character {
 	return game.characters[index]
 }
 
-// Enter shows the world to a connection that has got a character. The
-// character goes on where it was, or begins at the start. Seats count upwards:
-// an older one takes nothing away from a newer one.
-func (game *Game) Enter(id session.Character, seat uint64) *Visit {
+// Entry is a character that a connection enters with.
+type Entry struct {
+	ID session.Character
+	// Seat counts upwards: an older one takes nothing away from a newer one.
+	Seat uint64
+	// Name is what others see. Look is for World.Look.
+	Name string
+	Look uint16
+	// State is how the character was saved, empty for one that never was. It is
+	// nil if the character must still be in the world. Whoever is there goes on
+	// as they are now.
+	State *saved.State
+	// LastStep, Arrivals and Things are the highest numbers that the connection
+	// has used so far, for steps, for Arrived and for things.
+	LastStep, Arrivals, Things uint32
+}
+
+// Enter shows the world to a connection.
+func (game *Game) Enter(entry Entry) *Visit {
 	visit := newVisit()
+	visit.received = entry.LastStep
 	game.later(func() {
-		current := game.find(id)
+		current := game.find(entry.ID)
 		if current == nil {
-			start := game.options.World.Start()
-			current = &character{id: id, facing: facingSouth, plane: start.Plane, level: start.Level,
-				at: walk.Position{X: int64(start.X), Y: int64(start.Y)}}
+			if entry.State == nil {
+				visit.fail(ErrBroken) // It was, and the player has not heard yet.
+				return
+			}
+			current = game.bring(&entry)
 			game.characters = append(game.characters, current)
 		}
-		if current.visit != nil && current.seat > seat {
+		if current.visit != nil && current.seat > entry.Seat {
 			return
 		}
-		current.visit, current.seat, current.use = visit, seat, nil
-		current.view = view{arrives: true}
-		current.lastStep = 0 // Each connection counts anew.
+		if current.name != entry.Name {
+			current.name = entry.Name
+			current.names++
+		}
+		current.visit, current.seat, current.use = visit, entry.Seat, nil
+		current.view = view{arrives: true, arrival: entry.Arrivals, lastID: entry.Things}
+		current.lastStep = entry.LastStep
+		current.mustSave, game.mustSave = true, true
 	})
 	return visit
 }
@@ -262,6 +301,7 @@ func (game *Game) Leave(visit *Visit) {
 		for _, character := range game.characters {
 			if character.visit == visit {
 				character.visit, character.use = nil, nil
+				game.mustSave = true
 			}
 		}
 	})
@@ -272,6 +312,10 @@ func (game *Game) Remove(id session.Character) {
 	game.later(func() {
 		if one := game.find(id); one != nil {
 			one.hasLeft = true
+			if !one.broken {
+				game.gone = append(game.gone, game.copyOf(one))
+			}
+			game.mustSave = true
 			game.characters = slices.DeleteFunc(game.characters, func(character *character) bool { return character == one })
 		}
 	})

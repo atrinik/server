@@ -116,13 +116,13 @@ func TestCharacterIsFreeBeforeTheGoodbyeIsAnswered(t *testing.T) {
 	t.Parallel()
 	harness := start(t, nil)
 	line := harness.hostile(message(t, hello()), message(t, login("one", testPassword)))
-	harness.waitFor("the player is there", func() bool { _, connected := harness.server.sessions.Count(); return connected == 1 })
+	harness.waitFor("the player is there", func() bool { _, connected, _ := harness.server.sessions.Count(); return connected == 1 })
 	begun := time.Now()
 	if _, err := line.Write(endless()); err != nil {
 		t.Fatal(err)
 	}
 	harness.waitFor("the player has left", func() bool {
-		present, connected := harness.server.sessions.Count()
+		present, connected, _ := harness.server.sessions.Count()
 		return present == 1 && connected == 0
 	})
 	if took := time.Since(begun); took >= goodbyeTime {

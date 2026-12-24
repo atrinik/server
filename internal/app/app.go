@@ -13,6 +13,7 @@ import (
 	"github.com/atrinik/server/internal/config"
 	"github.com/atrinik/server/internal/game"
 	"github.com/atrinik/server/internal/observability"
+	"github.com/atrinik/server/internal/saving"
 )
 
 // Stage names a shutdown phase in its required order.
@@ -111,7 +112,7 @@ func (application *App) SetReady(what string) { application.health.SetReady(true
 func (application *App) Ticked(ticked game.Ticked) {
 	application.health.Tick(time.Now())
 	for part, took := range map[string]time.Duration{"walking": ticked.Walking, "creatures": ticked.Creatures,
-		"paths": ticked.Paths, "telling": ticked.Telling, "all": ticked.All()} {
+		"paths": ticked.Paths, "telling": ticked.Telling, "saving": ticked.Saving, "all": ticked.All()} {
 		_ = application.metrics.Observe("atrinik_tick_seconds", took.Seconds(), map[string]string{"part": part})
 	}
 	for kind, count := range map[string]int{"calm": ticked.Awake - ticked.Hunting, "hunting": ticked.Hunting} {
@@ -121,6 +122,29 @@ func (application *App) Ticked(ticked game.Ticked) {
 		"atrinik_path_searches_waited_total": ticked.Waited} {
 		_ = application.metrics.AddCounter(name, uint64(count), nil)
 	}
+}
+
+// Saved records one try to save characters.
+func (application *App) Saved(report saving.Report) {
+	result := "committed"
+	if report.Err != nil {
+		result = "rolled-back"
+	} else {
+		_ = application.metrics.AddCounter("atrinik_saved_characters_total", uint64(report.Characters), nil)
+	}
+	_ = application.metrics.AddCounter("atrinik_saves_total", 1, map[string]string{"result": result})
+	_ = application.metrics.Observe("atrinik_operation_seconds", report.Took.Seconds(), map[string]string{"operation": "save"})
+}
+
+// Saving records that saving has stopped working, or works again.
+func (application *App) Saving(works bool) {
+	application.health.SetSaving(works, "what players do cannot be saved")
+	if works {
+		application.logger.Event(context.Background(), slog.LevelInfo, "storage", "save.works", "what players do is saved again")
+		return
+	}
+	application.logger.Event(context.Background(), slog.LevelError, "storage", "save.failed",
+		"what players do cannot be saved; the disk may be full; the server keeps trying, and must not be stopped before that works")
 }
 
 // Shutdown runs all registered hooks in fixed stage order and joins failures.

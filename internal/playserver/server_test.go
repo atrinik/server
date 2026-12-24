@@ -18,8 +18,10 @@ import (
 	playv1alpha1 "github.com/atrinik/protocol/gen/go/atrinik/play/v1alpha1"
 	"github.com/atrinik/protocol/play"
 	"github.com/atrinik/server/internal/accounts"
+	"github.com/atrinik/server/internal/character"
 	"github.com/atrinik/server/internal/game"
 	"github.com/atrinik/server/internal/observability"
+	"github.com/atrinik/server/internal/saving"
 	"github.com/atrinik/server/internal/session"
 	"github.com/atrinik/server/internal/world"
 	"github.com/coder/websocket"
@@ -32,10 +34,24 @@ const (
 	longTime     = 10 * time.Second
 )
 
-// fakeAccounts knows "one", "two" and so on, without the slow work.
-type fakeAccounts struct{ checks atomic.Int64 }
+// fakeAccounts knows "one", "two" and so on, without the slow work. It also is
+// what characters are saved in.
+type fakeAccounts struct {
+	checks atomic.Int64
 
-func (fake *fakeAccounts) Authenticate(ctx context.Context, name, password string) (session.Character, error) {
+	mu         sync.Mutex
+	registered map[string]session.Account // by name
+	codes      map[string]int             // how many accounts are left
+	owners     []session.Account          // of the characters, from 1
+	all        []accounts.Character
+	states     map[session.Character]character.State
+	broken     bool // nothing can be read or written
+	full       bool // characters cannot be saved
+}
+
+var errDisk = errors.New("the disk with secret-code and " + testPassword + " failed")
+
+func (fake *fakeAccounts) Authenticate(ctx context.Context, name, password string) (session.Account, error) {
 	fake.checks.Add(1)
 	switch name {
 	case "busy":
@@ -51,11 +67,148 @@ func (fake *fakeAccounts) Authenticate(ctx context.Context, name, password strin
 		<-ctx.Done()
 		return 0, ctx.Err()
 	}
-	character := map[string]session.Character{"one": 1, "two": 2, "three": 3}[accounts.NameKey(name)]
-	if character == 0 || password != testPassword {
+	account := map[string]session.Account{"one": 1, "two": 2, "three": 3}[accounts.NameKey(name)]
+	if account == 0 {
+		fake.mu.Lock()
+		account = fake.registered[name]
+		fake.mu.Unlock()
+	}
+	if account == 0 || password != testPassword {
 		return 0, accounts.ErrDenied
 	}
-	return character, nil
+	return account, nil
+}
+
+// lock is for one call, which fails if the disk does.
+func (fake *fakeAccounts) lock() (unlock func(), err error) {
+	fake.mu.Lock()
+	if fake.broken {
+		err = errDisk
+	}
+	return fake.mu.Unlock, err
+}
+
+func (fake *fakeAccounts) setBroken(broken bool) {
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	fake.broken = broken
+}
+
+func (fake *fakeAccounts) setFull(full bool) {
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	fake.full = full
+}
+
+func (fake *fakeAccounts) CheckInvite(_ context.Context, code string) error {
+	unlock, err := fake.lock()
+	defer unlock()
+	if err == nil && fake.codes[code] == 0 {
+		err = accounts.ErrInvite
+	}
+	return err
+}
+
+func (fake *fakeAccounts) Register(_ context.Context, code, name, password string) (session.Account, error) {
+	unlock, err := fake.lock()
+	defer unlock()
+	switch {
+	case err != nil:
+		return 0, err
+	case strings.ContainsAny(name, ";"):
+		return 0, accounts.ErrName
+	case fake.registered[name] != 0 || name == "one":
+		return 0, accounts.ErrNameTaken
+	case len(password) < 10:
+		return 0, accounts.ErrPassword
+	}
+	fake.codes[code]--
+	fake.registered[name] = session.Account(100 + len(fake.registered))
+	return fake.registered[name], nil
+}
+
+func (fake *fakeAccounts) Characters(_ context.Context, account session.Account) ([]accounts.Character, error) {
+	unlock, err := fake.lock()
+	defer unlock()
+	var all []accounts.Character
+	for index, one := range fake.all {
+		if fake.owners[index] == account {
+			if state := fake.states[one.ID]; state.Self != nil {
+				one.At = &state.Self.At
+			}
+			all = append(all, one)
+		}
+	}
+	return all, err
+}
+
+func (fake *fakeAccounts) MakeCharacter(_ context.Context, account session.Account, name, look string) (session.Character, error) {
+	unlock, err := fake.lock()
+	defer unlock()
+	if err == nil && name != "" {
+		err = fake.checkName(name)
+	}
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, owner := range fake.owners {
+		if owner == account {
+			count++
+		}
+	}
+	if count >= accounts.MostCharacters {
+		return 0, accounts.ErrTooMany
+	}
+	id := session.Character(len(fake.all) + 1)
+	fake.owners, fake.all = append(fake.owners, account), append(fake.all, accounts.Character{ID: id, Name: name, Look: look})
+	return id, nil
+}
+
+func (fake *fakeAccounts) checkName(name string) error {
+	if !play.IsCharacterName(name) {
+		return accounts.ErrName
+	}
+	for _, one := range fake.all {
+		if strings.EqualFold(one.Name, name) {
+			return accounts.ErrNameTaken
+		}
+	}
+	return nil
+}
+
+func (fake *fakeAccounts) NameCharacter(_ context.Context, account session.Account, id session.Character, name string) error {
+	unlock, err := fake.lock()
+	defer unlock()
+	if err == nil {
+		err = fake.checkName(name)
+	}
+	if err != nil {
+		return err
+	}
+	if fake.owners[id-1] != account || fake.all[id-1].Name != "" {
+		return accounts.ErrNotNameless
+	}
+	fake.all[id-1].Name = name
+	return nil
+}
+
+func (fake *fakeAccounts) Save(_ context.Context, all []saving.Saved) error {
+	unlock, err := fake.lock()
+	defer unlock()
+	if err != nil || fake.full {
+		return errDisk
+	}
+	for _, one := range all {
+		fake.states[one.ID], fake.all[one.ID-1].Saved = one.State, time.Now()
+	}
+	return nil
+}
+
+func (fake *fakeAccounts) Load(_ context.Context, id session.Character) (character.State, error) {
+	unlock, err := fake.lock()
+	defer unlock()
+	return fake.states[id], err
 }
 
 type lockedBuffer struct {
@@ -99,6 +252,7 @@ type harness struct {
 	deaf       bool   // it never reads its stream
 	log        *lockedBuffer
 	fake       *fakeAccounts
+	late       *atomic.Int64 // added to the clock of the saver
 }
 
 func testLimits() Limits {
@@ -131,14 +285,18 @@ func startOn(t *testing.T, listener net.Listener, change func(*Limits)) *harness
 
 func startWith(t *testing.T, listener net.Listener, change func(*Options)) *harness {
 	t.Helper()
-	harness := &harness{T: t, way: overSocket, log: &lockedBuffer{}, fake: &fakeAccounts{}}
+	harness := &harness{T: t, way: overSocket, log: &lockedBuffer{}, late: &atomic.Int64{}, fake: &fakeAccounts{
+		registered: make(map[string]session.Account), codes: map[string]int{"secret-code": 1}, states: make(map[session.Character]character.State)}}
 	logger, err := observability.NewLogger(harness.log, "json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	running := game.New(game.Options{World: testWorld(t)})
+	saver := saving.New(saving.Options{Store: harness.fake, Reported: func(saving.Report) {}, Working: func(bool) {},
+		Now: func() time.Time { return time.Now().Add(time.Duration(harness.late.Load())) }})
+	go saver.Run(t.Context())
+	running := game.New(game.Options{World: testWorld(t), Save: saver.Take})
 	go running.Run(t.Context())
-	options := Options{Accounts: harness.fake, World: testWorld(t), Game: running, ArtRelease: "v1.2.3", Limits: testLimits(), Origins: []string{testOrigin}, Logger: logger, Metrics: observability.DefaultRegistry()}
+	options := Options{Accounts: harness.fake, Saver: saver, World: testWorld(t), Game: running, ArtRelease: "v1.2.3", Limits: testLimits(), Origins: []string{testOrigin}, Logger: logger, Metrics: observability.DefaultRegistry()}
 	change(&options)
 	packets := offerWebTransport(t, listener, &options)
 	if packets != nil {
@@ -367,7 +525,7 @@ func testLoginCutAndComeBack(t *testing.T, way string) {
 	first.send(received())
 	first.arrived(3)
 	first.cut()
-	harness.waitFor("the server notices the cut", func() bool { _, connected := harness.server.sessions.Count(); return connected == 0 })
+	harness.waitFor("the server notices the cut", func() bool { _, connected, _ := harness.server.sessions.Count(); return connected == 0 })
 
 	second := harness.greeted()
 	second.send(resume(token))
@@ -405,7 +563,7 @@ func testComingBackTooLate(t *testing.T, way string) {
 	browser := harness.greeted()
 	token := browser.login("one")
 	browser.cut()
-	harness.waitFor("the character leaves", func() bool { present, _ := harness.server.sessions.Count(); return present == 0 })
+	harness.waitFor("the character leaves", func() bool { present, _, _ := harness.server.sessions.Count(); return present == 0 })
 	browser = harness.greeted()
 	browser.send(resume(token))
 	browser.refused(playv1alpha1.LoginRefused_REASON_TOKEN_ENDED)
@@ -429,7 +587,7 @@ func testLoginElsewhereTakesOver(t *testing.T, way string) {
 	second.send(received())
 	other.send(received())
 	other.send(alive(1))
-	if present, connected := harness.server.sessions.Count(); present != 2 || connected != 2 {
+	if present, connected, _ := harness.server.sessions.Count(); present != 2 || connected != 2 {
 		t.Fatal(present, connected)
 	}
 }
@@ -470,7 +628,7 @@ func testManyLoginsWithOneAccountAtOnce(t *testing.T, way string) {
 	harness.waitFor("one is left", func() bool {
 		return loggedIn.Load() == int64(len(browsers)) && takenOver.Load() == int64(len(browsers)-1)
 	})
-	if present, connected := harness.server.sessions.Count(); present != 1 || connected != 1 {
+	if present, connected, _ := harness.server.sessions.Count(); present != 1 || connected != 1 {
 		t.Fatal(present, connected)
 	}
 	for _, browser := range browsers {
@@ -632,7 +790,7 @@ func testBadMessages(t *testing.T, way string) {
 	}
 	largest.login("two")
 	bystander.send(received())
-	if present, connected := harness.server.sessions.Count(); connected != 2 || present < 2 {
+	if present, connected, _ := harness.server.sessions.Count(); connected != 2 || present < 2 {
 		t.Fatal(present, connected)
 	}
 }
@@ -800,9 +958,9 @@ func testTimes(t *testing.T, way string) {
 		if took := time.Since(begun); took < 900*time.Millisecond || took > 5*time.Second || checks < 3 {
 			t.Fatalf("ended after %v and %d checks", took, checks)
 		}
-		harness.waitFor("only the answering one is left", func() bool { _, connected := harness.server.sessions.Count(); return connected == 1 })
+		harness.waitFor("only the answering one is left", func() bool { _, connected, _ := harness.server.sessions.Count(); return connected == 1 })
 		time.Sleep(1200 * time.Millisecond)
-		if _, connected := harness.server.sessions.Count(); connected != 1 {
+		if _, connected, _ := harness.server.sessions.Count(); connected != 1 {
 			t.Fatal("an answering connection ended")
 		}
 	})
@@ -958,7 +1116,7 @@ func TestChurn(t *testing.T) {
 		}
 		wait.Wait()
 		harness.waitFor("all have ended", func() bool { return harness.server.connections.Count() == 0 && harness.server.sockets.Count() == 0 })
-		if _, connected := harness.server.sessions.Count(); connected != 0 {
+		if _, connected, _ := harness.server.sessions.Count(); connected != 0 {
 			t.Fatal("a cut connection still plays")
 		}
 	})
