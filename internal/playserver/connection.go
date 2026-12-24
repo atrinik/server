@@ -20,7 +20,7 @@ import (
 )
 
 // knownFeatures are what this server can do beyond what every browser knows.
-var knownFeatures = []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING}
+var knownFeatures = []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING, playv1alpha1.Feature_FEATURE_CORRECTIONS}
 
 // ending is why a connection ends. With a goodbye the browser is told.
 type ending struct {
@@ -30,6 +30,7 @@ type ending struct {
 
 var (
 	endBroken       = &ending{reason: "broken"}
+	endUnsure       = &ending{reason: "broken"} // Unless the browser has closed the connection.
 	endClosed       = &ending{reason: "closed"}
 	endSilence      = &ending{reason: "silence"}
 	endSlow         = &ending{reason: "slow"}
@@ -73,6 +74,9 @@ type connection struct {
 	// open ends when nothing more can be read.
 	open     context.Context
 	readEnds context.CancelFunc
+	// closed ends when it is known that the browser has closed the connection.
+	closed context.Context
+	isGone context.CancelFunc
 
 	messages chan incoming
 	done     chan struct{} // closed when nobody takes messages any more
@@ -95,6 +99,8 @@ type connection struct {
 	tokenReceived bool
 	seesWorld     bool        // the browser knows the messages about the world
 	visit         *game.Visit // what the player sees, for such a browser
+	corrects      bool        // the browser reports corrections
+	reported      time.Time   // the last report that counted, or the arrival
 	waiting       bool        // counted as not yet logged in
 }
 
@@ -112,6 +118,7 @@ func newConnection(server *Server, source netip.Prefix, line *arrivals, spare in
 	}
 	connection.ctx, connection.cancel = context.WithCancel(server.base)
 	connection.open, connection.readEnds = context.WithCancel(connection.ctx)
+	connection.closed, connection.isGone = context.WithCancel(context.Background())
 	connection.keepLine = context.AfterFunc(connection.ctx, cut)
 
 	// A message in many or empty parts counts once, so bytes are limited too:
@@ -167,13 +174,16 @@ func (connection *connection) serve() {
 			go connection.read(lane)
 		}
 		end = connection.run()
-		if end == endBroken && connection.flooded.Load() {
+		if (end == endBroken || end == endUnsure) && connection.flooded.Load() {
 			end = endTooMany // The flood ended the line while something was being sent.
 		}
 	} else {
 		server.count("atrinik_connections_total", 1, "result", "rejected")
 	}
-	finish() // Before the goodbye, which can take a while.
+	finish() // Before what can take a while: a player who comes back must not wait, nor lose the character again.
+	if end == endUnsure && connection.isClosed() {
+		end = endClosed
+	}
 	server.count("atrinik_connections_ended_total", 1, "way", connection.way.name(), "reason", end.reason)
 	if end.goodbye != 0 && connection.send(&playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Goodbye{
 		Goodbye: &playv1alpha1.Goodbye{Reason: end.goodbye}}}) == nil {
@@ -183,6 +193,17 @@ func (connection *connection) serve() {
 		defer giveUp.Stop()
 		connection.way.finish(connection.ctx)
 	}
+}
+
+// isClosed says whether the browser has closed the connection. Nobody may know
+// yet, because that can arrive after something else that comes of it.
+func (connection *connection) isClosed() bool {
+	select {
+	case <-connection.closed.Done():
+	case <-connection.server.stopping:
+	case <-time.After(time.Second):
+	}
+	return connection.closed.Err() != nil
 }
 
 func (connection *connection) admit() *ending {
@@ -306,7 +327,10 @@ func (connection *connection) readFailed(err error) *ending {
 	case errors.Is(err, errBad):
 		return endBadMessage
 	case errors.Is(err, errClosed):
+		connection.isGone()
 		return endClosed
+	case errors.Is(err, errUnsure):
+		return endUnsure
 	default:
 		return endBroken
 	}
@@ -452,10 +476,29 @@ func (connection *connection) handle(message *playv1alpha1.ClientMessage) *endin
 		}
 		exit := kind.UseExit
 		connection.visit.UseExit(exit.GetArrival(), game.Tile{Level: exit.GetLevel(), X: exit.GetX(), Y: exit.GetY()})
+	case *playv1alpha1.ClientMessage_Corrections:
+		if connection.visit == nil || !connection.corrects {
+			return connection.unexpected()
+		}
+		connection.countCorrections(kind.Corrections, time.Now())
 	default:
 		return connection.unexpected()
 	}
 	return nil
+}
+
+// countCorrections believes a browser no more than one report in a while. What
+// it says is for people to look at, and decides nothing.
+func (connection *connection) countCorrections(report *playv1alpha1.Corrections, now time.Time) {
+	server := connection.server
+	if now.Sub(connection.reported) < server.reportsEvery {
+		server.limited("corrections")
+		return
+	}
+	connection.reported = now
+	for index, count := range []uint32{report.GetTiny(), report.GetSmall(), report.GetLarge(), report.GetHuge()} {
+		server.corrections[index].Add(uint64(count))
+	}
 }
 
 // unexpected ends a connection that sent a good message at the wrong time.
@@ -470,6 +513,10 @@ func (connection *connection) greet(hello *playv1alpha1.ClientHello) *ending {
 	connection.limit.Store(int64(limits.MessageBytes))
 	features := play.SharedFeatures(knownFeatures, hello.GetFeatures())
 	connection.seesWorld = slices.Contains(features, playv1alpha1.Feature_FEATURE_WORLD)
+	if !slices.Contains(features, playv1alpha1.Feature_FEATURE_WALKING) { // It foresees nothing.
+		features = slices.DeleteFunc(features, func(feature playv1alpha1.Feature) bool { return feature == playv1alpha1.Feature_FEATURE_CORRECTIONS })
+	}
+	connection.corrects = slices.Contains(features, playv1alpha1.Feature_FEATURE_CORRECTIONS)
 	return connection.send(&playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Hello{Hello: &playv1alpha1.ServerHello{
 		Features: features,
 		Limits: &playv1alpha1.Limits{
@@ -551,6 +598,7 @@ func (connection *connection) sit(seat *session.Seat, token session.Token) *endi
 		return endTakenOver
 	default:
 	}
+	connection.reported = time.Now()
 	connection.visit = connection.server.options.Game.Enter(seat.Character(), seat.Number())
 	return nil
 }
@@ -577,7 +625,7 @@ func (connection *connection) send(message *playv1alpha1.ServerMessage) *ending 
 			server.limited("slow-browser")
 			return endSlow
 		}
-		return endBroken
+		return endUnsure
 	}
 	server.sent.packets.Add(1)
 	server.sent.bytes.Add(uint64(len(data)))

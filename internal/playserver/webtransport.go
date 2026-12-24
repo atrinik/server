@@ -218,6 +218,11 @@ func (server *Server) serveWebTransport(response http.ResponseWriter, request *h
 		hasNews: make(chan struct{}, 1),
 		dropped: func(count int) { server.count("atrinik_position_datagrams_dropped_total", count) },
 	}
+	context.AfterFunc(line.conn.Context(), func() {
+		if way.isClosed(nil) {
+			connection.isGone()
+		}
+	})
 	go way.sendLatest(connection.ctx)
 	connection.way = way
 	connection.serve()
@@ -249,6 +254,9 @@ func (way *streamWay) readStream(_ context.Context, maximum func() int64) ([]byt
 	data, err := frame.Read(way.reader, maximum)
 	if err != nil && (errors.Is(err, io.EOF) || way.isClosed(err)) {
 		return nil, errClosed
+	}
+	if _, ok := errors.AsType[*http3.Error](err); ok {
+		return nil, errUnsure // The session broke off, perhaps with the whole connection.
 	}
 	return data, err
 }

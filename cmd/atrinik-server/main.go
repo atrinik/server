@@ -320,7 +320,7 @@ func serve(ctx context.Context, arguments []string, stdout, stderr io.Writer) (f
 	var packets []net.PacketConn
 	if webTransport != nil {
 		if packets, err = listenPackets(listener.Addr()); err != nil {
-			return errors.Join(errors.New("the UDP port of the listen address cannot be used; without it, set -webtransport=false"), listener.Close(), store.Close())
+			return errors.Join(errors.New("the UDP port of the listen address cannot be used; choose another port, or set -webtransport=false to do without"), listener.Close(), store.Close())
 		}
 	}
 	if err := runtime.Start(ctx); err != nil {

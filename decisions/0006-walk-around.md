@@ -468,7 +468,7 @@ not tiles, and "stepped on" means that the centre of the body has entered the ti
 
 ## Limits and abuse
 
-First values, all in the settings. Beyond a limit, the server refuses the request or ends the
+First values, in the settings unless the table says otherwise. Beyond a limit, the server refuses the request or ends the
 connection; it never waits or lets a queue grow. Steps beyond the limit are ignored and
 do not end a connection at once, because after a short break many arrive together. A
 flood does end it: 2,000 messages on top of 200 a second.
@@ -481,6 +481,7 @@ flood does end it: 2,000 messages on top of 200 a second.
 | Size of a message from the browser | 4 KiB |
 | Messages from the browser, without steps | 20 a second, 40 at once |
 | Steps from the browser | 40 a second, 80 at once; the rest is ignored |
+| Reports of corrections that count | 1 in 30 s for a connection, of at most 1200; the rest is ignored. Not in the settings |
 | Requests for pieces and files of the page, one address | 500 at once, then 50 a second |
 | Files of the page being sent: in all / for one address | 512 / 128 |
 | Waiting for a slow browser | 256 KiB of ordered messages, or 10 s without progress |
@@ -506,7 +507,7 @@ The present metrics stay, with "quic-handshake" replaced. New ones:
 | Logins and returns, by result | Can people get in and come back? |
 | Bytes and messages by kind; positions dropped | What does a player cost? |
 | Pieces listed and fetched | Does the browser keep them? |
-| Corrections, by size, which the browser counts and reports once a minute. Not built: `atrinik/protocol` has no message for the report yet | Does walking feel right? |
+| Corrections, by size, which the browser counts and reports once a minute | Does walking feel right? |
 | Limits reached, by limit | Is someone attacking, or a limit too low? |
 
 No names, addresses, tokens or positions are in metrics or logs.

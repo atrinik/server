@@ -116,7 +116,7 @@ The client is for trying things only and is not part of a release.
 ## Connections
 
 The messages are those of
-[`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.34.0/spec/play.md) in
+[`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.37.0/spec/play.md) in
 `atrinik/protocol`, over WebTransport or a WebSocket at `/v1/play`.
 
 - **WebTransport** is HTTP/3 over UDP, on the port with the same number. Positions and steps go as datagrams, so a
