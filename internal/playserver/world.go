@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/atrinik/protocol/play"
-	"github.com/atrinik/server/internal/limit"
 	"github.com/atrinik/server/internal/world"
 )
 
@@ -35,10 +34,7 @@ func (server *Server) allowPage(response http.ResponseWriter, request *http.Requ
 		return false
 	}
 	switch origins := request.Header.Values("Origin"); {
-	case len(origins) == 0 && slices.ContainsFunc(server.options.Origins, func(origin string) bool {
-		_, host, _ := strings.Cut(origin, "://")
-		return host == request.Host
-	}):
+	case len(origins) == 0 && server.isListedHost(request):
 	case len(origins) == 1 && slices.Contains(server.options.Origins, origins[0]):
 		response.Header().Set("Access-Control-Allow-Origin", origins[0])
 		response.Header().Set("Access-Control-Expose-Headers", "Retry-After")
@@ -61,19 +57,31 @@ func (server *Server) serveInfo(response http.ResponseWriter, request *http.Requ
 	}{server.options.ArtRelease})
 }
 
+// countRequest counts a request for a piece or a file of the page. It returns
+// whose it is, and the status to refuse it with, or 200.
+func (server *Server) countRequest(response http.ResponseWriter, request *http.Request) (netip.Prefix, int) {
+	source, err := server.source(request)
+	if err != nil {
+		return source, http.StatusBadRequest
+	}
+	if wait, ok := server.pieceRequests.Take(source, time.Now()); !ok {
+		server.limited("piece-requests")
+		response.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+		return source, http.StatusTooManyRequests
+	}
+	return source, http.StatusOK
+}
+
 func (server *Server) servePiece(response http.ResponseWriter, request *http.Request) {
 	defer server.containRequest()
 	result := func(result string) { server.count("atrinik_piece_requests_total", 1, "result", result) }
-	remote, err := netip.ParseAddrPort(request.RemoteAddr)
-	if err != nil {
+	switch _, status := server.countRequest(response, request); status {
+	case http.StatusBadRequest:
 		result("rejected")
 		http.Error(response, "unknown address", http.StatusBadRequest)
 		return
-	}
-	if wait, ok := server.pieceRequests.Take(limit.Address(remote.Addr()), time.Now()); !ok {
-		server.limited("piece-requests")
+	case http.StatusTooManyRequests:
 		result("over-limit")
-		response.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
 		// A page may only see why if it may read the answer.
 		if server.allowPage(response, request) {
 			http.Error(response, "too many requests", http.StatusTooManyRequests)
