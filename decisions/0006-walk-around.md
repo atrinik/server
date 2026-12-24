@@ -2,7 +2,8 @@
 
 Status: design for step 2 of the
 [server roadmap](https://github.com/atrinik/classic/issues/684), 2026-12-23.
-Nothing here is built yet.
+Built so far: the messages in `atrinik/protocol`, and login and connection in this
+repository.
 
 At the end of step 2, two people walk through Brynknot together in their browsers,
 on a private server. This document says how the browser talks to the server, how the
@@ -27,7 +28,7 @@ Still open, and not decided here: whether players keep their Classic characters.
 
 Two older records change with this. [ADR 0003](0003-fresh-world.md) says that no old
 account or character is ever brought over; the owner has reopened that question.
-[ADR 0005](0005-game-publisher.md) ends when the server's first PR below removes the
+[ADR 0005](0005-game-publisher.md) ended when the server's first PR below removed the
 publisher.
 
 ## Decisions that follow

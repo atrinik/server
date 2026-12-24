@@ -109,7 +109,9 @@ func NewRegistry(descriptors []Descriptor) (*Registry, error) {
 func DefaultRegistry() *Registry {
 	descriptors := []Descriptor{
 		{Name: "atrinik_connections_total", Help: "Accepted connections", Unit: "connections", Kind: Counter, Labels: map[string][]string{"result": {"accepted", "rejected"}}},
-		{Name: "atrinik_authentication_total", Help: "Authentication outcomes", Unit: "attempts", Kind: Counter, Labels: map[string][]string{"result": {"accepted", "denied", "error"}}},
+		{Name: "atrinik_connections_ended_total", Help: "Why accepted and refused connections ended", Unit: "connections", Kind: Counter, Labels: map[string][]string{"way": {"websocket"}, "reason": {"broken", "closed", "silence", "slow", "taken-over", "shutting-down", "server-full", "login-timeout", "bad-message", "too-many-messages", "internal-error"}}},
+		{Name: "atrinik_logins_total", Help: "Logins with a password and returns with a token", Unit: "attempts", Kind: Counter, Labels: map[string][]string{"kind": {"password", "token"}, "result": {"accepted", "denied", "over-limit", "error"}}},
+		{Name: "atrinik_limits_reached_total", Help: "Limits that refused something", Unit: "refusals", Kind: Counter, Labels: map[string][]string{"limit": {"sockets", "connections", "connections-per-address", "waiting-per-address", "failed-logins-per-name", "failed-logins-per-address", "password-checks", "messages", "message-size", "bytes", "slow-browser"}}},
 		{Name: "atrinik_packets_total", Help: "Validated protocol packets", Unit: "packets", Kind: Counter, Labels: map[string][]string{"direction": {"in", "out"}, "result": {"accepted", "rejected"}}},
 		{Name: "atrinik_packet_bytes_total", Help: "Validated protocol packet bytes", Unit: "bytes", Kind: Counter, Labels: map[string][]string{"direction": {"in", "out"}}},
 		{Name: "atrinik_protocol_rejects_total", Help: "Protocol rejection categories", Unit: "packets", Kind: Counter, Labels: map[string][]string{"reason": {"malformed", "unsupported", "unauthorized", "over-limit"}}},
@@ -125,7 +127,7 @@ func DefaultRegistry() *Registry {
 		{Name: "atrinik_queue_bytes", Help: "Current bounded queue bytes", Unit: "bytes", Kind: Gauge, Labels: map[string][]string{"queue": {"simulation", "storage", "telemetry"}}},
 		{Name: "atrinik_memory_pool_bytes", Help: "Current bounded memory pool bytes", Unit: "bytes", Kind: Gauge, Labels: map[string][]string{"pool": {"packet", "object", "content"}}},
 		{Name: "atrinik_tick_seconds", Help: "Simulation tick duration", Unit: "seconds", Kind: Histogram, Buckets: []float64{0.001, 0.005, 0.01, 0.025, 0.05, 0.1}},
-		{Name: "atrinik_operation_seconds", Help: "Bounded operation duration", Unit: "seconds", Kind: Histogram, Labels: map[string][]string{"operation": {"packet", "map-load", "save", "content-handler", "quic-handshake"}}, Buckets: []float64{0.001, 0.01, 0.1, 1, 5}},
+		{Name: "atrinik_operation_seconds", Help: "Bounded operation duration", Unit: "seconds", Kind: Histogram, Labels: map[string][]string{"operation": {"packet", "map-load", "save", "content-handler", "password-check"}}, Buckets: []float64{0.001, 0.01, 0.1, 1, 5}},
 	}
 	registry, err := NewRegistry(descriptors)
 	if err != nil {

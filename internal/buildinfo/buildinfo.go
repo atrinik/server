@@ -26,7 +26,7 @@ func Current() Info {
 		Revision:            revision,
 		GoVersion:           runtime.Version(),
 		Target:              runtime.GOOS + "/" + runtime.GOARCH,
-		ProtocolContract:    "game-protocol-1",
+		ProtocolContract:    "atrinik.play.v1alpha1",
 		ContentFormatRange:  ">=1.0.0 <2.0.0",
 		CleanRoomFoundation: true,
 	}

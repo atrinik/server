@@ -62,7 +62,7 @@ jq -n \
   '{schema_version: 1, version: $version, revision: $revision,
     targets: ["linux/amd64", "windows/amd64"],
     cgo_enabled: false, trimpath: true,
-    protocol_contract: "game-protocol-1", content_format_range: ">=1.0.0 <2.0.0",
+    protocol_contract: "atrinik.play.v1alpha1", content_format_range: ">=1.0.0 <2.0.0",
     tools: {go: $go, syft: $syft}}' >"${output}/provenance.json"
 cp LICENSE PROVENANCE.md THIRD_PARTY_NOTICES.md "${output}/"
 

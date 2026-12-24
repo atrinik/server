@@ -11,23 +11,13 @@ for the linked public issues. No historical MIT provenance grant is used.
 | `migration/classic-behavior.json` | Canonical independently reviewed inventory at `atrinik/content@60a3a53c4e3e64293cdba21c91caf0c7a618764d` | Aggregate counts and digest only; no runtime script implementation or test content | Server/content maintainers |
 | Fresh-state decision | `atrinik/server#5` | Product/operations decision; no classic records or credentials | Server maintainers |
 | `internal/observability` | `atrinik/server#21` and Go/OpenTelemetry/OpenMetrics public APIs | New implementation and synthetic bounded-input tests | Server maintainers |
-| `internal/publisher`, publisher configuration/lifecycle | `atrinik/server#68`, `atrinik/protocol@v1.3.0`, RFC 9421, and RFC 9530 | New Go HTTP/state scheduler implementation; protocol-owned MIT types, validators, and golden values | Server/protocol maintainers |
+| `internal/playserver`, `internal/session`, `internal/accounts`, `internal/limit`, `internal/privatedir`, `internal/passwordinput`, `cmd/play-client` | `decisions/0006-walk-around.md`, `atrinik/protocol@v2.33.0` `spec/play.md`, RFC 6455, RFC 9106, the OWASP password storage guide | New Go implementation and synthetic tests; protocol-owned MIT types | Server maintainers |
 
-The access-policy publication update derives from the protocol-owned MIT
-access-token and Game publisher v2 contracts at
-`atrinik/protocol@1584053ee5f5bb1d96b59ff85f4035579bc17617`.
-The certificate, body, digest and signature golden values in
-`internal/publisher/client_test.go` come from that revision's synthetic MIT
-`fixtures/metaserver-game-publisher-v2.json` (SHA-256
-`78eabb2287bd2f45e17e81c1eb071c807c2061687f93ca94ac03650df5f90a01`). Its configuration, scheduler,
-identity-boundary tests and synthetic cases are independently authored here;
-no Classic source, credentials, player state or generated bindings were copied.
-This metadata adapter does not implement future gameplay admission or token
-persistence.
+No Classic source, credentials or player state was read or copied for the login and
+connection code. The server uses the generated bindings of the released MIT protocol
+package and does not copy or hand-edit them. The Game Protocol 1 publisher that was here
+until v1.24.0 is removed.
 
-The metaserver publisher consumes only the released MIT protocol package; it
-does not copy or hand-edit generated bindings. Future gameplay bindings remain
-subject to the same pinned generator/drift contract.
 The external content inventory is evidence for replacement ownership and
 burn-down, never an implementation specification. See `CONTRIBUTING.md` for the
 required record when a future module or fixture is added.

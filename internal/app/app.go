@@ -67,6 +67,9 @@ func New(configuration config.Config, logger *observability.Logger) *App {
 	}
 }
 
+// Metrics is where services record what they do.
+func (application *App) Metrics() *observability.Registry { return application.metrics }
+
 // Register adds an ordered shutdown hook before startup.
 func (application *App) Register(stage Stage, hook Hook) error {
 	application.mu.Lock()
@@ -95,7 +98,7 @@ func (application *App) Start(ctx context.Context) error {
 		return err
 	}
 	application.started = true
-	application.health.SetReady(false, "gameplay resources and listeners are not implemented")
+	application.health.SetReady(false, "there is no game world yet")
 	application.logger.Event(ctx, slog.LevelInfo, "lifecycle", "server.start", "application lifecycle started")
 	return nil
 }

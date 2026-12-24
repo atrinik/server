@@ -1,6 +1,8 @@
 package config
 
 import (
+	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,39 +17,6 @@ func TestRedactedNeverContainsToken(t *testing.T) {
 	}
 	if strings.Contains(configuration.Redacted().AdminToken, configuration.AdminToken) {
 		t.Fatal("redacted configuration contains token")
-	}
-}
-
-func TestPublisherConfigurationIsDisabledByDefaultAndStrictWhenEnabled(t *testing.T) {
-	t.Parallel()
-	configuration := Default()
-	if configuration.Publisher.Enabled() || configuration.Publisher.ProtocolMinor != 1 || configuration.Validate() != nil {
-		t.Fatal("default publisher configuration is not safely disabled")
-	}
-	configuration.Publisher.Origin = "https://publish.meta.atrinik.org"
-	configuration.Publisher.Public = true
-	if err := configuration.Validate(); err != nil {
-		t.Fatalf("valid publisher configuration failed: %v", err)
-	}
-	for _, mutate := range []func(*PublisherConfig){
-		func(value *PublisherConfig) { value.ProtocolMinor = 0 },
-		func(value *PublisherConfig) { value.ProtocolMinor = 2 },
-		func(value *PublisherConfig) { value.Origin = "http://publish.meta.atrinik.org" },
-		func(value *PublisherConfig) { value.Origin = "https://publish.meta.atrinik.org/path" },
-		func(value *PublisherConfig) { value.CertificatePath = "../certificate.pem" },
-		func(value *PublisherConfig) { value.Name = "bad\nname" },
-		func(value *PublisherConfig) { value.ContentRevisionSHA256 = strings.Repeat("A", 64) },
-		func(value *PublisherConfig) { value.DirectHostname = "192.0.2.1"; value.DirectPort = 13327 },
-		func(value *PublisherConfig) { value.DirectHostname = "play.example.net"; value.DirectPort = 0 },
-		func(value *PublisherConfig) { value.PlayersCapacity = 100_001 },
-		func(value *PublisherConfig) { value.HeartbeatInterval = 30 * time.Minute },
-		func(value *PublisherConfig) { value.HeartbeatInterval = 211 * time.Minute },
-	} {
-		invalid := configuration
-		mutate(&invalid.Publisher)
-		if err := invalid.Validate(); err == nil {
-			t.Fatalf("invalid publisher configuration passed: %+v", invalid.Publisher.Redacted())
-		}
 	}
 }
 
@@ -69,5 +38,83 @@ func TestRejectsTraversalAndUnboundedWork(t *testing.T) {
 	configuration.AdminToken = "weak"
 	if err := configuration.Validate(); err == nil {
 		t.Fatal("accepted weak diagnostics token")
+	}
+}
+
+func TestListensOnThisComputerOnly(t *testing.T) {
+	t.Parallel()
+	for address, allowed := range map[string]bool{
+		"127.0.0.1:1": true, "127.8.9.1:1": true, "[::1]:1": true, "localhost:1": true,
+		"0.0.0.0:1": false, "[::]:1": false, "192.0.2.1:1": false, "example.org:1": false, "localhost.example.org:1": false, ":1": false, "127.0.0.1:0": false,
+	} {
+		configuration := Default()
+		configuration.ListenAddress = address
+		if err := configuration.Validate(); (err == nil) != allowed {
+			t.Errorf("%s: %v", address, err)
+		}
+	}
+}
+
+func TestPlaySettings(t *testing.T) {
+	t.Parallel()
+	configuration := Default()
+	if err := configuration.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if origins := configuration.Origins(); !slices.Equal(origins, []string{"http://localhost:13327", "http://127.0.0.1:13327", "http://[::1]:13327"}) {
+		t.Fatal(origins)
+	}
+	configuration.ListenAddress = "127.0.0.1:80"
+	if origins := configuration.Origins(); origins[0] != "http://localhost" {
+		t.Fatal(origins)
+	}
+	configuration.Play.AllowedOrigins = []string{"https://play.example.org", "http://[::1]:5173"}
+	if err := configuration.Validate(); err != nil || len(configuration.Origins()) != 2 {
+		t.Fatal(err, configuration.Origins())
+	}
+	for index, mutate := range []func(*PlayConfig){
+		func(play *PlayConfig) { play.MaxConnections = 0 },
+		func(play *PlayConfig) { play.MaxPerAddress = play.MaxConnections + 1 },
+		func(play *PlayConfig) { play.MaxWaitingPerAddress = play.MaxPerAddress + 1 },
+		func(play *PlayConfig) { play.FailedLoginsPerName = 0 },
+		func(play *PlayConfig) { play.FailedLoginsPerAddress = 1_001 },
+		func(play *PlayConfig) { play.MaxMessageBytes = 4_095 },
+		func(play *PlayConfig) { play.MaxMessageBytes = 65_537 },
+		func(play *PlayConfig) { play.MessagesPerSecond = 0 },
+		func(play *PlayConfig) { play.MessageBurst = 0 },
+		func(play *PlayConfig) { play.LoginTimeout = 1500 * time.Millisecond },
+		func(play *PlayConfig) { play.ResumeWindow = 0 },
+		func(play *PlayConfig) { play.SilenceTimeout = 2 * time.Hour },
+		func(play *PlayConfig) { play.AliveInterval = 8 * time.Second },
+		func(play *PlayConfig) { play.WriteTimeout = 0 },
+		func(play *PlayConfig) { play.AllowedOrigins = []string{"*"} },
+		func(play *PlayConfig) { play.AllowedOrigins = []string{"https://*.example.org"} },
+		func(play *PlayConfig) { play.AllowedOrigins = []string{"null"} },
+		func(play *PlayConfig) { play.AllowedOrigins = []string{"https://play.example.org/"} },
+		func(play *PlayConfig) { play.AllowedOrigins = []string{"https://Play.example.org"} },
+		func(play *PlayConfig) { play.AllowedOrigins = []string{"https://user@play.example.org"} },
+		func(play *PlayConfig) { play.AllowedOrigins = []string{"https://play.example.org:443"} },
+		func(play *PlayConfig) { play.AllowedOrigins = []string{"http://play.example.org:80"} },
+		func(play *PlayConfig) { play.AllowedOrigins = []string{"http://play.example.org:"} },
+		func(play *PlayConfig) { play.AllowedOrigins = make([]string, 33) },
+	} {
+		invalid := Default()
+		mutate(&invalid.Play)
+		if err := invalid.Validate(); err == nil {
+			t.Errorf("setting %d was accepted", index)
+		}
+	}
+}
+
+func TestShowsWhatIsInForce(t *testing.T) {
+	t.Parallel()
+	shown, err := json.Marshal(Default().Redacted())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"http://localhost:13327"`, `"login_timeout":"30s"`, `"write_timeout":"10s"`, `"max_connections":1000`} {
+		if !strings.Contains(string(shown), want) {
+			t.Error(want, "is missing in", string(shown))
+		}
 	}
 }

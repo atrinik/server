@@ -15,7 +15,7 @@ jq '.modules += [{
   "name": "example.com/windows-only",
   "license": "MIT",
   "source": "https://example.com/windows-only"
-}]' "${fixture}/policy/dependencies.json" >"${fixture}/policy/dependencies.next.json"
+}] | .modules |= map(del(.reviewed_sum))' "${fixture}/policy/dependencies.json" >"${fixture}/policy/dependencies.next.json"
 mv "${fixture}/policy/dependencies.next.json" "${fixture}/policy/dependencies.json"
 jq -r '.modules[].name | select(. != "example.com/windows-only")' \
   "${fixture}/policy/dependencies.json" >"${fixture}/modules.txt"
@@ -43,6 +43,10 @@ if [[ "$*" == *'.Version'* ]]; then
   echo "dependency policy requested a module version" >&2
   exit 1
 fi
+if [[ "${2:-}" == "-m" ]]; then
+  printf '%s\n' "${MOCK_MODULE_SUM:-}"
+  exit 0
+fi
 cat modules.txt
 if [[ "${GOOS:-}" == "windows" ]]; then
   cat windows-modules.txt
@@ -57,7 +61,7 @@ if [[ "${1:-}" != "report" ]]; then
   exit 1
 fi
 jq -r --arg override "${MOCK_LICENSE_OVERRIDE:-}" \
-  '.modules[] | [.name, .source, (if $override == "" then .license else $override end)] | @csv' \
+  '.modules[] | [.name, .source, (if $override == "" then (.license | split(" AND ")[0]) else $override end)] | @csv' \
   policy/dependencies.json \
   | tr -d '"'
 EOF
@@ -79,6 +83,28 @@ fixture_path="${fixture}/bin:${PATH}"
     exit 1
   fi
   grep -Fq 'reciprocal dependency license is not approved' <<<"${output}"
+
+  if output=$(PATH="${fixture_path}" MOCK_LICENSE_OVERRIDE=Unknown \
+      tools/check-dependencies.sh 2>&1); then
+    echo "unknown dependency license unexpectedly passed" >&2
+    exit 1
+  fi
+  grep -Fq 'unapproved or unknown license: Unknown' <<<"${output}"
+
+  # A reviewed module passes, but only with the content that was reviewed.
+  cp policy/dependencies.json policy/original.json
+  jq '.modules |= map(.reviewed_sum = "h1:reviewed")' policy/original.json >policy/dependencies.json
+  PATH="${fixture_path}" MOCK_MODULE_SUM=h1:reviewed MOCK_LICENSE_OVERRIDE=Unknown \
+    tools/check-dependencies.sh
+  for license in Unknown MIT; do
+    if output=$(PATH="${fixture_path}" MOCK_MODULE_SUM=h1:changed MOCK_LICENSE_OVERRIDE=${license} \
+        tools/check-dependencies.sh 2>&1); then
+      echo "changed reviewed dependency unexpectedly passed" >&2
+      exit 1
+    fi
+    grep -Fq 'dependency has changed since its licenses were reviewed' <<<"${output}"
+  done
+  mv policy/original.json policy/dependencies.json
 
   jq '.modules += [{
     "name": "github.com/atrinik/classic/bridge",

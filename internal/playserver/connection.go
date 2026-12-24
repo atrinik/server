@@ -1,0 +1,485 @@
+package playserver
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"math"
+	"net/netip"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	playv1alpha1 "github.com/atrinik/protocol/gen/go/atrinik/play/v1alpha1"
+	"github.com/atrinik/protocol/play"
+	"github.com/atrinik/server/internal/accounts"
+	"github.com/atrinik/server/internal/limit"
+	"github.com/atrinik/server/internal/session"
+	"github.com/coder/websocket"
+)
+
+// knownFeatures are what this server can do beyond what every browser knows.
+var knownFeatures []playv1alpha1.Feature
+
+// ending is why a connection ends. With a goodbye the browser is told.
+type ending struct {
+	reason  string // the label in the metrics
+	goodbye playv1alpha1.Goodbye_Reason
+}
+
+var (
+	endBroken       = &ending{reason: "broken"}
+	endClosed       = &ending{reason: "closed"}
+	endSilence      = &ending{reason: "silence"}
+	endSlow         = &ending{reason: "slow"}
+	endTakenOver    = &ending{"taken-over", playv1alpha1.Goodbye_REASON_TAKEN_OVER}
+	endShuttingDown = &ending{"shutting-down", playv1alpha1.Goodbye_REASON_SHUTTING_DOWN}
+	endServerFull   = &ending{"server-full", playv1alpha1.Goodbye_REASON_SERVER_FULL}
+	endLoginTimeout = &ending{"login-timeout", playv1alpha1.Goodbye_REASON_LOGIN_TIMEOUT}
+	endBadMessage   = &ending{"bad-message", playv1alpha1.Goodbye_REASON_BAD_MESSAGE}
+	endTooMany      = &ending{"too-many-messages", playv1alpha1.Goodbye_REASON_TOO_MANY_MESSAGES}
+)
+
+// incoming is one message that was read, or why reading has ended.
+type incoming struct {
+	message *playv1alpha1.ClientMessage
+	end     *ending
+}
+
+var errFlood = errors.New("too much arrived")
+
+// connection is one browser. Its own goroutine decides everything; a second
+// one only reads, one message ahead, so that nothing piles up.
+type connection struct {
+	server *Server
+	source netip.Prefix
+	line   *countedConn
+	socket *websocket.Conn
+
+	// ctx closes the line at once. The library's own ways to close can wait
+	// for the browser, and one of them without an end.
+	ctx    context.Context
+	cancel context.CancelFunc
+	// keepLine leaves the line to the HTTP server when ctx ends.
+	keepLine func() bool
+	// open ends when nothing more can be read.
+	open     context.Context
+	readEnds context.CancelFunc
+
+	messages chan incoming
+	done     chan struct{} // closed when nobody takes messages any more
+	limit    atomic.Int64  // bytes in a message
+	heard    atomic.Int64  // when, since started
+	started  time.Time
+	flooded  atomic.Bool
+	closing  atomic.Bool
+
+	// Usually only one goroutine reads. While the connection closes, both may.
+	rateMu sync.Mutex
+	rate   limit.Bucket
+
+	greeted       bool
+	seat          *session.Seat
+	tokenReceived bool
+	waiting       bool // counted as not yet logged in
+}
+
+func newConnection(server *Server, source netip.Prefix, line *countedConn) *connection {
+	limits := server.options.Limits
+	connection := &connection{
+		server: server, source: source, line: line, started: time.Now(),
+		messages: make(chan incoming), done: make(chan struct{}),
+		rate: limit.Bucket{Burst: float64(limits.MessageBurst), PerSecond: float64(limits.MessagesPerSecond)},
+	}
+	connection.ctx, connection.cancel = context.WithCancel(server.base)
+	connection.open, connection.readEnds = context.WithCancel(connection.ctx)
+	connection.keepLine = context.AfterFunc(connection.ctx, func() { _ = line.Close() })
+
+	// A message in many or empty parts counts once, so bytes are limited too:
+	// to what the allowed messages need at their largest. Reads never overlap.
+	largest := float64(limits.MessageBytes + frameBytes)
+	bytes := limit.Bucket{Burst: float64(limits.MessageBurst) * largest, PerSecond: float64(limits.MessagesPerSecond) * largest}
+	late := 0
+	received := func(count int) error {
+		if connection.closing.Load() {
+			// What was on its way is let in, so that the goodbye arrives.
+			if late += count; late > lateBytes {
+				return errFlood
+			}
+			return nil
+		}
+		if _, ok := bytes.TakeMany(float64(count), time.Now()); ok {
+			return nil
+		}
+		if !connection.flooded.Swap(true) {
+			server.limited("bytes")
+		}
+		return errFlood
+	}
+	line.received.Store(&received)
+	connection.limit.Store(play.MinimumClientMessageBytes)
+	return connection
+}
+
+func (connection *connection) serve() {
+	defer func() { _ = connection.socket.CloseNow() }()
+	defer connection.cancel() // First, so that nothing waits for the browser.
+	finish := sync.OnceFunc(func() {
+		close(connection.done)
+		if connection.seat != nil {
+			connection.seat.Leave()
+		}
+	})
+	defer finish()
+	server := connection.server
+	connection.socket.SetReadLimit(-1) // read checks the size, to be able to answer.
+
+	end := connection.admit()
+	if end == nil {
+		defer server.connections.Leave(connection.source)
+		defer connection.stopWaiting()
+		server.count("atrinik_connections_total", 1, "result", "accepted")
+		go connection.read()
+		end = connection.run()
+		if end == endBroken && connection.flooded.Load() {
+			end = endTooMany // The flood ended the line while something was being sent.
+		}
+	} else {
+		server.count("atrinik_connections_total", 1, "result", "rejected")
+	}
+	finish() // Before the goodbye, which can take a while.
+	server.count("atrinik_connections_ended_total", 1, "way", "websocket", "reason", end.reason)
+	if end.goodbye != 0 && connection.send(&playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Goodbye{
+		Goodbye: &playv1alpha1.Goodbye{Reason: end.goodbye}}}) == nil {
+		// Closing in order lets the goodbye arrive before the end.
+		connection.closing.Store(true)
+		giveUp := time.AfterFunc(goodbyeTime, connection.cancel)
+		defer giveUp.Stop()
+		_ = connection.socket.Close(websocket.StatusNormalClosure, "")
+	}
+}
+
+func (connection *connection) admit() *ending {
+	server := connection.server
+	inAll, forSource := server.connections.Enter(connection.source)
+	if !inAll {
+		server.limited("connections")
+		return endServerFull
+	}
+	if !forSource {
+		server.limited("connections-per-address")
+		return endServerFull
+	}
+	if _, forSource := server.waiting.Enter(connection.source); !forSource {
+		server.connections.Leave(connection.source)
+		server.limited("waiting-per-address")
+		return endServerFull
+	}
+	connection.waiting = true
+	return nil
+}
+
+func (connection *connection) stopWaiting() {
+	if connection.waiting {
+		connection.waiting = false
+		connection.server.waiting.Leave(connection.source)
+	}
+}
+
+// read passes on complete, checked messages until one is not.
+func (connection *connection) read() {
+	defer connection.server.contain()
+	defer close(connection.messages)
+	defer connection.readEnds()
+	for {
+		message, end := connection.readOne()
+		if end != nil {
+			connection.readEnds()
+		}
+		select {
+		case connection.messages <- incoming{message, end}:
+		case <-connection.done:
+			return
+		}
+		if end != nil {
+			return
+		}
+	}
+}
+
+func (connection *connection) readOne() (*playv1alpha1.ClientMessage, *ending) {
+	server := connection.server
+	kind, reader, err := connection.socket.Reader(connection.ctx)
+	if err != nil {
+		return nil, connection.readFailed(err)
+	}
+	maximum := connection.limit.Load()
+	data, err := io.ReadAll(io.LimitReader(reader, maximum+1))
+	if err != nil {
+		return nil, connection.readFailed(err)
+	}
+	if !connection.allowed() {
+		return nil, endTooMany
+	}
+	server.count("atrinik_packet_bytes_total", len(data), "direction", "in")
+	message, err := play.DecodeClient(data, int(maximum))
+	if err != nil || kind != websocket.MessageBinary {
+		server.count("atrinik_packets_total", 1, "direction", "in", "result", "rejected")
+		if errors.Is(err, play.ErrTooLarge) {
+			server.count("atrinik_protocol_rejects_total", 1, "reason", "over-limit")
+			server.limited("message-size")
+		} else {
+			server.count("atrinik_protocol_rejects_total", 1, "reason", "malformed")
+		}
+		return nil, endBadMessage
+	}
+	server.count("atrinik_packets_total", 1, "direction", "in", "result", "accepted")
+	connection.heard.Store(int64(time.Since(connection.started)))
+	return message, nil
+}
+
+func (connection *connection) readFailed(err error) *ending {
+	switch {
+	case connection.flooded.Load():
+		return endTooMany
+	case websocket.CloseStatus(err) != -1:
+		return endClosed
+	default:
+		return endBroken
+	}
+}
+
+// allowed counts one message.
+func (connection *connection) allowed() bool {
+	connection.rateMu.Lock()
+	defer connection.rateMu.Unlock()
+	if _, ok := connection.rate.Take(time.Now()); ok {
+		return true
+	}
+	connection.server.limited("messages")
+	return false
+}
+
+// control counts a WebSocket ping or pong like a message, because each costs
+// work too. Browsers send none by themselves. The library calls it while it
+// reads, and only ending the socket stops it from reading on.
+func (connection *connection) control() bool {
+	if connection.flooded.Load() {
+		return false
+	}
+	if !connection.allowed() {
+		connection.flooded.Store(true)
+		connection.cancel()
+		return false
+	}
+	return true
+}
+
+func (connection *connection) run() *ending {
+	server, limits := connection.server, connection.server.options.Limits
+	login := time.NewTimer(limits.Login)
+	defer login.Stop()
+	silence := time.NewTimer(limits.Silence)
+	silence.Stop() // Before its hello the browser does not know this limit.
+	defer silence.Stop()
+	alive := time.NewTicker(limits.AliveEvery)
+	defer alive.Stop()
+	var number uint32
+	for {
+		var taken <-chan struct{}
+		if connection.seat != nil {
+			taken = connection.seat.Taken()
+		}
+		var end *ending
+		select {
+		case <-server.stopping:
+			return endShuttingDown
+		case <-taken:
+			return endTakenOver
+		case <-login.C:
+			if connection.seat == nil {
+				return endLoginTimeout
+			}
+		case <-silence.C:
+			quiet := time.Since(connection.started) - time.Duration(connection.heard.Load())
+			if quiet >= limits.Silence {
+				return endSilence
+			}
+			silence.Reset(limits.Silence - quiet)
+		case <-alive.C:
+			if connection.greeted {
+				number++
+				end = connection.send(&playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_AliveCheck{
+					AliveCheck: &playv1alpha1.AliveCheck{Number: number}}})
+			}
+		case next, ok := <-connection.messages:
+			switch {
+			case !ok:
+				return endBroken
+			case next.end != nil:
+				return next.end
+			}
+			greeted := connection.greeted
+			end = connection.handle(next.message)
+			if !greeted && connection.greeted {
+				login.Reset(limits.Login)
+				silence.Reset(limits.Silence)
+			}
+		}
+		if end != nil {
+			return end
+		}
+	}
+}
+
+func (connection *connection) handle(message *playv1alpha1.ClientMessage) *ending {
+	if hello := message.GetHello(); !connection.greeted {
+		if hello == nil {
+			return connection.unexpected()
+		}
+		return connection.greet(hello)
+	}
+	switch kind := message.GetMessage().(type) {
+	case nil: // a kind that this server does not know
+	case *playv1alpha1.ClientMessage_Alive: // It was heard; that is all.
+	case *playv1alpha1.ClientMessage_Login:
+		if connection.seat != nil {
+			return connection.unexpected()
+		}
+		return connection.login(kind.Login)
+	case *playv1alpha1.ClientMessage_Resume:
+		if connection.seat != nil {
+			return connection.unexpected()
+		}
+		return connection.resume(kind.Resume)
+	case *playv1alpha1.ClientMessage_TokenReceived:
+		if connection.seat == nil || connection.tokenReceived {
+			return connection.unexpected()
+		}
+		connection.tokenReceived = true
+		connection.seat.TokenReceived()
+	default:
+		return connection.unexpected()
+	}
+	return nil
+}
+
+// unexpected ends a connection that sent a good message at the wrong time.
+func (connection *connection) unexpected() *ending {
+	connection.server.count("atrinik_protocol_rejects_total", 1, "reason", "unsupported")
+	return endBadMessage
+}
+
+func (connection *connection) greet(hello *playv1alpha1.ClientHello) *ending {
+	limits := connection.server.options.Limits
+	connection.greeted = true
+	connection.limit.Store(int64(limits.MessageBytes))
+	return connection.send(&playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Hello{Hello: &playv1alpha1.ServerHello{
+		Features: play.SharedFeatures(knownFeatures, hello.GetFeatures()),
+		Limits: &playv1alpha1.Limits{
+			MaxMessageBytes: uint32(limits.MessageBytes),
+			LoginSeconds:    uint32(limits.Login / time.Second),
+			SilenceSeconds:  uint32(limits.Silence / time.Second),
+			ResumeSeconds:   uint32(limits.Resume / time.Second),
+		},
+	}}})
+}
+
+func (connection *connection) login(login *playv1alpha1.Login) *ending {
+	server, now := connection.server, time.Now()
+	result := func(result string) { server.count("atrinik_logins_total", 1, "kind", "password", "result", result) }
+
+	// An attempt is counted before the password is checked, so that many at
+	// the same time cannot pass, and given back if it did not fail.
+	if wait, ok := server.failedSources.Take(connection.source, now); !ok {
+		server.limited("failed-logins-per-address")
+		result("over-limit")
+		return connection.refuse(playv1alpha1.LoginRefused_REASON_TOO_MANY_ATTEMPTS, wait)
+	}
+	name := loginName{connection.source, accounts.NameKey(login.GetName())}
+	if wait, ok := server.failedNames.Take(name, now); !ok {
+		server.failedSources.Return(connection.source)
+		server.limited("failed-logins-per-name")
+		result("over-limit")
+		return connection.refuse(playv1alpha1.LoginRefused_REASON_TOO_MANY_ATTEMPTS, wait)
+	}
+	character, err := server.options.Accounts.Authenticate(connection.open, login.GetName(), login.GetPassword())
+	server.observe("password-check", time.Since(now))
+	if errors.Is(err, accounts.ErrDenied) {
+		result("denied")
+		return connection.refuse(playv1alpha1.LoginRefused_REASON_WRONG_NAME_OR_PASSWORD, 0)
+	}
+	server.failedSources.Return(connection.source)
+	server.failedNames.Return(name)
+	switch {
+	case connection.open.Err() != nil:
+		// Nobody is there any more. Taking the character now could take it
+		// from the player, who has come back in the meantime.
+		return nil // The reason comes from the reader.
+	case err == nil:
+	case errors.Is(err, accounts.ErrBusy):
+		server.limited("password-checks")
+		result("over-limit")
+		return connection.refuse(playv1alpha1.LoginRefused_REASON_TOO_MANY_ATTEMPTS, 5*time.Second)
+	default:
+		result("error")
+		server.options.Logger.Event(connection.ctx, slog.LevelError, "network", "login.error", "a login could not be checked")
+		return connection.refuse(playv1alpha1.LoginRefused_REASON_UNSPECIFIED, 0)
+	}
+	result("accepted")
+	seat, token := server.sessions.Login(character)
+	return connection.sit(seat, token)
+}
+
+func (connection *connection) resume(resume *playv1alpha1.Resume) *ending {
+	server := connection.server
+	seat, token, err := server.sessions.Resume(session.Token(resume.GetToken()))
+	if err != nil {
+		server.count("atrinik_logins_total", 1, "kind", "token", "result", "denied")
+		return connection.refuse(playv1alpha1.LoginRefused_REASON_TOKEN_ENDED, 0)
+	}
+	server.count("atrinik_logins_total", 1, "kind", "token", "result", "accepted")
+	return connection.sit(seat, token)
+}
+
+func (connection *connection) sit(seat *session.Seat, token session.Token) *ending {
+	connection.seat = seat
+	connection.stopWaiting()
+	return connection.send(&playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_LoggedIn{
+		LoggedIn: &playv1alpha1.LoggedIn{Token: token[:]}}})
+}
+
+func (connection *connection) refuse(reason playv1alpha1.LoginRefused_Reason, wait time.Duration) *ending {
+	seconds := min(uint32(math.Ceil(wait.Seconds())), play.MaximumSeconds)
+	return connection.send(&playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_LoginRefused{
+		LoginRefused: &playv1alpha1.LoginRefused{Reason: reason, RetrySeconds: seconds}}})
+}
+
+// send writes one message. Nothing waits behind it: until it is written, the
+// connection handles nothing else.
+func (connection *connection) send(message *playv1alpha1.ServerMessage) *ending {
+	server := connection.server
+	data, err := play.EncodeServer(message)
+	if err != nil {
+		server.count("atrinik_packets_total", 1, "direction", "out", "result", "rejected")
+		server.options.Logger.Event(connection.ctx, slog.LevelError, "network", "message.invalid", "the server made a message it may not send")
+		return &ending{reason: "internal-error"}
+	}
+	ctx, cancel := context.WithTimeout(connection.ctx, server.options.Limits.Write)
+	defer cancel()
+	if err := connection.socket.Write(ctx, websocket.MessageBinary, data); err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			server.limited("slow-browser")
+			return endSlow
+		}
+		return endBroken
+	}
+	server.count("atrinik_packets_total", 1, "direction", "out", "result", "accepted")
+	server.count("atrinik_packet_bytes_total", len(data), "direction", "out")
+	return nil
+}
+
+func (server *Server) observe(operation string, duration time.Duration) {
+	_ = server.options.Metrics.Observe("atrinik_operation_seconds", duration.Seconds(), map[string]string{"operation": operation})
+}
