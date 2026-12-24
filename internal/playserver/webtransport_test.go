@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -326,9 +327,13 @@ func TestFloodOfStreams(t *testing.T) {
 }
 
 func (harness *harness) dialQUIC(address string) (*quic.Conn, error) {
+	return harness.dialQUICWith(address, clientQUIC())
+}
+
+func (harness *harness) dialQUICWith(address string, settings *quic.Config) (*quic.Conn, error) {
 	ctx, cancel := context.WithTimeout(harness.Context(), time.Second)
 	defer cancel()
-	return quic.DialAddr(ctx, address, &tls.Config{InsecureSkipVerify: true, NextProtos: []string{http3.NextProtoH3}}, clientQUIC())
+	return quic.DialAddr(ctx, address, &tls.Config{InsecureSkipVerify: true, NextProtos: []string{http3.NextProtoH3}}, settings)
 }
 
 // Whoever never hears the server's answer may have forged its address. The
@@ -336,6 +341,18 @@ func (harness *harness) dialQUIC(address string) (*quic.Conn, error) {
 func TestForgedAddressesTakeNoPlace(t *testing.T) {
 	t.Parallel()
 	harness := start(t, nil)
+	// Somebody who has been here before gets no exception.
+	settings := clientQUIC()
+	settings.TokenStore = quic.NewLRUTokenStore(1, 200)
+	for range 3 {
+		line, err := harness.dialQUICWith(harness.udpAddress, settings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(50 * time.Millisecond) // The token comes after the handshake.
+		_ = line.CloseWithError(0, "")
+	}
+	harness.waitFor("they are gone", func() bool { return harness.server.sockets.Count() == 0 })
 	relay := newRelay(t, harness.udpAddress, func(toServer bool) []time.Duration {
 		if toServer {
 			return asIs(toServer)
@@ -345,7 +362,7 @@ func TestForgedAddressesTakeNoPlace(t *testing.T) {
 	done := make(chan struct{})
 	for range 100 {
 		go func() {
-			_, _ = harness.dialQUIC(relay.address())
+			_, _ = harness.dialQUICWith(relay.address(), settings)
 			done <- struct{}{}
 		}()
 	}
@@ -453,17 +470,90 @@ func TestSessionsThatSayNothing(t *testing.T) {
 
 func TestPageThatDoesNotReadItsStream(t *testing.T) {
 	t.Parallel()
-	harness := start(t, func(limits *Limits) { limits.Write = time.Second }).over(overTransport)
-	harness.window = 8
-	begun := time.Now()
-	client, _, err := harness.dialTransport(testOrigin, nil)
+	harness := start(t, nil).over(overTransport)
+	packets, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	client.stream.CancelRead(0) // It would grow the window.
-	harness.waitFor("it ends", func() bool { return harness.server.sockets.Count() == 0 })
-	if took := time.Since(begun); took > goodbyeTime+5*time.Second {
-		t.Fatal(took)
+	listening, err := harness.server.listenQUIC(packets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listening.close()
+	const patience = 500 * time.Millisecond
+	type result struct {
+		err  error
+		took time.Duration
+	}
+	sent := make(chan result, 1)
+	listening.library.H3.Handler = http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		session, err := listening.library.Upgrade(response, request)
+		if err != nil {
+			sent <- result{err: err}
+			return
+		}
+		stream, err := session.AcceptStream(t.Context())
+		if err != nil {
+			sent <- result{err: err}
+			return
+		}
+		begun := time.Now()
+		err = (&streamWay{stream: stream}).send(outgoing{data: make([]byte, 8<<10)}, patience)
+		sent <- result{err, time.Since(begun)}
+	})
+	go listening.serve()
+	harness.udpAddress, harness.window, harness.deaf = packets.LocalAddr().String(), 8, true
+	if _, _, err := harness.dialTransport(testOrigin, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-sent; !errors.Is(got.err, errSlow) || got.took < patience || got.took > patience+2*time.Second {
+		t.Fatal(got.err, got.took)
+	}
+}
+
+// What the line itself needs is not taken from what the messages may.
+func TestSmallestLimitsAllowPlaying(t *testing.T) {
+	bothWays(t, func(t *testing.T, way string) {
+		harness := start(t, func(limits *Limits) { limits.MessagesPerSecond, limits.MessageBurst = 5, 1 }).over(way)
+		browser := harness.connect()
+		time.Sleep(1200 * time.Millisecond) // The first count comes after a second.
+		browser.send(hello(featureWorld, playv1alpha1.Feature_FEATURE_WALKING))
+		browser.next()
+		time.Sleep(300 * time.Millisecond)
+		browser.login("one")
+		time.Sleep(300 * time.Millisecond)
+		browser.arrives()
+		go func() {
+			for last := uint32(1); last <= 60; last++ {
+				_ = browser.sendBytes(websocket.MessageBinary, encoded(t, walkSouth(last)))
+				time.Sleep(game.TickTime)
+			}
+		}()
+		browser.walked(60)
+	})
+}
+
+func TestRequestThatIsNotWebTransport(t *testing.T) {
+	t.Parallel()
+	harness := start(t, nil)
+	line, err := harness.dialQUIC(harness.udpAddress)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := (&http3.Transport{EnableDatagrams: true}).NewClientConn(line)
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodConnect, "https://"+harness.udpAddress+Path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Proto = "other"
+	request.Header.Set("Origin", testOrigin)
+	response, err := client.RoundTrip(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusBadRequest {
+		t.Fatal(response.Status)
 	}
 }
 

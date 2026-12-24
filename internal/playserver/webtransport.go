@@ -23,8 +23,9 @@ import (
 )
 
 const (
-	// openTime is how long a browser may take from its first packet until its
-	// stream is there. Whoever has none by then only holds a place.
+	// openTime is how long a browser may take from the end of the handshake
+	// until its stream is there. Whoever has none by then only holds a place.
+	// The handshake may pause for as long, and takes twice as long at most.
 	openTime = 5 * time.Second
 
 	// What may arrive before it is read. The library would allow megabytes.
@@ -40,6 +41,10 @@ const (
 	// packetBytes is what each packet counts beside its content, because small
 	// ones cost work too.
 	packetBytes = 64
+
+	// spareBytes a second are for the handshake and for packets that only
+	// confirm others or carry steps.
+	spareBytes = 32 << 10
 )
 
 // quicListener is where browsers connect with WebTransport.
@@ -58,7 +63,9 @@ func (server *Server) listenQUIC(packets net.PacketConn) (*quicListener, error) 
 		// The sender of a first packet can be forged. So everybody first proves
 		// that answers reach them, before anything is kept or counted.
 		VerifySourceAddress: func(net.Addr) bool { return true },
-		ConnContext:         listening.enter,
+		// The library lets whoever has been here skip that for a day.
+		MaxTokenAge: time.Nanosecond,
+		ConnContext: listening.enter,
 	}
 	// The library's messages contain addresses.
 	silent := slog.New(slog.DiscardHandler)
@@ -192,6 +199,7 @@ func (server *Server) serveWebTransport(response http.ResponseWriter, request *h
 	}
 	session, err := line.library.Upgrade(response, request)
 	if err != nil {
+		http.Error(response, "this is not WebTransport with datagrams", http.StatusBadRequest)
 		server.count("atrinik_connections_total", 1, "result", "rejected")
 		return
 	}
@@ -203,12 +211,12 @@ func (server *Server) serveWebTransport(response http.ResponseWriter, request *h
 		server.count("atrinik_connections_total", 1, "result", "rejected")
 		return
 	}
-	connection := newConnection(server, source, &line.arrivals, line.cut)
+	connection := newConnection(server, source, &line.arrivals, spareBytes, line.cut)
 	defer connection.cancel()
 	way := &streamWay{
 		line: line, session: session, stream: stream, reader: bufio.NewReaderSize(stream, 512),
 		hasNews: make(chan struct{}, 1),
-		dropped: func(count int) { server.count("atrinik_positions_dropped_total", count) },
+		dropped: func(count int) { server.count("atrinik_position_datagrams_dropped_total", count) },
 	}
 	go way.sendLatest(connection.ctx)
 	connection.way = way

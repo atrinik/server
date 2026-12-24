@@ -118,7 +118,7 @@ func DefaultRegistry() *Registry {
 		{Name: "atrinik_pieces_listed_total", Help: "Pieces of the world that players were told of", Unit: "pieces", Kind: Counter},
 		{Name: "atrinik_piece_requests_total", Help: "Requests for pieces of the world", Unit: "requests", Kind: Counter, Labels: map[string][]string{"result": {"accepted", "not-found", "over-limit", "rejected"}}},
 		{Name: "atrinik_piece_bytes_total", Help: "Bytes of pieces that were sent", Unit: "bytes", Kind: Counter},
-		{Name: "atrinik_positions_dropped_total", Help: "Messages with positions left out because the network took no more", Unit: "messages", Kind: Counter},
+		{Name: "atrinik_position_datagrams_dropped_total", Help: "Messages with positions left out because the network took no more", Unit: "messages", Kind: Counter},
 		{Name: "atrinik_queue_drops_total", Help: "Rejected bounded queue submissions", Unit: "commands", Kind: Counter, Labels: map[string][]string{"queue": {"simulation", "storage", "telemetry"}}},
 		{Name: "atrinik_map_loads_total", Help: "Map load outcomes", Unit: "maps", Kind: Counter, Labels: map[string][]string{"result": {"accepted", "rejected"}}},
 		{Name: "atrinik_saves_total", Help: "Persistence outcomes", Unit: "transactions", Kind: Counter, Labels: map[string][]string{"result": {"committed", "rolled-back"}}},

@@ -360,7 +360,7 @@ func (server *Server) servePlay(response http.ResponseWriter, request *http.Requ
 		http.Error(response, "unknown connection", http.StatusInternalServerError)
 		return
 	}
-	connection := newConnection(server, source, &line.arrivals, func() { _ = line.Close() })
+	connection := newConnection(server, source, &line.arrivals, 0, func() { _ = line.Close() })
 	defer connection.cancel()
 	socket, err := websocket.Accept(response, request, &websocket.AcceptOptions{
 		InsecureSkipVerify: true, // The origin was checked above, more strictly.

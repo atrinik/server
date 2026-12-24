@@ -133,7 +133,9 @@ func (harness *harness) dialTransport(origin string, trusted *x509.Certificate) 
 	if _, err := client.stream.Write(nil); err != nil { // Or the server would not hear of it yet.
 		return nil, response, err
 	}
-	go client.listen()
+	if !harness.deaf {
+		go client.listen()
+	}
 	go client.catch()
 	return client, response, nil
 }

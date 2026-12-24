@@ -136,7 +136,7 @@ within 3 seconds. It remembers that for the rest of the visit.
 Settled when it was built:
 
 - The browser opens the one stream, in both directions, and sends its hello on it at once. The server cuts a
-  connection that has none after 5 seconds.
+  connection that has none 5 seconds after the handshake.
 - A message of one kind in the place of the other ends the connection. One that is not known is ignored, as on a WebSocket.
 - After a goodbye the server ends its side of the stream, and the page closes the connection.
 - `/v1/info` has `"webtransport": {"certificate_sha256": [...]}`: the certificate in use and the next one, in hexadecimal digits.

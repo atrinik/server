@@ -11,6 +11,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/atrinik/server/internal/frame"
 	"github.com/coder/websocket"
 	"github.com/quic-go/quic-go"
+	"github.com/quic-go/quic-go/http3"
 	"github.com/quic-go/webtransport-go"
 )
 
@@ -38,10 +40,11 @@ const (
 )
 
 var (
-	errBroke       = errors.New("the connection broke")
-	errUnreachable = errors.New("the server cannot be reached")
-	errOtherPage   = errors.New("the server does not let this page connect; see its -allow-origin")
-	errNotOffered  = errors.New("the server does not offer WebTransport")
+	errBroke            = errors.New("the connection broke")
+	errUnreachable      = errors.New("the server cannot be reached")
+	errOtherPage        = errors.New("the server does not let this page connect; see its -allow-origin")
+	errOtherCertificate = errors.New("this is another certificate than the server announced")
+	errNotOffered       = errors.New("the server does not offer WebTransport")
 )
 
 // connect opens a line. If no way was asked for, it does as browsers do, and
@@ -158,17 +161,38 @@ func (client *client) askForTransport(ctx context.Context) (*tls.Config, error) 
 	}
 	settings := &tls.Config{MinVersion: tls.VersionTLS13}
 	if known := info.WebTransport.CertificateSHA256; len(known) > 0 {
-		// No authority knows this certificate; its fingerprint is compared instead.
-		settings.InsecureSkipVerify = true
-		settings.VerifyPeerCertificate = func(certificates [][]byte, _ [][]*x509.Certificate) error {
-			fingerprint := sha256.Sum256(certificates[0])
-			if !slices.Contains(known, hex.EncodeToString(fingerprint[:])) {
-				return errors.New("this is another certificate")
-			}
-			return nil
+		address, err := url.Parse(client.address)
+		if err != nil {
+			return nil, errUnreachable
+		}
+		if settings.RootCAs, err = trustOnly(ctx, address.Host, known); err != nil {
+			return nil, err
 		}
 	}
 	return settings, nil
+}
+
+// trustOnly returns the server's certificate if its fingerprint is known. No
+// authority vouches for it, so a first connection without trust fails, and
+// that shows the certificate.
+func trustOnly(ctx context.Context, address string, known []string) (*x509.CertPool, error) {
+	settings := &tls.Config{MinVersion: tls.VersionTLS13, NextProtos: []string{http3.NextProtoH3}, RootCAs: x509.NewCertPool()}
+	conn, err := quic.DialAddr(ctx, address, settings, nil)
+	if err == nil {
+		_ = conn.CloseWithError(0, "")
+		return nil, errOtherCertificate
+	}
+	refused, ok := errors.AsType[*tls.CertificateVerificationError](err)
+	if !ok || len(refused.UnverifiedCertificates) == 0 {
+		return nil, errUnreachable
+	}
+	fingerprint := sha256.Sum256(refused.UnverifiedCertificates[0].Raw)
+	if !slices.Contains(known, hex.EncodeToString(fingerprint[:])) {
+		return nil, errOtherCertificate
+	}
+	trusted := x509.NewCertPool()
+	trusted.AddCert(refused.UnverifiedCertificates[0])
+	return trusted, nil
 }
 
 func (line *transportLine) listen() {

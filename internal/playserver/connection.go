@@ -98,8 +98,10 @@ type connection struct {
 	waiting       bool        // counted as not yet logged in
 }
 
-// newConnection counts what arrives on a line and cuts it at the end.
-func newConnection(server *Server, source netip.Prefix, line *arrivals, cut func()) *connection {
+// newConnection counts what arrives on a line and cuts it at the end. Spare is
+// how many bytes the line itself may need in a second, beside the messages. If
+// there are any, what arrives is counted for a second at a time.
+func newConnection(server *Server, source netip.Prefix, line *arrivals, spare int, cut func()) *connection {
 	limits := server.options.Limits
 	connection := &connection{
 		server: server, source: source, started: time.Now(),
@@ -116,6 +118,10 @@ func newConnection(server *Server, source netip.Prefix, line *arrivals, cut func
 	// to what the allowed messages need at their largest. Reads never overlap.
 	largest := float64(limits.MessageBytes + frameBytes + recordBytes)
 	bytes := limit.Bucket{Burst: float64(limits.MessageBurst) * largest, PerSecond: float64(limits.MessagesPerSecond) * largest}
+	if spare > 0 {
+		bytes.PerSecond += float64(spare)
+		bytes.Burst += bytes.PerSecond
+	}
 	late := 0
 	received := func(count int) error {
 		if connection.closing.Load() {

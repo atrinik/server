@@ -96,6 +96,7 @@ type harness struct {
 	way        string
 	relay      *relay // for WebTransport, if there is one
 	window     uint64 // of its streams, if not the usual one
+	deaf       bool   // it never reads its stream
 	log        *lockedBuffer
 	fake       *fakeAccounts
 }

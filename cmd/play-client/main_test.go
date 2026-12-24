@@ -3,6 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
 	"strings"
@@ -15,6 +18,8 @@ import (
 	"github.com/atrinik/server/internal/observability"
 	"github.com/atrinik/server/internal/playserver"
 	"github.com/atrinik/server/internal/world"
+	"github.com/quic-go/quic-go"
+	"github.com/quic-go/quic-go/http3"
 )
 
 // The real accounts, the real server and the real client together.
@@ -133,6 +138,34 @@ func TestLogInCutTheLineAndComeBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := <-served; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTrustOnlyTheAnnouncedCertificate(t *testing.T) {
+	t.Parallel()
+	own, err := certificate.NewOwn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := quic.ListenAddr("127.0.0.1:0", &tls.Config{GetCertificate: own.Get, NextProtos: []string{http3.NextProtoH3}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	address := listener.Addr().String()
+	announced := own.Fingerprints()
+	known := []string{hex.EncodeToString(announced[1][:]), hex.EncodeToString(announced[0][:])}
+	trusted, err := trustOnly(t.Context(), address, known)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := quic.DialAddr(t.Context(), address, &tls.Config{RootCAs: trusted, NextProtos: []string{http3.NextProtoH3}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.CloseWithError(0, "")
+	if _, err := trustOnly(t.Context(), address, known[:1]); !errors.Is(err, errOtherCertificate) {
 		t.Fatal(err)
 	}
 }
