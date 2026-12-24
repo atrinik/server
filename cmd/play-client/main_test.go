@@ -148,7 +148,7 @@ func TestTrustOnlyTheAnnouncedCertificate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := quic.ListenAddr("127.0.0.1:0", &tls.Config{GetCertificate: own.Get, NextProtos: []string{http3.NextProtoH3}}, nil)
+	listener, err := quic.ListenAddr("127.0.0.2:0", &tls.Config{GetCertificate: own.Get, NextProtos: []string{http3.NextProtoH3}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestTrustOnlyTheAnnouncedCertificate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, err := quic.DialAddr(t.Context(), address, &tls.Config{RootCAs: trusted, NextProtos: []string{http3.NextProtoH3}}, nil)
+	conn, err := quic.DialAddr(t.Context(), address, trusted, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

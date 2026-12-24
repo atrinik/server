@@ -165,17 +165,15 @@ func (client *client) askForTransport(ctx context.Context) (*tls.Config, error) 
 		if err != nil {
 			return nil, errUnreachable
 		}
-		if settings.RootCAs, err = trustOnly(ctx, address.Host, known); err != nil {
-			return nil, err
-		}
+		return trustOnly(ctx, address.Host, known)
 	}
 	return settings, nil
 }
 
-// trustOnly returns the server's certificate if its fingerprint is known. No
+// trustOnly trusts the server's certificate if its fingerprint is known. No
 // authority vouches for it, so a first connection without trust fails, and
 // that shows the certificate.
-func trustOnly(ctx context.Context, address string, known []string) (*x509.CertPool, error) {
+func trustOnly(ctx context.Context, address string, known []string) (*tls.Config, error) {
 	settings := &tls.Config{MinVersion: tls.VersionTLS13, NextProtos: []string{http3.NextProtoH3}, RootCAs: x509.NewCertPool()}
 	conn, err := quic.DialAddr(ctx, address, settings, nil)
 	if err == nil {
@@ -190,9 +188,10 @@ func trustOnly(ctx context.Context, address string, known []string) (*x509.CertP
 	if !slices.Contains(known, hex.EncodeToString(fingerprint[:])) {
 		return nil, errOtherCertificate
 	}
-	trusted := x509.NewCertPool()
-	trusted.AddCert(refused.UnverifiedCertificates[0])
-	return trusted, nil
+	settings.RootCAs.AddCert(refused.UnverifiedCertificates[0])
+	// It is always for this name, but the server may listen at 127.0.0.2.
+	settings.ServerName = "localhost"
+	return settings, nil
 }
 
 func (line *transportLine) listen() {

@@ -514,7 +514,10 @@ func TestPageThatDoesNotReadItsStream(t *testing.T) {
 // What the line itself needs is not taken from what the messages may.
 func TestSmallestLimitsAllowPlaying(t *testing.T) {
 	bothWays(t, func(t *testing.T, way string) {
-		harness := start(t, func(limits *Limits) { limits.MessagesPerSecond, limits.MessageBurst = 5, 1 }).over(way)
+		harness := start(t, func(limits *Limits) {
+			limits.MessagesPerSecond, limits.MessageBurst = 5, 1
+			limits.AliveEvery = longTime // Its answers would count too.
+		}).over(way)
 		browser := harness.connect()
 		time.Sleep(1200 * time.Millisecond) // The first count comes after a second.
 		browser.send(hello(featureWorld, playv1alpha1.Feature_FEATURE_WALKING))
