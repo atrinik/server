@@ -336,6 +336,12 @@ someone has looked at the list.
 Creatures, items, players, chests, levers, doors and everything that differs from a
 piece are sent while in sight:
 
+- **Exits that take players along by themselves** are said to be such (`Tile.takes_along`), so that a
+  clicked way does not lead over them by accident. The player has to have had the exit's own tile in
+  sight, not only one beside it, with nothing on it that stops sight, such as a closed door. Then it
+  stays told until its chunk or the plane is left behind. The server says nothing of hidden exits, of
+  those in walls that let people pass or in rooms not found yet, and never where one leads. The pieces
+  do not say it, because they tell of a whole chunk at once.
 - **In sight** means within 18 tiles and not behind a wall or closed door, checked from
   one centre to the other. If you see someone, they see you. Another level counts only
   where nothing lies between. A door or barrier also counts as seen when an open tile beside
@@ -366,6 +372,7 @@ Someone with a changed client can see everything the server has sent. So:
 | The layout of ordinary rooms within 64 tiles, before entering | That there are hidden rooms, except for a dark gap in a building or cave, which could as well be solid rock |
 | Everything about what is in sight | Creatures, players or items out of sight, or how many there are |
 | Whether a door or tile in sight lets them pass | Which key or rank it needs |
+| Whether a visible exit works by itself, once they have seen it | Where it leads, or that there is a hidden exit |
 | | Whether someone who is out of sight walked away or logged out |
 
 To keep it that way: numbers for live things are given out for each player anew and
@@ -440,7 +447,9 @@ says where the player now is. If the pieces are there, as with stairs in a house
 picture goes on; otherwise it fades until they are.
 
 **Clicking on a place** lets the browser find the way over the pieces it has and walk
-there with ordinary steps. The server needs no path finding for players.
+there with ordinary steps. The server needs no path finding for players. The way leads round the exits that the
+server has marked, unless the player clicked on one. If an exit on the way is marked only while walking,
+the browser looks for another way.
 
 **Players who meet** pass through each other. Two who stand still closer than 0.6 tiles
 are moved apart slowly, never into a wall or a secret passage or down a ledge, and for at most five
