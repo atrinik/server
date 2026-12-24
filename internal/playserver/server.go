@@ -37,9 +37,10 @@ const (
 	spareAddressConnections = 64
 
 	// Files of the page being sent at once. Slow browsers can take long, and
-	// must leave room for whoever wants to play. A page asks for about 30.
+	// must leave room for whoever wants to play. A page asks for about 30, and
+	// friends in one home share an address.
 	pageDownloads        = spareConnections / 2
-	addressPageDownloads = 64
+	addressPageDownloads = 128
 
 	rememberedKeys = 16_384
 

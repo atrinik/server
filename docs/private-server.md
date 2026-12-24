@@ -72,7 +72,7 @@ mv "$to/privkey.pem.new" "$to/privkey.pem"
 Run it once by hand for the certificate that is already there:
 
 ```sh
-sudo RENEWED_LINEAGE=/etc/letsencrypt/live/play.example.org /etc/letsencrypt/renewal-hooks/deploy/atrinik
+sudo env RENEWED_LINEAGE=/etc/letsencrypt/live/play.example.org /etc/letsencrypt/renewal-hooks/deploy/atrinik
 ```
 
 The server looks once a minute and needs no restart. Its log says `certificate.renewed`, or

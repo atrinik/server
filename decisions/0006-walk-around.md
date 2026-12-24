@@ -418,6 +418,7 @@ flood does end it: 2,000 messages on top of 200 a second.
 | Messages from the browser, without steps | 20 a second, 40 at once |
 | Steps from the browser | 40 a second, 80 at once; the rest is ignored |
 | Requests for pieces and files of the page, one address | 500 at once, then 50 a second |
+| Files of the page being sent: in all / for one address | 512 / 128 |
 | Waiting for a slow browser | 256 KiB of ordered messages, or 10 s without progress |
 | Nothing heard | 15 s. The server asks every 5 s and the browser answers, because browsers slow down the clocks of pages in the background |
 
