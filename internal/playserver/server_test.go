@@ -858,7 +858,7 @@ func TestRefusesToListenForOthers(t *testing.T) {
 	}
 	defer packets.Close()
 	for _, webTransport := range []*WebTransport{nil, {Certificate: own.Get, Fingerprints: own.Fingerprints}} {
-		if err := New(Options{Limits: testLimits(), WebTransport: webTransport}).Serve(here, packets); err == nil {
+		if err := New(Options{Limits: testLimits(), WebTransport: webTransport, Metrics: observability.DefaultRegistry()}).Serve(here, packets); err == nil {
 			t.Fatal("listens for other computers")
 		}
 	}
