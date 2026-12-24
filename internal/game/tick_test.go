@@ -22,7 +22,7 @@ func BenchmarkTick(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	for name, players := range map[string]int{"1 player": 1, "100 players": 100} {
+	for name, players := range map[string]int{"2 players": 2, "100 players": 100, "500 players": 500} {
 		b.Run(name, func(b *testing.B) {
 			game := New(Options{World: places})
 			random := rand.New(rand.NewPCG(1, 2))
@@ -30,10 +30,13 @@ func BenchmarkTick(b *testing.B) {
 			for index := range visits {
 				visits[index] = game.Enter(session.Character(index+1), uint64(index+1))
 			}
-			game.Tick()
+			const spread = 1200 // They all begin on one spot.
 			took := make([]time.Duration, 0, b.N)
-			b.ResetTimer()
-			for number := range b.N {
+			for number := range spread + b.N {
+				if number == spread {
+					took = took[:0]
+					b.ResetTimer()
+				}
 				for index, visit := range visits {
 					if random.IntN(20) == 0 {
 						ways[index] = Direction{int8(random.IntN(255) - 127), int8(random.IntN(255) - 127)}

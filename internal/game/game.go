@@ -46,6 +46,7 @@ type Options struct {
 type Game struct {
 	options Options
 	walker  walk.Walker
+	pusher  walk.Walker // for those who stand too close together
 
 	mu       sync.Mutex
 	arrivals []func()
@@ -58,6 +59,10 @@ type Game struct {
 	doorsChanged bool
 	// mostTiles is how many tiles one update speaks of. The next has more.
 	mostTiles int
+	// mostOthers is how many come, stop or go in one update, each.
+	mostOthers int
+	// areas has everybody by where they are, in this tick.
+	areas map[area][]*character
 }
 
 // New creates a game with nobody in it.
@@ -66,7 +71,11 @@ func New(options Options) *Game {
 	if err != nil {
 		panic(err) // The values are written above.
 	}
-	return &Game{options: options, walker: walker, doors: make(map[*world.Spot]uint32), mostTiles: 512}
+	pusher, err := walk.New(walk.Body{Radius: BodyRadius, Speed: apartStep, MaxClimb: MaximumStep})
+	if err != nil {
+		panic(err)
+	}
+	return &Game{options: options, walker: walker, pusher: pusher, mostOthers: 200, areas: make(map[area][]*character), doors: make(map[*world.Spot]uint32), mostTiles: 512}
 }
 
 // Run is the loop. It ends with ctx.
@@ -110,8 +119,18 @@ func (game *Game) Tick() {
 	for _, character := range game.characters {
 		game.contain(character, game.walk)
 	}
+	game.gather()
+	for _, character := range game.characters {
+		game.contain(character, game.push)
+	}
+	for _, character := range game.characters {
+		game.contain(character, game.standApart)
+	}
 	game.closeDoors()
 	walked := time.Now()
+	for _, character := range game.characters {
+		game.contain(character, game.look)
+	}
 	for _, character := range game.characters {
 		if character.visit != nil {
 			game.contain(character, game.tell)

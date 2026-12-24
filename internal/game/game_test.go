@@ -482,7 +482,7 @@ func TestSeenFromBeside(t *testing.T) {
 	grid := &sightGrid{game: newGame(t), plane: "overworld"}
 	eye := func(x, y int64) sight.Point { return sight.Center(-1, x, y) }
 	// The hidden room's south wall, seen from the far end of the room.
-	wall := &world.Spot{Plane: "overworld", Level: -1, X: 62, Y: 1660}
+	wall := &world.Spot{Plane: "overworld", Level: -1, X: 64, Y: 1660}
 	if !grid.isSeen(eye(66, 1659), wall, []int{0}) {
 		t.Error("the tile in front of it is in sight, but it is not")
 	}
@@ -490,7 +490,7 @@ func TestSeenFromBeside(t *testing.T) {
 		t.Error("it hints at a room that is not found")
 	}
 	// Seeing a wall does not show what is behind it.
-	if grid.isSeen(eye(62, 1658), &world.Spot{Plane: "overworld", Level: -1, X: 62, Y: 1661}, []int{0}) {
+	if grid.isSeen(eye(64, 1658), &world.Spot{Plane: "overworld", Level: -1, X: 64, Y: 1661}, []int{0}) {
 		t.Error("seen through a wall")
 	}
 }

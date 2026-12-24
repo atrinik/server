@@ -28,9 +28,30 @@ func (connection *connection) tell() *ending {
 	}
 }
 
-// sendUpdate writes an update as the messages of the protocol. What the
-// player may know has been decided before.
+// sendUpdate writes an update as the messages of the protocol.
 func (connection *connection) sendUpdate(update *game.Update) *ending {
+	listed := 0
+	for _, chunk := range update.Chunks {
+		listed += len(chunk.Names)
+	}
+	if listed > 0 {
+		connection.server.count("atrinik_pieces_listed_total", listed)
+	}
+	for _, message := range messages(update) {
+		if end := connection.send(message); end != nil {
+			return end
+		}
+	}
+	return nil
+}
+
+// mostMoved is how many positions fit into one message, however large their
+// numbers are.
+const mostMoved = 30
+
+// messages says an update in the words of the protocol. What the player may
+// know has been decided before.
+func messages(update *game.Update) []*playv1alpha1.ServerMessage {
 	var messages []*playv1alpha1.ServerMessage
 	if arrived := update.Arrived; arrived != nil {
 		messages = append(messages, &playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Arrived{Arrived: &playv1alpha1.Arrived{
@@ -42,16 +63,14 @@ func (connection *connection) sendUpdate(update *game.Update) *ending {
 		}}})
 	}
 	if len(update.Chunks) > 0 || update.Arrived != nil {
-		chunks, listed := make([]*playv1alpha1.Chunk, len(update.Chunks)), 0
+		chunks := make([]*playv1alpha1.Chunk, len(update.Chunks))
 		for index, chunk := range update.Chunks {
 			names := make([][]byte, len(chunk.Names))
 			for index := range chunk.Names {
 				names[index] = chunk.Names[index][:]
 			}
-			listed += len(names)
 			chunks[index] = &playv1alpha1.Chunk{Level: chunk.Level, X: chunk.X, Y: chunk.Y, Names: names}
 		}
-		connection.server.count("atrinik_pieces_listed_total", listed)
 		messages = append(messages, &playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Pieces{Pieces: &playv1alpha1.Pieces{Chunks: chunks}}})
 	}
 	if place := update.Place; place != nil {
@@ -60,17 +79,25 @@ func (connection *connection) sendUpdate(update *game.Update) *ending {
 	if update.Sight != nil {
 		messages = append(messages, &playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Sight{Sight: sight(update.Tick, update.Sight)}})
 	}
-	if update.Self != nil {
-		messages = append(messages, &playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Positions{Positions: &playv1alpha1.Positions{
-			Tick: update.Tick, Arrival: update.Self.Arrival, Sights: update.Self.Sights, Self: self(update.Self),
-		}}})
-	}
-	for _, message := range messages {
-		if end := connection.send(message); end != nil {
-			return end
+	moved, isFirst := others(update.Moved), true
+	for ; isFirst && update.Self != nil || len(moved) > 0; isFirst = false {
+		count := min(len(moved), mostMoved)
+		positions := &playv1alpha1.Positions{Tick: update.Tick, Arrival: update.Arrival, Sights: update.Sights, Moved: moved[:count]}
+		if isFirst && update.Self != nil {
+			positions.Self = self(update.Self)
 		}
+		moved = moved[count:]
+		messages = append(messages, &playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Positions{Positions: positions}})
 	}
-	return nil
+	return messages
+}
+
+func others(others []game.Other) []*playv1alpha1.Moved {
+	moved := make([]*playv1alpha1.Moved, len(others))
+	for index, other := range others {
+		moved[index] = &playv1alpha1.Moved{Id: other.ID, Position: position(other.Position), Facing: uint32(other.Facing)}
+	}
+	return moved
 }
 
 func position(position world.Position) *playv1alpha1.Position {
@@ -82,13 +109,20 @@ func self(self *game.Self) *playv1alpha1.Self {
 }
 
 func sight(tick uint32, sight *game.Sight) *playv1alpha1.Sight {
-	message := &playv1alpha1.Sight{Tick: tick}
+	message := &playv1alpha1.Sight{Tick: tick, Gone: sight.Gone}
 	if own := sight.Own; own != nil && own.New {
 		message.Things = []*playv1alpha1.Thing{{
 			Id: own.ID, Kind: playv1alpha1.Thing_KIND_PLAYER, Position: position(own.Position), Facing: uint32(own.Facing)}}
 	} else if own != nil {
 		message.Moved = []*playv1alpha1.Moved{{Id: own.ID, Position: position(own.Position), Facing: uint32(own.Facing)}}
 	}
+	for _, other := range sight.Others {
+		// Players pass through each other, so no body is named. They have no
+		// names of their own yet, and the one for logging in is nobody's business.
+		message.Things = append(message.Things, &playv1alpha1.Thing{
+			Id: other.ID, Kind: playv1alpha1.Thing_KIND_PLAYER, Position: position(other.Position), Facing: uint32(other.Facing)})
+	}
+	message.Moved = append(message.Moved, others(sight.Moved)...)
 	for _, state := range sight.Tiles {
 		tile := &playv1alpha1.Tile{Level: state.Tile.Level, X: state.Tile.X, Y: state.Tile.Y, Blocked: state.Blocked}
 		switch {

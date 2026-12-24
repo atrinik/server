@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net"
 	"strings"
 	"testing"
@@ -23,7 +24,7 @@ func TestLogInCutTheLineAndComeBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	for _, name := range []string{"someone", "slow"} {
+	for _, name := range []string{"someone", "slow", "watcher", "walker"} {
 		if err := store.Add(t.Context(), name, "a long password"); err != nil {
 			t.Fatal(err)
 		}
@@ -83,6 +84,17 @@ func TestLogInCutTheLineAndComeBack(t *testing.T) {
 		if clean := strings.Count(output, "corrected 0 of them"); err != nil || clean < 3 || clean != strings.Count(output, "corrected ") {
 			t.Fatal(output, err)
 		}
+	}
+	// Two people meet: one watches the other walk away and come back.
+	watching := make(chan string)
+	go func() {
+		output, err := try("a long password\ngo 37 1649\ngo 36 1649\ngo 34 1649\ngo 36 1649\ngo 34 1649\ngo 36 1649\ngo 34 1649\nquit\n", "-name", "watcher")
+		watching <- fmt.Sprint(output, err)
+	}()
+	output, err = try("a long password\ngo 40 1651\ngo 36 1651\nquit\n", "-name", "walker")
+	if watched := <-watching; err != nil || !strings.Contains(output, "is here: tile") ||
+		!strings.Contains(watched, "is here: tile") || !strings.Contains(watched, "walks past tile") {
+		t.Fatal(output, watched, err)
 	}
 	for name, arguments := range map[string][]string{
 		"WRONG_NAME_OR_PASSWORD": {"-name", "nobody"},

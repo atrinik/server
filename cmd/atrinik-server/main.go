@@ -270,7 +270,7 @@ func serve(ctx context.Context, arguments []string, stdout, stderr io.Writer) (f
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
 	logger.Event(ctx, slog.LevelInfo, "lifecycle", "server.listening", "players can log in and walk around")
-	runtime.SetReady("players can walk around, but do not see each other yet")
+	runtime.SetReady("players can walk around and see each other")
 	select {
 	case <-ctx.Done():
 	case failure = <-served:

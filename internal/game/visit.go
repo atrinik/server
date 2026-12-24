@@ -1,7 +1,9 @@
 package game
 
 import (
+	"cmp"
 	"errors"
+	"slices"
 	"sync"
 )
 
@@ -130,16 +132,19 @@ func (visit *Visit) takeAsked() bool {
 	return asked
 }
 
-// give adds an update. Of where the player is, only the newest counts.
+// give adds an update. Of positions, only the newest count: the last update
+// has them all.
 func (visit *Visit) give(update Update) {
 	visit.mu.Lock()
 	if visit.err == nil {
-		if update.Self != nil {
-			if last := len(visit.updates) - 1; last >= 0 {
-				visit.updates[last].Self = nil
-				if visit.updates[last].isEmpty() {
-					visit.updates = visit.updates[:last]
-				}
+		if last := len(visit.updates) - 1; last >= 0 {
+			before := &visit.updates[last]
+			if update.Arrived == nil {
+				update.keep(before)
+			}
+			before.Self, before.Moved = nil, nil
+			if before.isEmpty() {
+				visit.updates = visit.updates[:last]
 			}
 		}
 		visit.updates = append(visit.updates, update)
@@ -149,6 +154,38 @@ func (visit *Visit) give(update Update) {
 	}
 	visit.mu.Unlock()
 	visit.signal()
+}
+
+// keep takes over the positions of the update before, where there are no newer
+// ones. Whoever is not mentioned since has not moved, or is not to be told of.
+func (update *Update) keep(before *Update) {
+	if update.Self == nil {
+		update.Self = before.Self
+	}
+	if len(before.Moved) == 0 {
+		return
+	}
+	// Every list is in the order of the numbers.
+	byID := func(one Other, id uint32) int { return cmp.Compare(one.ID, id) }
+	moved := make([]Other, 0, len(before.Moved)+len(update.Moved))
+	newer := update.Moved
+	for _, one := range before.Moved {
+		for len(newer) > 0 && newer[0].ID < one.ID {
+			moved, newer = append(moved, newer[0]), newer[1:]
+		}
+		if len(newer) > 0 && newer[0].ID == one.ID {
+			continue
+		}
+		if update.Sight != nil {
+			_, hasMoved := slices.BinarySearchFunc(update.Sight.Moved, one.ID, byID)
+			_, isGone := slices.BinarySearch(update.Sight.Gone, one.ID)
+			if hasMoved || isGone {
+				continue
+			}
+		}
+		moved = append(moved, one)
+	}
+	update.Moved = append(moved, newer...)
 }
 
 func (visit *Visit) fail(err error) {

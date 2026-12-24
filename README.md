@@ -36,8 +36,8 @@ the review.
 
 The server lets players connect, log in, and come back after the connection broke. It
 loads the world, hands out its pieces, and lets players walk around in it, through doors,
-stairs and portals. Players do not see each other yet, there are no creatures, and the web
-client does not use this server yet. The
+stairs and portals, and see each other. There are no creatures, and the web client does not
+use this server yet. The
 [walk-around design](decisions/0006-walk-around.md) says what comes next.
 
 ```text
@@ -98,8 +98,11 @@ It says where you are, and fetches the pieces of the world around you. Then type
 - `use` for the ladder or portal that you stand on, if it does not work by itself;
 - `look` to see where you are;
 - `cut` to lose the connection, `back` to return without the password, and `quit`.
+  After more than 30 seconds, `back` is refused and the player has to log in again.
 
- After more than 30 seconds, `back` is refused and the player has to log in again.
+Meanwhile the client says which other players come into sight, walk past, stop and go. Start it
+twice, with two accounts, to see that.
+
 The client is for trying things only and is not part of a release.
 
 ## Connections
@@ -133,9 +136,17 @@ in a box of its own until the connection takes it.
   somebody is in the way. Locked doors and most barriers stop everybody for now, because
   nobody can carry a key yet. Gates stay as the map has them, because nobody can pull a lever yet.
 - **Exits that belong to one player's own map** lead to the shared map for now.
+- **Other players** are told of while in sight: within 18 tiles, and nothing in between. Whoever
+  goes out of sight stays for a quarter of a second, but where they are is not said any more.
+  The server sends nothing about anyone else, not even how many there are. Somebody whose
+  connection broke stands still until they come back or leave the world.
+- **Players pass through each other.** Those who stand closer than 0.6 tiles are moved apart slowly,
+  for at most five seconds, and never into a wall, a secret passage or
+  down a ledge, and no exit takes them along.
 - **A hidden room** is found by walking into it, and remembered until the player leaves the world.
 - **`atrinik_tick_seconds`** says how long the ticks took. To measure them on a real world, run
-  `ATRINIK_TEST_PACK=world.twpack go test ./internal/game -run '^$' -bench Tick`.
+  `ATRINIK_TEST_PACK=world.twpack go test ./internal/game -run '^$' -bench Tick`. The same with
+  `./internal/playserver` and `-bench Traffic` measures what each player is sent.
 
 ## The world
 

@@ -52,6 +52,9 @@ type picture struct {
 	confirmed uint32
 	waiting   []step
 
+	// others are the players in sight, by number.
+	others map[uint32]spot
+
 	corrections int
 	furthest    float64
 	jumps       int // to another place, by an exit
@@ -68,6 +71,7 @@ func (picture *picture) forget() {
 func (picture *picture) clear() {
 	picture.chunks, picture.tiles = make(map[tile][]twpiece.Name), make(map[tile]*playv1alpha1.Tile)
 	picture.opened = make(map[tile]bool)
+	picture.others = make(map[uint32]spot)
 }
 
 // hear takes in a message about the world.
@@ -103,16 +107,50 @@ func (client *client) hear(message *playv1alpha1.ServerMessage) {
 		for _, told := range kind.Sight.GetTiles() {
 			client.tiles[tile{told.GetLevel(), int64(told.GetX()), int64(told.GetY())}] = told
 		}
+		for _, thing := range kind.Sight.GetThings() {
+			if thing.GetId() != client.arrived.GetOwnId() {
+				client.others[thing.GetId()] = spotOf(thing.GetPosition())
+				client.report(thing.GetId(), "is here:")
+			}
+		}
+		for _, id := range kind.Sight.GetGone() {
+			if _, isKnown := client.others[id]; isKnown {
+				client.report(id, "goes, last seen at")
+				delete(client.others, id)
+			}
+		}
 		for _, moved := range kind.Sight.GetMoved() {
+			if _, isOther := client.others[moved.GetId()]; isOther {
+				client.others[moved.GetId()] = spotOf(moved.GetPosition())
+				client.report(moved.GetId(), "stands at")
+			}
 			if moved.GetId() == client.arrived.GetOwnId() && len(client.waiting) == 0 {
 				client.moveTo(spotOf(moved.GetPosition()), client.base, false)
 			}
 		}
 	case *playv1alpha1.ServerMessage_Positions:
-		if self := kind.Positions.GetSelf(); self != nil && kind.Positions.GetArrival() == client.arrived.GetArrival() {
+		if kind.Positions.GetArrival() != client.arrived.GetArrival() {
+			return
+		}
+		for _, moved := range kind.Positions.GetMoved() {
+			if before, isKnown := client.others[moved.GetId()]; isKnown {
+				client.others[moved.GetId()] = spotOf(moved.GetPosition())
+				// Not every step: only one in a few tiles.
+				if client.others[moved.GetId()].at.Tile() != before.at.Tile() && (before.at.Tile().X+before.at.Tile().Y)%4 == 0 {
+					client.report(moved.GetId(), "walks past")
+				}
+			}
+		}
+		if self := kind.Positions.GetSelf(); self != nil {
 			client.compare(self, false)
 		}
 	}
+}
+
+// report says something about another player.
+func (client *client) report(id uint32, what string) {
+	at := client.others[id]
+	fmt.Fprintf(client.output, "Player %d %s tile %d,%d on level %d.\n", id, what, at.at.Tile().X, at.at.Tile().Y, at.level)
 }
 
 // spot is a place of the character.

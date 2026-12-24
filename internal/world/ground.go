@@ -105,6 +105,26 @@ func (level *Level) Cell(x, y int64) Cell {
 	return Cell{}
 }
 
+// Lookup finds cells of one level. It is quick for many that are close
+// together, such as those on a line. The zero value is ready.
+type Lookup struct {
+	level *Level
+	at    [2]int32
+	area  *area
+}
+
+// Cell is Level.Cell.
+func (lookup *Lookup) Cell(level *Level, x, y int64) Cell {
+	if at := [2]int32{int32(x >> chunkBits), int32(y >> chunkBits)}; lookup.level != level || lookup.at != at {
+		lookup.level, lookup.at = level, at
+		lookup.area, _ = level.area(x, y)
+	}
+	if lookup.area == nil {
+		return Cell{}
+	}
+	return lookup.area.cells[y&chunkMask*ChunkTiles+x&chunkMask]
+}
+
 // Spot returns the door, barrier or exit of a tile, or nil.
 func (level *Level) Spot(x, y int64) *Spot {
 	area, index := level.area(x, y)

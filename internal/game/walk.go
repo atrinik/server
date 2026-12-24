@@ -39,6 +39,7 @@ type character struct {
 	lastStep uint32
 	idle     int // ticks without a step, or since it stopped
 	moved    bool
+	jumped   bool // was moved by an exit in this tick
 	use      *use
 
 	// found has the hidden rooms that the player knows, until the character
@@ -47,6 +48,13 @@ type character struct {
 
 	visit *Visit
 	view  view
+
+	// The rest is for a single tick, except how many ticks the character was
+	// moved to stand apart since it last walked.
+	index        int
+	inSight      []*character
+	pushX, pushY float64
+	apart        int
 }
 
 // use is the wish to use an exit.
@@ -97,7 +105,7 @@ func (game *Game) isPassable(spot *world.Spot) bool {
 // walk moves a character by the steps that have arrived. The clock decides
 // how many of them count.
 func (game *Game) walk(character *character) {
-	character.moved = false
+	character.moved, character.jumped = false, false
 	character.idle++
 	character.late = min(character.late+1, mostLateSteps)
 	if character.visit == nil {
@@ -138,7 +146,7 @@ func (game *Game) step(character *character, x, y int8) bool {
 	after, touched := game.walker.Step(&ground{game, level}, before, int32(x), int32(y))
 	character.at = after
 	character.facing = facing(x, y)
-	character.idle = 0
+	character.idle, character.apart = 0, 0
 	character.moved = character.moved || after.X != before.X || after.Y != before.Y
 	for _, tile := range touched {
 		if spot := level.Spot(tile.X, tile.Y); spot != nil && spot.Door == world.Touched && !spot.Barred {
@@ -193,7 +201,7 @@ func (game *Game) leaveBy(character *character, use func(world.Exit) bool) bool 
 			continue
 		}
 		character.view.arrives = character.view.arrives || character.plane != to.Plane
-		character.view.jumped = true
+		character.jumped = true
 		character.plane, character.level = to.Plane, to.Level
 		character.at = walk.Position{X: int64(to.X), Y: int64(to.Y), Z: tile.Height}
 		character.moved = true
