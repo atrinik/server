@@ -34,12 +34,12 @@ the review.
 
 ## Foundation status
 
-The server lets players connect, log in, and come back after the connection broke. It
-loads the world, hands out its pieces, and lets players walk around in it, through doors,
-stairs and portals, and see each other. There are no creatures, and the web client does not
-use this server yet. The
-[walk-around design](decisions/0006-walk-around.md) says what is left of that, and
-[Play one area](decisions/0007-play-one-area.md) what comes after it.
+The server lets players register with an invite code, make characters, walk around in the
+world with them, through doors, stairs and portals, and see each other and creatures. Where a
+character stands and which hidden rooms it has found is saved. The web client walks around
+too, but cannot register or choose a character yet.
+[Play one area](decisions/0007-play-one-area.md) says what comes next, on top of the
+[walk-around design](decisions/0006-walk-around.md).
 
 ```text
 transport/storage/content/telemetry adapters
@@ -52,8 +52,8 @@ transport/storage/content/telemetry adapters
 ```
 
 Dependencies point inward. Network, database, generated protocol, and telemetry
-types cannot enter `internal/domain`, `internal/game`, `internal/kernel` or `internal/session`;
-an architecture test enforces that rule. Mutable world state has one owner. Bounded queues carry
+types cannot enter `internal/character`, `internal/domain`, `internal/game`, `internal/kernel`,
+`internal/saving` or `internal/session`; an architecture test enforces that rule. Mutable world state has one owner. Bounded queues carry
 commands inward and immutable snapshots and committed events travel outward.
 
 ## Build and inspect
@@ -79,19 +79,25 @@ The world is a [Tilewright](https://github.com/seraphinastudios/tilewright-world
 `tools/world_conversion` in [`atrinik/content`](https://github.com/atrinik/content) makes one
 from the maps. For a first try, `internal/world/testdata/town.twpack` is a tiny made-up one.
 
-Create an account, start the server, and log in from a second terminal. Each command
-asks for the password; a script can give it as the first line of its input.
+Make an invite code, start the server, and register from a second terminal. The client asks
+for the code and for a password; a script can give them as the first lines of its input.
 
 ```sh
-go run ./cmd/atrinik-server account add someone
+go run ./cmd/atrinik-server invite add
 go run ./cmd/atrinik-server serve -pack world.twpack
 ```
 
 ```sh
-go run ./cmd/play-client -name someone
+go run ./cmd/play-client -register -name someone
 ```
 
-It says where you are, and fetches the pieces of the world around you. Then type
+Later, leave out `-register`. The client shows your characters and the looks for a new one. Type
+
+- `make 1 Mira` to make a character with look 1 and the name Mira;
+- `name 1 Mira` to name character 1, if it has no name yet;
+- `enter 1` to go into the world with character 1, and `leave` to come back to the list.
+
+In the world it says where you are, and fetches the pieces of the world around you. Then type
 
 - `go X Y` to walk to a tile. The client finds the way with what it was told, like a browser,
   and says how often the server corrected it. In Brynknot, `go 36 1626` leads from the street
@@ -103,6 +109,8 @@ It says where you are, and fetches the pieces of the world around you. Then type
 
 Meanwhile the client says which other players and creatures come into sight, walk past, stop and
 go, and how far away they are. Start it twice, with two accounts, to see that.
+
+`-without-characters` does as pages did before there was a list: it enters at once.
 
 To see rats run after you in Brynknot, type `go 29 1653` and `use`, which leads down into the
 sewers. Wait there for half a minute, because creatures appear only after a while when the server
@@ -116,7 +124,7 @@ The client is for trying things only and is not part of a release.
 ## Connections
 
 The messages are those of
-[`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.37.0/spec/play.md) in
+[`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.39.0/spec/play.md) in
 `atrinik/protocol`, over WebTransport or a WebSocket at `/v1/play`.
 
 - **WebTransport** is HTTP/3 over UDP, on the port with the same number. Positions and steps go as datagrams, so a
@@ -144,13 +152,39 @@ The messages are those of
   `127.0.0.1` and `[::1]` with the server's own port. `-allow-origin=http://localhost:5173`
   names another page and replaces these; repeat it for more. With a certificate or a proxy, it is
   required. The list also covers `/v1/info` and the pieces of the world.
-- **Accounts** are in `accounts/accounts.db` inside the state directory. Only the user
-  that runs the server may open that directory; the server refuses it otherwise.
-  `account add` also works while the server runs. For a backup, stop the server or use SQLite's
-  `VACUUM INTO`: copying only the file while it is in use can miss the newest changes. Keep
-  copies as private as the directory: they contain the password hashes.
+- **Accounts and characters** are in `accounts/accounts.db` inside the state directory. Only the user
+  that runs the server may open that directory; the server refuses it otherwise. Only one server
+  can use a state directory at a time. "Accounts and characters" below has the rest.
 - **Limits** are settings; `atrinik-server serve -help` lists them. `atrinik-server config` shows
   what is in force.
+
+## Accounts and characters
+
+- **`invite add`** makes a code that is good for one account and 7 days, or as `-accounts` and `-days` say. It is
+  shown once; the server keeps only a hash of it. A wrong code is refused before the server looks at the
+  name, so nobody without a code can find out which login names exist. `account add NAME` makes an account without
+  a code. Both also work while the server runs.
+- **An account has up to 16 characters**, and one of them can be in the world. Everybody who sees the player sees the
+  character's name and look, and nobody the login name. `-refused-names FILE` names a file with words, one in each line, that no
+  new name may contain.
+- **The looks** are the definitions of the kind `player` in the world.
+- **A page that does not know the list** enters at once: with the character that is in the world, or the one
+  saved last, or a new one without a name.
+- **Saving.** Every 10 seconds, and whenever somebody comes or goes, the game copies all who have changed, as they are at
+  the end of the same tick. A goroutine of its own writes the copy in one transaction, at most once a second. After a
+  crash everybody is back at one earlier moment. An orderly stop saves everything.
+- **When saving fails**, for example because the disk is full, the log says `save.failed`, the server counts as not
+  ready, and it tries again every second. After a minute it lets nobody new in and tells the
+  players. Do not stop it before the log says `save.works`: what is not saved is only in its memory.
+- **`backup FILE`** copies all accounts and characters into one new file, also while the server runs. To go back to it, stop
+  the server, remove `accounts.db`, `accounts.db-wal` and `accounts.db-shm` from the folder `accounts`, and put the file there as
+  `accounts.db`. Copying `accounts.db` itself while it is in use can miss the newest changes. Keep copies as
+  private as the state directory: they contain login names and the hashes of the passwords.
+- **A new version** of the database is made at the first start that needs it. The server first makes a copy beside it, `accounts-version-1-…db`,
+  and says so in the log. Older servers refuse the new one. Remove the copy when you do not need it any more.
+- **`atrinik_saves_total`**, **`atrinik_saved_characters_total`**, **`atrinik_unsaved_seconds`** and `save` in
+  **`atrinik_operation_seconds`** say how saving goes, and **`atrinik_requests_refused_total`** what the server refused at
+  the list.
 
 ## Walking
 
@@ -172,7 +206,7 @@ take up to three more goroutines, which change nothing, and waits for them.
 - **Players pass through each other.** Those who stand closer than 0.6 tiles are moved apart slowly,
   for at most five seconds, and never into a wall, a secret passage or
   down a ledge, and no exit takes them along.
-- **A hidden room** is found by walking into it, and remembered until the player leaves the world.
+- **A hidden room** is found by walking into it, and the character remembers it.
 - **Creatures** appear where and as often as the world says. "Creatures" below has the rest.
 - **`atrinik_tick_seconds`** says how long the ticks took. "Does it keep pace?" below measures them.
 
@@ -205,10 +239,10 @@ go run ./cmd/play-load -pack world.twpack -crowd
 ```
 
 The first runs a server on this computer with 500 simulated players, who connect like browsers
-and walk for a minute. It prints how long the ticks took, what each player was sent, how much
+and walk for a minute. It prints how long the ticks and the saves took, what each player was sent, how much
 memory was in use, and how many connections were lost. With `-crowd` all of them walk on a single
 spot, where everybody sees everybody. `-players`, `-time` and `-cpuprofile` change or explain the
-result. Nothing else heavy should run meanwhile.
+result, and `-state` names a folder on the disk that should be measured. Nothing else heavy should run meanwhile.
 
 `ATRINIK_TEST_PACK=world.twpack go test ./internal/game -run '^$' -bench Tick -benchtime 300x`
 measures the ticks alone, also for people among creatures, and for those who stand, stop or come back together. The same with
