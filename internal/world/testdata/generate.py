@@ -5,7 +5,8 @@
     cp DIRECTORY/pack/*.twpack internal/world/testdata/town.twpack
 
 With `creatures` after the directory it writes the same world with creatures in
-it, for `creatures.twpack`.
+it, for `creatures.twpack`, and with `items` the same with items, chests and
+treasure lists, for `items.twpack`.
 
 `tilewright` is the command of a tilewright-world release; 0.41.0 wrote the
 pack. Players start at tile 36,1651 of `overworld`, as rules.json says.
@@ -199,6 +200,89 @@ SPAWNS = {
 }
 
 
+# What can be carried. Whatever is not identified must give nothing away, so all
+# that would do so has "secret" in its name.
+ITEM = {"layer": "item", "weight_kg": 1.0}
+ITEMS = {
+    "coppercoin": {"kind": "money", "name": "copper coin", "plural_name": "copper coins", "image": "copper.111", "price": 1, "weight_kg": 0.01},
+    "goldcoin": {"kind": "money", "name": "gold coin", "plural_name": "gold coins", "image": "gold.111", "price": 10000, "weight_kg": 0.01},
+    "apple": {"kind": "food", "group": "food", "name": "apple", "plural_name": "apples", "image": "apple.111", "is_identified": True,
+              "weight_kg": 0.1, "price": 3, "food": {"nutrition": 5}},
+    "stone_block": {"kind": "misc", "group": "materials", "name": "block of stone", "plural_name": "blocks of stone", "image": "block.111",
+                    "is_identified": True, "weight_kg": 10.0},
+    "sword": {"kind": "weapon", "group": "weapons", "name": "sword", "plural_name": "swords", "image": "sword.111", "weight_kg": 2.0,
+              "price": 100, "material": "steel", "weapon": {"damage": 7}, "text": "Its secret."},
+    "great_axe": {"kind": "weapon", "group": "weapons", "name": "great axe", "image": "axe.111", "is_identified": True, "weight_kg": 4.0,
+                  "weapon": {"damage": 12, "is_two_handed": True}},
+    "arrow": {"kind": "ammunition", "group": "weapons", "name": "arrow", "plural_name": "arrows", "image": "arrow.111",
+              "is_identified": True, "weight_kg": 0.05},
+    "buckler": {"kind": "shield", "group": "clothing", "name": "buckler", "plural_name": "bucklers", "image": "buckler.111",
+                "is_identified": True},
+    "helmet": {"kind": "helmet", "group": "clothing", "name": "helmet", "plural_name": "helmets", "image": "helmet.111",
+               "requires": {"level": 1}},
+    "crown": {"kind": "helmet", "group": "clothing", "name": "crown", "image": "crown.111", "is_identified": True, "requires": {"level": 20}},
+    "ring": {"kind": "ring", "group": "jewellery", "name": "ring", "plural_name": "rings", "image": "ring.111", "is_identified": True,
+             "is_magical": True, "weight_kg": 0.01, "bonus": {"strength": 1}},
+    "secret_ring": {"kind": "ring", "group": "jewellery", "name": "secret band", "title": "of secrets", "image": "secret_band.111",
+                    "base": "ring", "is_identified": False, "price": 5000,
+                    "artifact": {"weight": 1, "replaces_item": True, "is_random": False}},
+    "secret_blade": {"kind": "weapon", "group": "weapons", "base": "sword", "title": "of secret flames", "price": 9999, "is_magical": True,
+                     "weapon": {"damage_increase": 3}, "attack": {"fire": 20}, "artifact": {"weight": 1}},
+    "lamp": {"kind": "lamp", "group": "tools", "name": "lamp", "plural_name": "lamps", "image": "lamp.111", "is_identified": True,
+             "refill_type": "oil", "light": {"strength": 0, "strength_when_lit": 4, "burns_out": True, "fuel": 100, "fuel_capacity": 200,
+                                             "fuel_per_second": 1.0, "becomes_when_burnt_out": "burnt_lamp"}},
+    "burnt_lamp": {"kind": "misc", "group": "materials", "name": "burnt lamp", "plural_name": "burnt lamps", "image": "burnt.111",
+                   "is_identified": True},
+    "oil": {"kind": "lamp_fuel", "group": "tools", "name": "oil", "image": "oil.111", "is_identified": True, "refill_type": "oil",
+            "refill_amount": 150},
+    "letter": {"kind": "book", "group": "books", "name": "letter", "plural_name": "letters", "image": "letter.111", "is_identified": True,
+               "text": "Dear reader. " * 400},
+    "sack": {"kind": "container", "group": "materials", "name": "sack", "plural_name": "sacks", "image": "sack.111", "is_identified": True,
+             "bag": {"weight_percent": 50}},
+    "quiver": {"kind": "container", "group": "materials", "name": "quiver", "plural_name": "quivers", "image": "quiver.111",
+               "is_identified": True, "bag": {"weight_percent": 80, "only_for": "weapons"}},
+    "iron_key": {"kind": "key", "group": "keys", "name": "iron key", "image": "key.111", "is_identified": True, "key": "iron"},
+    "token": {"kind": "misc", "group": "materials", "name": "token", "image": "token.111", "is_identified": True, "is_quest_item": True},
+    "bond": {"kind": "misc", "group": "materials", "name": "bond", "image": "bond.111", "is_identified": True, "cannot_be_dropped": True},
+    "riches": {"kind": "wealth", "price": 100, "image": "riches.111", "is_invisible": True},
+    "needle": {"kind": "trap", "image": "secret_needle.111", "is_invisible": True},
+    "chest": {"kind": "container", "name": "chest", "image": "chest.111", **FIXED},
+    "remains": {"kind": "container", "name": "remains", "image": "remains.111", "container": {"kind": "corpse"}, **FIXED},
+    "hoard": {"kind": "treasure", "image": "secret_hoard.111", "is_invisible": True},
+    "alarm": {"kind": "event", "image": "secret_alarm.111", "is_invisible": True},
+}
+LISTS = {
+    "start": {"picks_one": False, "entries": [{"item": "helmet"}, {"item": "apple", "count_up_to": 1}, {"item": "sack"}]},
+    "hoard": {"picks_one": False, "entries": [{"item": "sword", "artifact_chance_percent": 95}, {"item": "riches"}, {"list": "fruit"}]},
+    "fruit": {"picks_one": True, "entries": [{"item": "apple", "count_up_to": 3}]},
+    "trapped": {"picks_one": False, "entries": [{"item": "needle"}, {"item": "goldcoin"}]},
+}
+
+
+def lies(x, y, proto, inside=(), **fields):
+    """An object at a tile of chunk 1,51, with what is in it."""
+    return {"at": [x - CX * SIZE, y - CY * SIZE], "proto": proto, "fields": fields,
+            "inventory": [{"proto": name, "fields": changes} for name, changes in inside]}
+
+
+LYING = {
+    0: [
+        lies(37, 1651, "apple", count=3),
+        lies(38, 1652, "secret_ring"),
+        lies(39, 1652, "goldcoin", count=2),
+        lies(35, 1651, "chest", [("sword", {"count": 1}), ("apple", {"count": 2}), ("coppercoin", {"count": 7}), ("apple", {"cannot_be_picked_up": True})]),
+        lies(35, 1650, "chest", [("great_axe", {})], key="iron"),
+        lies(36, 1650, "chest", [("hoard", {"treasure": {"list": "trapped"}})]),
+        lies(37, 1650, "chest", [("hoard", {"treasure": {"list": "hoard"}})]),
+        lies(35, 1652, "chest", [("alarm", {}), ("apple", {})]),
+        lies(36, 1652, "remains", container={"kind": "corpse", "max_weight_kg": 2.0}),
+        lies(37, 1652, "secret_ring", is_unpaid=True),
+        lies(45, 1656, "apple"),  # south of the wall
+    ],
+    -1: [lies(63, 1658, "apple"), lies(60, 1658, "apple")],  # one in the hidden room, one in its secret door
+}
+
+
 def write(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
@@ -221,6 +305,8 @@ def chunks(root, plane, level, picture, cx=CX, zone=None, more=()):
             rows.append(row)
         if part == 0 and "creatures" in sys.argv[2:] and plane == "overworld" and cx == CX:
             objects += SPAWNS.get(level, [])
+        if part == 0 and "items" in sys.argv[2:] and plane == "overworld" and cx == CX:
+            objects += LYING.get(level, [])
         if part == 0:
             objects += [{"at": [index, SIZE - 1], "proto": proto} for index, proto in enumerate(more)]
         used = sorted({name for row in rows for name in row} - {"."})
@@ -242,6 +328,12 @@ def main():
         DEFINITIONS["spawn_point"] = {"layer": "sys", "kind": "spawn_point", "is_hidden_from_players": True, **FIXED}
         for name, values in CREATURES.items():
             DEFINITIONS[name] = CREATURE | {"spawn": {"weight": 1}} | values
+    lying = "items" in sys.argv[2:]
+    if lying:
+        for name, values in ITEMS.items():
+            DEFINITIONS[name] = ITEM | {"is_invisible": False} | values
+        for name in ("human_male", "dwarf_female"):
+            DEFINITIONS[name] |= {"strength": 4, "starting_items": "start"}
     write(root / "world.jsonc", {
         "format": "tilewright.world/1", "profile": "profile/profile.jsonc", "planes": ["hall", "overworld"],
     })
@@ -251,7 +343,8 @@ def main():
         "render_layers": ["sys", "floor", "mask", "item", "item2", "wall", "living", "effect"],
         "ground_layers": ["floor", "mask"],
         "definition_types": {"proto": {"schema": "schema/proto.jsonc"}}
-        | ({"faction": {"schema": "schema/faction.jsonc"}} if alive else {}),
+        | ({"faction": {"schema": "schema/faction.jsonc"}} if alive else {})
+        | ({name: {"schema": f"schema/{name}.jsonc"} for name in ("material", "treasure_list")} if lying else {}),
         "object_fields": "schema/object.jsonc", "zone_properties": "schema/zone.jsonc", "layer_height": 50,
     })
     boolean, integer, number, text = ({"type": name} for name in ("boolean", "integer", "number", "string"))
@@ -289,6 +382,39 @@ def main():
         for name, values in FACTIONS.items():
             write(root / f"defs/faction/{name}.jsonc", {
                 "format": "tilewright.def/1", "type": "faction", "id": name, "fields": values,
+            })
+    if lying:
+        def shape(value):
+            if isinstance(value, dict):
+                return {"type": "object", "fields": {name: shape(one) for name, one in value.items()}}
+            return {bool: boolean, int: integer, float: number, str: text}[type(value)]
+
+        for values in ITEMS.values():
+            for name, value in values.items():
+                if name in ("base", "terrain"):
+                    continue
+                if isinstance(value, dict):
+                    known = fields.setdefault(name, {"type": "object", "fields": {}}) or {"type": "object", "fields": {}}
+                    known["fields"] |= shape(value)["fields"]
+                    fields[name] = known
+                else:
+                    fields[name] = shape(value)
+        fields["count"] = integer
+        fields["key"] = fields["starting_items"] = text
+        fields["is_unpaid"] = boolean
+        fields["weight_kg"] = number
+        fields["treasure"] = shape({"list": ""})
+        fields["container"] = shape({"kind": "", "max_weight_kg": 1.5})
+        objects = {name: kind for name, kind in fields.items() if name != "base"}
+        entry = {"item": text, "list": text, "count_up_to": integer, "artifact_chance_percent": integer}
+        write(root / "profile/schema/treasure_list.jsonc", {"format": "tilewright.schema/1", "fields": {
+            "picks_one": boolean, "entries": {"type": "list", "items": {"type": "object", "fields": entry}}}})
+        write(root / "profile/schema/material.jsonc", {"format": "tilewright.schema/1", "fields": {"quality_percent": integer}})
+        write(root / "defs/material/steel.jsonc", {
+            "format": "tilewright.def/1", "type": "material", "id": "steel", "fields": {"quality_percent": 90}})
+        for name, values in LISTS.items():
+            write(root / f"defs/treasure_list/{name}.jsonc", {
+                "format": "tilewright.def/1", "type": "treasure_list", "id": name, "fields": values,
             })
     write(root / "profile/schema/proto.jsonc", {"format": "tilewright.schema/1", "fields": fields})
     write(root / "profile/schema/object.jsonc", {"format": "tilewright.schema/1", "fields": objects})

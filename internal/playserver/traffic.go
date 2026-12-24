@@ -68,6 +68,38 @@ func sentKind(message *playv1alpha1.ServerMessage) string {
 		return "leaving"
 	case *playv1alpha1.ServerMessage_Saving:
 		return "saving"
+	case *playv1alpha1.ServerMessage_Done:
+		return "done"
+	case *playv1alpha1.ServerMessage_Inventory:
+		return "inventory"
+	case *playv1alpha1.ServerMessage_Contents:
+		return "contents"
+	case *playv1alpha1.ServerMessage_Closed:
+		return "closed"
+	case *playv1alpha1.ServerMessage_ItemDetails:
+		return "item-details"
+	case *playv1alpha1.ServerMessage_Reading:
+		return "reading"
+	case *playv1alpha1.ServerMessage_Own:
+		return "own"
+	case *playv1alpha1.ServerMessage_Targeted:
+		return "targeted"
+	case *playv1alpha1.ServerMessage_Fight:
+		return "fight"
+	case *playv1alpha1.ServerMessage_Died:
+		return "died"
+	case *playv1alpha1.ServerMessage_Speech:
+		return "speech"
+	case *playv1alpha1.ServerMessage_TalkEnded:
+		return "talk-ended"
+	case *playv1alpha1.ServerMessage_Line:
+		return "line"
+	case *playv1alpha1.ServerMessage_Journal:
+		return "journal"
+	case *playv1alpha1.ServerMessage_Trade:
+		return "trade"
+	case *playv1alpha1.ServerMessage_TradeEnded:
+		return "trade-ended"
 	}
 	return "unknown"
 }
@@ -102,6 +134,50 @@ func receivedKind(message *playv1alpha1.ClientMessage) string {
 		return "leave"
 	case *playv1alpha1.ClientMessage_Stay:
 		return "stay"
+	case *playv1alpha1.ClientMessage_Take:
+		return "take"
+	case *playv1alpha1.ClientMessage_TakeAll:
+		return "take-all"
+	case *playv1alpha1.ClientMessage_Drop:
+		return "drop"
+	case *playv1alpha1.ClientMessage_DropMoney:
+		return "drop-money"
+	case *playv1alpha1.ClientMessage_Put:
+		return "put"
+	case *playv1alpha1.ClientMessage_Wear:
+		return "wear"
+	case *playv1alpha1.ClientMessage_TakeOff:
+		return "take-off"
+	case *playv1alpha1.ClientMessage_UseBag:
+		return "use-bag"
+	case *playv1alpha1.ClientMessage_UseItem:
+		return "use-item"
+	case *playv1alpha1.ClientMessage_Examine:
+		return "examine"
+	case *playv1alpha1.ClientMessage_Open:
+		return "open"
+	case *playv1alpha1.ClientMessage_Close:
+		return "close"
+	case *playv1alpha1.ClientMessage_Target:
+		return "target"
+	case *playv1alpha1.ClientMessage_Shoot:
+		return "shoot"
+	case *playv1alpha1.ClientMessage_Cast:
+		return "cast"
+	case *playv1alpha1.ClientMessage_SetQuickSlot:
+		return "set-quick-slot"
+	case *playv1alpha1.ClientMessage_Talk:
+		return "talk"
+	case *playv1alpha1.ClientMessage_Answer:
+		return "answer"
+	case *playv1alpha1.ClientMessage_EndTalk:
+		return "end-talk"
+	case *playv1alpha1.ClientMessage_Accept:
+		return "accept"
+	case *playv1alpha1.ClientMessage_Sell:
+		return "sell"
+	case *playv1alpha1.ClientMessage_EndTrade:
+		return "end-trade"
 	}
 	return "unknown"
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	saved "github.com/atrinik/server/internal/character"
+	"github.com/atrinik/server/internal/items"
 	"github.com/atrinik/server/internal/saving"
 	"github.com/atrinik/server/internal/session"
 	"github.com/atrinik/server/internal/world"
@@ -86,11 +87,11 @@ func TestLeavingAndComingBack(t *testing.T) {
 	player.me().found, player.me().unsavedRooms = []int{0}, 1
 	state := kept.states[1]
 	state.Items = &saved.Items{List: []saved.Item{{Definition: "unknown", Count: 1}}}
-	player.me().state.Items = state.Items
+	player.me().carried = items.Bring(player.game.options.World.Items(), state.Items, 0, 1)
 	player.game.Remove(1)
 	player.tick()
 	left := kept.states[1]
-	if world.Position(left.Self.At) != at || left.Items != state.Items || len(left.Self.Rooms) != 1 {
+	if world.Position(left.Self.At) != at || !reflect.DeepEqual(left.Items, state.Items) || len(left.Self.Rooms) != 1 {
 		t.Fatalf("%+v", left)
 	}
 	// A room that is not in the world any more is kept, too.
@@ -101,7 +102,7 @@ func TestLeavingAndComingBack(t *testing.T) {
 	player.visit = player.game.Enter(Entry{ID: 1, Seat: 5, Name: "Mira", State: &left, Arrivals: 3, Things: 40})
 	player.tick()
 	me := player.me()
-	if me.position() != at || me.name != "Mira" || len(me.found) != 1 || !reflect.DeepEqual(kept.states[1].Self.Rooms, self.Rooms) || kept.states[1].Items != state.Items {
+	if me.position() != at || me.name != "Mira" || len(me.found) != 1 || !reflect.DeepEqual(kept.states[1].Self.Rooms, self.Rooms) || kept.states[1].Items != left.Items {
 		t.Fatalf("%+v", me)
 	}
 	if arrived := player.seen[0].Arrived; arrived == nil || arrived.Own <= 40 {

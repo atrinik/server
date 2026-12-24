@@ -26,7 +26,7 @@ const (
 // knowledge is what a browser has been told on this connection, so that the
 // numbers in it go on when the player enters again.
 type knowledge struct {
-	lastStep, arrival, things uint32
+	lastStep, arrival, things, items uint32
 }
 
 func (knowledge *knowledge) add(update *game.Update) {
@@ -37,6 +37,19 @@ func (knowledge *knowledge) add(update *game.Update) {
 	if update.Sight != nil {
 		for _, one := range update.Sight.Others {
 			knowledge.things = max(knowledge.things, one.ID)
+		}
+		for _, one := range update.Sight.Things {
+			knowledge.things = max(knowledge.things, one.ID)
+		}
+	}
+	if update.Inventory != nil {
+		for index := range update.Inventory.Items {
+			knowledge.items = max(knowledge.items, update.Inventory.Items[index].ID)
+		}
+	}
+	if update.Contents != nil {
+		for index := range update.Contents.Items {
+			knowledge.items = max(knowledge.items, update.Contents.Items[index].ID)
 		}
 	}
 }
@@ -176,9 +189,11 @@ func (connection *connection) enter(id session.Character) (*ending, playv1alpha1
 	if chosen.Name == "" && connection.hasList {
 		return nil, playv1alpha1.Refused_REASON_NAME_MISSING
 	}
+	look := server.options.World.PlayerLook(chosen.Look)
 	entry := game.Entry{
-		ID: id, Seat: connection.seat.Number(), Name: chosen.Name, Look: server.options.World.PlayerLook(chosen.Look).Look,
-		LastStep: connection.known.lastStep, Arrivals: connection.known.arrival, Things: connection.known.things,
+		ID: id, Seat: connection.seat.Number(), Name: chosen.Name, Look: look.Look, Strength: look.Strength, StartingItems: look.StartingItems,
+		SeesItems: connection.hasItems, KnowsSpeed: connection.knowsSpeed,
+		LastStep: connection.known.lastStep, Arrivals: connection.known.arrival, Things: connection.known.things, Items: connection.known.items,
 	}
 	for {
 		present, _ := connection.seat.Character()
@@ -350,6 +365,7 @@ func (connection *connection) enterFromList(wish *playv1alpha1.Enter) *ending {
 func (connection *connection) leave(wish *playv1alpha1.Leave) *ending {
 	connection.server.options.Game.Leave(connection.visit)
 	connection.visit, connection.isThere = nil, false
+	connection.leaving, connection.waitingRequests = nil, 0 // Those get no answer.
 	connection.seat.LeaveWorld()
 	return connection.sendList(wish.GetRequest())
 }
@@ -379,6 +395,13 @@ func refusalLabel(reason playv1alpha1.Refused_Reason) string {
 		return "name-missing"
 	case playv1alpha1.Refused_REASON_TOO_MANY_CHARACTERS:
 		return "too-many-characters"
+	case playv1alpha1.Refused_REASON_STAYED:
+		return "stayed"
+	}
+	for _, refusal := range refusals {
+		if refusal.reason == reason && refusal.label != "" {
+			return refusal.label
+		}
 	}
 	return "other"
 }

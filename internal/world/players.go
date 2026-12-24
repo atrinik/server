@@ -19,6 +19,10 @@ type PlayerLook struct {
 	IsMale, IsFemale bool
 	// Look is for World.Look.
 	Look uint16
+	// Strength is that of a new character, and StartingItems the treasure list
+	// with what it has.
+	Strength      int64
+	StartingItems string
 }
 
 // PlayerLooks are all that a new character can have, by ID. The caller must not
@@ -62,7 +66,8 @@ func (surveyor *surveyor) findPlayers() error {
 		if err != nil {
 			return err
 		}
-		player := PlayerLook{ID: id, Race: own.text("race"), IsMale: own.flag("is_male"), IsFemale: own.flag("is_female"), Look: number}
+		player := PlayerLook{ID: id, Race: own.text("race"), IsMale: own.flag("is_male"), IsFemale: own.flag("is_female"), Look: number,
+			Strength: int64(own.whole("strength", 1)), StartingItems: own.text("starting_items")}
 		if len(player.Race) > play.MaximumTextBytes {
 			return errors.New("the name of a race is longer than browsers can be told")
 		}

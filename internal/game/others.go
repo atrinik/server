@@ -262,12 +262,14 @@ func (game *Game) look() {
 // which makes it again where it is contained.
 func (game *Game) tryGlance(grid **sightGrid, index int) {
 	defer func() { game.failed[index] = recover() != nil }()
+	game.glancePiles(grid, game.characters[index])
 	game.glances[index] = game.glance(grid, game.characters[index], game.glances[index][:0])
 }
 
 // noteSight notes whom a player sees, and who sees them.
 func (game *Game) noteSight(one *character) {
 	if game.failed[one.index] {
+		game.glancePiles(&game.grid, one)
 		game.glances[one.index] = game.glance(&game.grid, one, nil)
 	}
 	for _, seen := range game.glances[one.index] {
@@ -303,7 +305,7 @@ func (game *Game) glance(grid **sightGrid, one *character, found []glance) []gla
 			return
 		}
 		x, y := one.at.X-two.at.X, one.at.Y-two.at.Y
-		if x*x+y*y > (sightTiles*walk.UnitsPerTile)*(sightTiles*walk.UnitsPerTile) || !sight.isFree(one, two) {
+		if x*x+y*y > (sightTiles*walk.UnitsPerTile)*(sightTiles*walk.UnitsPerTile) || !sight.isFree(one.level, one.at, two.level, two.at) {
 			return
 		}
 		seen := glance{who: int32(two.index), sees: one.visit != nil && game.mayKnow(one, two), isSeen: two.visit != nil && game.mayKnow(two, one)}
@@ -314,46 +316,46 @@ func (game *Game) glance(grid **sightGrid, one *character, found []glance) []gla
 	return found
 }
 
-// isFree says whether nothing is between two people.
-func (grid *sightGrid) isFree(one, two *character) bool {
-	if from, to := one.at.Tile(), two.at.Tile(); one.level == two.level &&
-		grid.at(one.level).isClear(min(from.X, to.X), min(from.Y, to.Y), max(from.X, to.X), max(from.Y, to.Y)) {
+// isFree says whether nothing is between two people, or somebody and something.
+func (grid *sightGrid) isFree(oneLevel int32, one walk.Position, twoLevel int32, two walk.Position) bool {
+	if from, to := one.Tile(), two.Tile(); oneLevel == twoLevel &&
+		grid.at(oneLevel).isClear(min(from.X, to.X), min(from.Y, to.Y), max(from.X, to.X), max(from.Y, to.Y)) {
 		return true
 	}
-	return !grid.isStopped(one, two) &&
-		sight.Clear(grid, sight.Point{Layer: one.level, X: one.at.X, Y: one.at.Y}, sight.Point{Layer: two.level, X: two.at.X, Y: two.at.Y})
+	return !grid.isStopped(oneLevel, one, twoLevel, two) &&
+		sight.Clear(grid, sight.Point{Layer: oneLevel, X: one.X, Y: one.Y}, sight.Point{Layer: twoLevel, X: two.X, Y: two.Y})
 }
 
 // isStopped looks at a few places on the line between two people. Most lines
 // lead through a wall or a floor, and this finds it sooner than following them.
 // False says nothing.
-func (grid *sightGrid) isStopped(one, two *character) bool {
+func (grid *sightGrid) isStopped(oneLevel int32, one walk.Position, twoLevel int32, two walk.Position) bool {
 	// The line changes its level halfway between one and the next, and must not
 	// meet a floor there.
-	levels := abs(two.level - one.level)
+	levels := abs(twoLevel - oneLevel)
 	for changed := range levels {
-		level := one.level - changed // the higher one of the two
-		if two.level > one.level {
-			level = one.level + changed + 1
+		level := oneLevel - changed // the higher one of the two
+		if twoLevel > oneLevel {
+			level = oneLevel + changed + 1
 		}
-		if at, isInside := onLine(one.at, two.at, int64(2*changed+1), int64(2*levels)); isInside && grid.cell(level, at.X, at.Y).Ground {
+		if at, isInside := onLine(one, two, int64(2*changed+1), int64(2*levels)); isInside && grid.cell(level, at.X, at.Y).Ground {
 			return true
 		}
 	}
 	if levels > 1 {
 		return false
 	}
-	from, to := one.at.Tile(), two.at.Tile()
+	from, to := one.Tile(), two.Tile()
 	for _, part := range [...]int64{4, 2, 6, 1, 3, 5, 7} {
-		level := one.level
+		level := oneLevel
 		if part == 4 && levels != 0 {
 			continue
 		} else if part > 4 {
-			level = two.level
+			level = twoLevel
 		}
-		at, isInside := onLine(one.at, two.at, part, 8)
+		at, isInside := onLine(one, two, part, 8)
 		// The tiles that the two are on never count.
-		if isInside && grid.cell(level, at.X, at.Y).Opaque && (level != one.level || at != from) && (level != two.level || at != to) {
+		if isInside && grid.cell(level, at.X, at.Y).Opaque && (level != oneLevel || at != from) && (level != twoLevel || at != to) {
 			return true
 		}
 	}

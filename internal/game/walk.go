@@ -4,6 +4,7 @@ import (
 	"math"
 
 	saved "github.com/atrinik/server/internal/character"
+	"github.com/atrinik/server/internal/items"
 	"github.com/atrinik/server/internal/session"
 	"github.com/atrinik/server/internal/world"
 	"github.com/seraphinastudios/tilewright-world/go/walk"
@@ -67,7 +68,28 @@ type character struct {
 	// mustSave: it has entered, which is to be saved even if nothing changed.
 	mustSave bool
 
-	view view
+	// carried is what the character has, and savedItems the same as it is in
+	// state. load is what weighed weighs.
+	carried, savedItems, weighed *items.Carried
+	load                         items.Load
+	burning                      int // ticks since the lamp has burnt down a little
+	// slow is how slow the character is now, and slower has what is ahead.
+	slow   int
+	slower []slowness
+
+	view                  view
+	holding               holding
+	seesItems, knowsSpeed bool
+
+	// piles are those that the player sees, of all if allPiles is set, and of
+	// those that have changed otherwise. They were looked at from pilesFrom, with
+	// pilesRooms rooms found.
+	piles      []*pile
+	allPiles   bool
+	pilesFrom  Tile
+	pilesRooms int
+	answer     *Answer
+	newSpeed   *SpeedChange
 
 	// The rest is for a single tick, except how many ticks the character was
 	// moved to stand apart since it last walked.
@@ -146,7 +168,7 @@ func (game *Game) walk(character *character) {
 		}
 		character.late--
 		character.lastStep = step.number
-		if game.step(character, step.x, step.y) {
+		if game.step(character, step) {
 			break
 		}
 	}
@@ -157,14 +179,15 @@ func (game *Game) walk(character *character) {
 }
 
 // step makes one step. It says whether an exit took the character along.
-func (game *Game) step(character *character, x, y int8) bool {
+func (game *Game) step(character *character, step step) bool {
+	x, y, slow := step.x, step.y, character.slownessAt(step.number)
 	if x == 0 && y == 0 {
 		character.idle = max(character.idle, stoppedTicks)
 		return false
 	}
 	level := game.options.World.Level(character.plane, character.level)
 	before := character.at
-	after, touched := game.walker.Step(&ground{game: game, level: level}, before, int32(x), int32(y))
+	after, touched := game.walkers[slow].Step(&ground{game: game, level: level}, before, int32(x), int32(y))
 	character.at = after
 	character.facing = facing(x, y)
 	character.idle, character.apart = 0, 0

@@ -396,7 +396,7 @@ func (game *Game) sees(one, two *character) bool {
 		!isWithin(one.at, two.at, sightTiles) {
 		return false
 	}
-	return game.gridOf(one.plane).isFree(one, two)
+	return game.gridOf(one.plane).isFree(one.level, one.at, two.level, two.at)
 }
 
 // hunt follows the target. Once that is out of sight, a creature goes to where

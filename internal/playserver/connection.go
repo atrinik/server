@@ -19,7 +19,8 @@ import (
 )
 
 // knownFeatures are what this server can do beyond what every browser knows.
-var knownFeatures = []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING, playv1alpha1.Feature_FEATURE_CORRECTIONS, playv1alpha1.Feature_FEATURE_CHARACTERS}
+var knownFeatures = []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING, playv1alpha1.Feature_FEATURE_CORRECTIONS, playv1alpha1.Feature_FEATURE_CHARACTERS,
+	playv1alpha1.Feature_FEATURE_ITEMS, playv1alpha1.Feature_FEATURE_SPEED}
 
 // ending is why a connection ends. With a goodbye the browser is told.
 type ending struct {
@@ -104,11 +105,18 @@ type connection struct {
 	isThere       bool        // the browser was told that this visit has begun
 	corrects      bool        // the browser reports corrections
 	hasList       bool        // the browser can choose a character
-	toldFailing   bool        // the browser believes that saving fails
-	known         knowledge
-	list          []session.Character // by number, from 1
-	reported      time.Time           // the last report that counted, or the arrival
-	waiting       bool                // counted as not yet logged in
+	hasItems      bool        // the browser knows about items
+	knowsSpeed    bool        // the browser knows that the speed can change
+	// waitingRequests counts the requests about items without an answer. The
+	// player wants to leave after beforeLeaving more answers, if leaving is set.
+	waitingRequests int
+	leaving         *playv1alpha1.Leave
+	beforeLeaving   int
+	toldFailing     bool // the browser believes that saving fails
+	known           knowledge
+	list            []session.Character // by number, from 1
+	reported        time.Time           // the last report that counted, or the arrival
+	waiting         bool                // counted as not yet logged in
 }
 
 // newConnection counts what arrives on a line and cuts it at the end. Spare is
@@ -503,12 +511,12 @@ func (connection *connection) handle(message *playv1alpha1.ClientMessage) *endin
 		if !connection.hasList || !connection.isThere {
 			return connection.unexpected()
 		}
-		return connection.leave(kind.Leave)
+		return connection.askToLeave(kind.Leave)
 	case *playv1alpha1.ClientMessage_Stay:
 		if !connection.hasList || connection.seat == nil {
 			return connection.unexpected()
 		}
-		// Nobody has to wait yet, so nothing waits under this number.
+		return connection.stay(kind.Stay)
 	case *playv1alpha1.ClientMessage_Steps:
 		connection.known.lastStep = max(connection.known.lastStep, kind.Steps.GetLast())
 		if !connection.isThere {
@@ -530,6 +538,9 @@ func (connection *connection) handle(message *playv1alpha1.ClientMessage) *endin
 		}
 		connection.countCorrections(kind.Corrections, time.Now())
 	default:
+		if request := itemRequest(message); request != nil {
+			return connection.ask(request)
+		}
 		return connection.unexpected()
 	}
 	return nil
@@ -570,11 +581,19 @@ func (connection *connection) greet(hello *playv1alpha1.ClientHello) *ending {
 	connection.limit.Store(int64(limits.MessageBytes))
 	features := play.SharedFeatures(knownFeatures, hello.GetFeatures())
 	connection.seesWorld = slices.Contains(features, playv1alpha1.Feature_FEATURE_WORLD)
-	// Two features each need another one.
-	hasWalking := slices.Contains(features, playv1alpha1.Feature_FEATURE_WALKING)
-	features = slices.DeleteFunc(features, func(feature playv1alpha1.Feature) bool {
-		return feature == playv1alpha1.Feature_FEATURE_CORRECTIONS && !hasWalking || feature == playv1alpha1.Feature_FEATURE_CHARACTERS && !connection.seesWorld
-	})
+	// Some features need another one, which comes earlier here.
+	for _, needs := range [...][2]playv1alpha1.Feature{
+		{playv1alpha1.Feature_FEATURE_CORRECTIONS, playv1alpha1.Feature_FEATURE_WALKING},
+		{playv1alpha1.Feature_FEATURE_SPEED, playv1alpha1.Feature_FEATURE_WALKING},
+		{playv1alpha1.Feature_FEATURE_CHARACTERS, playv1alpha1.Feature_FEATURE_WORLD},
+		{playv1alpha1.Feature_FEATURE_ITEMS, playv1alpha1.Feature_FEATURE_CHARACTERS},
+	} {
+		if !slices.Contains(features, needs[1]) {
+			features = slices.DeleteFunc(features, func(feature playv1alpha1.Feature) bool { return feature == needs[0] })
+		}
+	}
+	connection.hasItems = slices.Contains(features, playv1alpha1.Feature_FEATURE_ITEMS)
+	connection.knowsSpeed = slices.Contains(features, playv1alpha1.Feature_FEATURE_SPEED)
 	connection.hasList = slices.Contains(features, playv1alpha1.Feature_FEATURE_CHARACTERS)
 	connection.corrects = slices.Contains(features, playv1alpha1.Feature_FEATURE_CORRECTIONS)
 	return connection.send(&playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Hello{Hello: &playv1alpha1.ServerHello{

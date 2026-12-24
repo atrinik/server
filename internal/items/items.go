@@ -1,0 +1,380 @@
+// Package items has the rules for items: what one is, what a character can
+// carry and wear, what a treasure list gives, and what a player may know. It
+// knows nothing of places.
+package items
+
+import (
+	"encoding/json"
+	"maps"
+	"math"
+	"strconv"
+
+	"github.com/atrinik/server/internal/character"
+)
+
+// Group is the part of the inventory where an item belongs. The numbers are
+// those of the protocol.
+type Group uint8
+
+// The groups.
+const (
+	NoGroup Group = iota
+	Weapons
+	Clothing
+	Jewellery
+	Magic
+	Potions
+	Food
+	Valuables
+	Books
+	Tools
+	Materials
+	Keys
+
+	groupCount
+)
+
+var groupNames = [groupCount]string{"", "weapons", "clothing", "jewellery", "magic", "potions", "food", "valuables", "books", "tools", "materials", "keys"}
+
+// Slot is a place where an item is worn. The numbers are those of the protocol.
+type Slot uint8
+
+// The slots.
+const (
+	NoSlot Slot = iota
+	Weapon
+	Shield
+	Ranged
+	Ammunition
+	Head
+	Body
+	Cloak
+	Bracers
+	Hands
+	Belt
+	Legs
+	Feet
+	Neck
+	RightRing
+	LeftRing
+	Light
+	Tool
+	Talisman
+
+	slotCount
+)
+
+// slotNames are how slots are saved, so they must never change.
+var slotNames = [slotCount]string{"", "weapon", "shield", "ranged", "ammunition", "head", "body", "cloak", "bracers", "hands", "belt", "legs", "feet",
+	"neck", "right_ring", "left_ring", "light", "tool", "talisman"}
+
+// bagSlot is what the saved name of a bag slot begins with. The group follows.
+const bagSlot = "bag:"
+
+// Use is what using an item does. The numbers are those of the protocol.
+type Use uint8
+
+// The uses.
+const (
+	NoUse Use = iota
+	Eat
+	Drink
+	Read
+	Burn // It is a lamp, and goes on or out.
+	Other
+)
+
+// Refusal is why something cannot be done with an item.
+type Refusal uint8
+
+// The refusals. None means that it was done.
+const (
+	None Refusal = iota
+	Gone
+	OutOfReach
+	TooHeavy
+	TooManyItems
+	CannotDrop
+	CannotWear
+	LevelTooLow
+	Cursed
+	NoBagSlot
+	NotForGroup
+	CannotUse
+	Locked
+	Trapped
+	CannotPut
+
+	RefusalCount
+)
+
+// Names of fields that the server sets on single items. The others are those of
+// docs/WORLD_FIELDS.md in atrinik/content.
+const (
+	fieldArtifact   = "artifact"
+	fieldGivenName  = "given_name"
+	fieldKnownCurse = "is_curse_known"
+	fieldIdentified = "is_identified"
+	fieldQuality    = "quality_percent"
+	fieldCondition  = "condition_percent"
+	fieldCursed     = "is_cursed"
+	fieldBonus      = "enchantment"
+	fieldFuel       = "light.fuel"
+	fieldName       = "name"
+)
+
+const (
+	// mostGrams is more than anything weighs, so that sums stay far within an
+	// int64.
+	mostGrams = 100_000_000
+	mostSum   = 1 << 50
+	// MostCount is how many equal items one stack can have.
+	MostCount = 1_000_000_000
+)
+
+// Fields are the values of a definition by their path: a bool, a float64, a
+// string or a list.
+type Fields map[string]any
+
+func (fields Fields) flag(name string) bool { return fields[name] == true }
+
+func (fields Fields) number(name string) float64 {
+	value, _ := fields[name].(float64)
+	return value
+}
+
+// whole is a number that is limited to what makes sense.
+func (fields Fields) whole(name string, least, most int64) int64 {
+	return int64(math.Round(min(max(fields.number(name), float64(least)), float64(most))))
+}
+
+func (fields Fields) text(name string) string {
+	value, _ := fields[name].(string)
+	return value
+}
+
+// Kind is what is true of an item by its definition and by what differs.
+type Kind struct {
+	kind                string // what the world calls it, such as "weapon"
+	name, plural, title string
+	image, animation    string
+	identifiedImage     string
+	text                string
+	group               Group
+	grams               int64
+	price               int64
+	slot                Slot
+	use                 Use
+	// wholeStack: all of a stack are worn together.
+	wholeStack, twoHanded bool
+	level                 int64 // that one needs
+	strength              int64 // that it gives
+
+	isIdentified, isMagical bool
+	isCursed, isDamned      bool
+	isCurseKnown            bool
+	quality, condition      int64
+	cannotDrop, vanishes    bool
+	isQuestItem, isUnusable bool
+	bagPercent              int64 // 0 is no bag
+	bagOnlyFor              Group
+	key                     string // the lock that it opens
+	burnsOut                bool
+	fuel, fuelCapacity      int64
+	fuelPerSecond           float64
+	burntOut                string // what it becomes
+	refills, refillType     string // the kind of fuel it gives, or takes
+	refillAmount            int64
+	givenName               string
+	fields                  Fields
+	// plain is what everybody sees. An artifact has that of its base.
+	plain *Kind
+}
+
+// Item is what one item of a stack is. Nobody changes one.
+type Item struct {
+	*Kind
+	definition string
+	fields     character.Fields
+	// identity is the same for equal items only.
+	identity string
+	catalog  *Catalog
+}
+
+// Definition is the name of the item in the world.
+func (item *Item) Definition() string { return item.definition }
+
+// IsUnusable says that the world does not know the item any more. It is only
+// kept.
+func (item *Item) IsUnusable() bool { return item.isUnusable }
+
+// Opens says whether the item is a key to a lock.
+func (item *Item) Opens(lock string) bool { return lock != "" && item.key == lock }
+
+// Vanishes says that nobody else gets the item when it is dropped.
+func (item *Item) Vanishes() bool { return item.vanishes || item.isQuestItem }
+
+// StaysWithOwner says that the item cannot be laid into anything.
+func (item *Item) StaysWithOwner() bool { return item.cannotDrop || item.isUnusable || item.Vanishes() }
+
+// CannotDrop says that the item cannot be dropped.
+func (item *Item) CannotDrop() bool { return item.cannotDrop || item.isUnusable }
+
+// joins says whether the two can be in one stack. One that is not identified
+// never does, because two that did not join would show that they differ.
+func (item *Item) joins(other *Item) bool {
+	return item.isIdentified && !item.isUnusable && item.identity == other.identity
+}
+
+// Grams is what one weighs, as far as anybody can tell.
+func (item *Item) Grams() int64 {
+	if item.isQuestItem || item.group == Keys {
+		return 0
+	}
+	return item.shown().grams
+}
+
+// shown is what a player may know about the item.
+func (item *Item) shown() *Kind {
+	if item.isIdentified {
+		return item.Kind
+	}
+	return item.plain
+}
+
+// with returns the item with a field changed. Nil takes the field away.
+func (item *Item) with(name string, value any) *Item {
+	fields := maps.Clone(item.fields)
+	if fields == nil {
+		fields = character.Fields{}
+	}
+	if value == nil {
+		delete(fields, name)
+	} else {
+		fields[name] = value
+	}
+	return item.catalog.Item(item.definition, fields)
+}
+
+// Identified returns the item as one that is identified.
+func (item *Item) Identified() *Item {
+	if item.isIdentified || item.isUnusable {
+		return item
+	}
+	return item.with(fieldIdentified, true)
+}
+
+func whole(value int64) json.Number { return json.Number(strconv.FormatInt(value, 10)) }
+
+// Stack is a number of equal items in one place. Nobody changes one that others
+// can see.
+type Stack struct {
+	// Key stays as long as the stack is in the same place, and is never used
+	// again.
+	Key uint64
+	*Item
+	Count int64
+	// Slot is where it is worn, and BagFor the group whose slot the bag is in.
+	Slot   Slot
+	BagFor Group
+	// quickSlot is only kept.
+	quickSlot uint8
+}
+
+// isApart says that the stack joins no other, nor another it.
+func (stack *Stack) isApart() bool { return stack.Slot != NoSlot || stack.BagFor != NoGroup }
+
+// NewKeys gives out the keys of stacks.
+type NewKeys struct{ last uint64 }
+
+func (keys *NewKeys) next() uint64 {
+	keys.last++
+	return keys.last
+}
+
+// Stack makes a stack that is in a new place.
+func (keys *NewKeys) Stack(item *Item, count int64) Stack {
+	return Stack{Key: keys.next(), Item: item, Count: count}
+}
+
+// Takes says whether so many of an item can join the stack.
+func (stack *Stack) Takes(item *Item, count int64) bool {
+	most := int64(MostCount)
+	if item.IsMoney() {
+		most = MostMoney
+	}
+	return !stack.isApart() && item.joins(stack.Item) && stack.Count <= most-count
+}
+
+// IsMoney says that the stack is money, worth as many copper coins as Count. That
+// is so on the ground and in a chest. What a character has is in Carried.Money.
+func (item *Item) IsMoney() bool { return item == item.catalog.money }
+
+// Coin is a kind of money.
+type Coin struct {
+	Worth, Grams int64
+	Name, Image  string
+}
+
+// Definition is what the world says about something, with all that it inherits
+// and with only what it says itself.
+type Definition struct{ All, Own Fields }
+
+// Catalog has all definitions that have to do with items. It never changes
+// after it was made.
+type Catalog struct {
+	definitions map[string]*known
+	lists       map[string]*List
+	materials   map[string]int64 // their quality
+	artifacts   []artifact
+	// coins are from the most valuable to the least.
+	coins    []Coin
+	unusable *Kind
+	money    *Item
+}
+
+// Money is the item for money of any amount.
+func (catalog *Catalog) Money() *Item { return catalog.money }
+
+type known struct {
+	Definition
+	item *Item // without anything that differs
+}
+
+// Item returns an item by its definition and what differs from it. Whatever
+// the world does not know is kept, but cannot be used.
+func (catalog *Catalog) Item(definition string, differs character.Fields) *Item {
+	base := catalog.definitions[definition]
+	if base != nil && len(differs) == 0 {
+		return base.item
+	}
+	made := &Item{Kind: catalog.unusable, definition: definition, fields: differs, catalog: catalog, identity: identityOf(definition, differs)}
+	if base == nil {
+		return made
+	}
+	all := maps.Clone(base.All)
+	if id, isArtifact := differs[fieldArtifact].(string); isArtifact {
+		artifact := catalog.definitions[id]
+		if artifact == nil {
+			return made
+		}
+		overlay(all, artifact.Own)
+	}
+	for name, value := range differs {
+		if number, ok := value.(json.Number); ok {
+			value, _ = number.Float64()
+		}
+		all[name] = value
+	}
+	made.Kind = catalog.newKind(all)
+	made.plain = base.item.plain
+	return made
+}
+
+func identityOf(definition string, differs character.Fields) string {
+	if len(differs) == 0 {
+		return definition
+	}
+	text, _ := json.Marshal(differs) // In the order of the names. Fields can always be written.
+	return definition + " " + string(text)
+}

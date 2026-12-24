@@ -273,7 +273,9 @@ type surveyor struct {
 type levelZone struct{ plane, zone string }
 
 type definition struct {
-	fields  fields
+	fields fields
+	// own are those that it does not inherit.
+	own     fields
 	verdict verdict
 }
 
@@ -379,14 +381,16 @@ func (surveyor *surveyor) surveyChunk(at twpiece.Position, chunk *twpack.Chunk, 
 			return nil, err
 		}
 		verdict := judged.verdict
+		zone := levelZone{at.Plane, defaultZone}
+		if cell := chunk.Zones[object.Tile]; cell != 0 {
+			zone.zone = palette[cell-1]
+		}
+		add := surveyor.addItem
 		if judged.fields.text("kind") == "spawn_point" {
-			zone := defaultZone
-			if cell := chunk.Zones[object.Tile]; cell != 0 {
-				zone = palette[cell-1]
-			}
-			if err := surveyor.addSpawn(at, object, judged.fields, levelZone{at.Plane, zone}); err != nil {
-				return nil, err
-			}
+			add = surveyor.addSpawn
+		}
+		if err := add(at, object, judged.fields, zone); err != nil {
+			return nil, err
 		}
 		area.cells[object.Tile].add(verdict)
 		if verdict.door == NoDoor && !verdict.barred && !verdict.exit && !verdict.passage {
@@ -532,10 +536,12 @@ func (surveyor *surveyor) definition(id string) (*definition, error) {
 		}
 		all = inherited.fields.clone()
 	}
+	own := fields{}
 	for name, value := range document.Fields {
 		all.set(name, value)
+		own.set(name, value)
 	}
-	made := &definition{fields: all, verdict: surveyor.judge(all)}
+	made := &definition{fields: all, own: own, verdict: surveyor.judge(all)}
 	surveyor.definitions[id] = made
 	return made, nil
 }
@@ -550,7 +556,20 @@ func (surveyor *surveyor) judgeObject(object *twpack.Object) (*definition, error
 	if err != nil || len(object.Fields) == 0 {
 		return base, err
 	}
-	own := base.fields.clone()
+	own, err := surveyor.changes(object)
+	if err != nil {
+		return nil, err
+	}
+	all := base.fields.clone()
+	for name, value := range own {
+		all[name] = value
+	}
+	return &definition{fields: all, own: own, verdict: surveyor.judge(all)}, nil
+}
+
+// changes returns the fields that an object has itself.
+func (surveyor *surveyor) changes(object *twpack.Object) (fields, error) {
+	own := make(fields, len(object.Fields))
 	for _, field := range object.Fields {
 		name, err := surveyor.text(field.Name)
 		if err != nil {
@@ -575,7 +594,7 @@ func (surveyor *surveyor) judgeObject(object *twpack.Object) (*definition, error
 		}
 		own.set(name, value)
 	}
-	return &definition{fields: own, verdict: surveyor.judge(own)}, nil
+	return own, nil
 }
 
 // judge follows the rules for pieces where they say something, so that server
