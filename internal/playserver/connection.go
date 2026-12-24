@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"math"
 	"net/netip"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -20,7 +21,7 @@ import (
 )
 
 // knownFeatures are what this server can do beyond what every browser knows.
-var knownFeatures []playv1alpha1.Feature
+var knownFeatures = []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD}
 
 // ending is why a connection ends. With a goodbye the browser is told.
 type ending struct {
@@ -82,6 +83,9 @@ type connection struct {
 	greeted       bool
 	seat          *session.Seat
 	tokenReceived bool
+	seesWorld     bool // the browser knows the messages about the world
+	entered       bool // and was told where the player is
+	lastStep      uint32
 	waiting       bool // counted as not yet logged in
 }
 
@@ -359,6 +363,16 @@ func (connection *connection) handle(message *playv1alpha1.ClientMessage) *endin
 		}
 		connection.tokenReceived = true
 		connection.seat.TokenReceived()
+	case *playv1alpha1.ClientMessage_Steps:
+		if !connection.entered {
+			return connection.unexpected()
+		}
+		return connection.leaveOut(kind.Steps)
+	case *playv1alpha1.ClientMessage_UseExit:
+		if !connection.entered {
+			return connection.unexpected()
+		}
+		// Nobody can use an exit yet, and the protocol says nothing then.
 	default:
 		return connection.unexpected()
 	}
@@ -375,8 +389,10 @@ func (connection *connection) greet(hello *playv1alpha1.ClientHello) *ending {
 	limits := connection.server.options.Limits
 	connection.greeted = true
 	connection.limit.Store(int64(limits.MessageBytes))
+	features := play.SharedFeatures(knownFeatures, hello.GetFeatures())
+	connection.seesWorld = slices.Contains(features, playv1alpha1.Feature_FEATURE_WORLD)
 	return connection.send(&playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Hello{Hello: &playv1alpha1.ServerHello{
-		Features: play.SharedFeatures(knownFeatures, hello.GetFeatures()),
+		Features: features,
 		Limits: &playv1alpha1.Limits{
 			MaxMessageBytes: uint32(limits.MessageBytes),
 			LoginSeconds:    uint32(limits.Login / time.Second),
@@ -446,8 +462,11 @@ func (connection *connection) resume(resume *playv1alpha1.Resume) *ending {
 func (connection *connection) sit(seat *session.Seat, token session.Token) *ending {
 	connection.seat = seat
 	connection.stopWaiting()
-	return connection.send(&playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_LoggedIn{
-		LoggedIn: &playv1alpha1.LoggedIn{Token: token[:]}}})
+	if end := connection.send(&playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_LoggedIn{
+		LoggedIn: &playv1alpha1.LoggedIn{Token: token[:]}}}); end != nil || !connection.seesWorld {
+		return end
+	}
+	return connection.enter()
 }
 
 func (connection *connection) refuse(reason playv1alpha1.LoginRefused_Reason, wait time.Duration) *ending {

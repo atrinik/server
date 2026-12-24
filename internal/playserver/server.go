@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -22,6 +23,7 @@ import (
 	"github.com/atrinik/server/internal/limit"
 	"github.com/atrinik/server/internal/observability"
 	"github.com/atrinik/server/internal/session"
+	"github.com/atrinik/server/internal/world"
 	"github.com/coder/websocket"
 )
 
@@ -31,8 +33,9 @@ const Path = "/v1/play"
 const (
 	// Connections beyond the limits that may exist for a moment, to be told
 	// that the server is full or before they say what they want.
-	spareConnections        = 64
-	spareAddressConnections = 8
+	// Browsers also fetch pieces with up to 6 connections each.
+	spareConnections        = 1024
+	spareAddressConnections = 64
 
 	rememberedKeys = 16_384
 
@@ -61,6 +64,9 @@ type Limits struct {
 	AliveEvery            time.Duration
 	Write                 time.Duration
 	Resume                time.Duration
+	// Requests for pieces from one address.
+	PieceRequests          int
+	PieceRequestsPerSecond int
 }
 
 // Accounts checks a name and a password.
@@ -71,7 +77,10 @@ type Accounts interface {
 // Options are what a server needs.
 type Options struct {
 	Accounts Accounts
-	Limits   Limits
+	World    *world.World
+	// ArtRelease is told to pages; empty if it is not known.
+	ArtRelease string
+	Limits     Limits
 	// Origins are the pages that may connect, as browsers write them.
 	Origins []string
 	Logger  *observability.Logger
@@ -94,6 +103,7 @@ type Server struct {
 	waiting       *limit.Counter[netip.Prefix] // of these, not yet logged in
 	failedNames   *limit.Buckets[loginName]
 	failedSources *limit.Buckets[netip.Prefix]
+	pieceRequests *limit.Buckets[netip.Prefix]
 
 	// base ends when connections must end at once.
 	base    context.Context
@@ -117,6 +127,7 @@ func New(options Options) *Server {
 		waiting:       limit.NewCounter[netip.Prefix](limits.Connections, limits.WaitingPerAddress),
 		failedNames:   limit.NewBuckets[loginName](limits.FailedLoginsPerName, time.Minute, rememberedKeys),
 		failedSources: limit.NewBuckets[netip.Prefix](limits.FailedLoginsPerSource, time.Minute, rememberedKeys),
+		pieceRequests: limit.NewBucketsWithBurst[netip.Prefix](limits.PieceRequests, float64(limits.PieceRequestsPerSecond), rememberedKeys),
 		stopping:      make(chan struct{}),
 	}
 	server.base, server.abandon = context.WithCancel(context.Background())
@@ -206,6 +217,7 @@ func (server *Server) housekeep(done <-chan struct{}) {
 			server.sessions.Expire()
 			server.failedNames.Expire(now)
 			server.failedSources.Expire(now)
+			server.pieceRequests.Expire(now)
 			_, playing := server.sessions.Count()
 			server.gauge("atrinik_connected_clients", server.connections.Count())
 			server.gauge("atrinik_playing_clients", playing)
@@ -224,10 +236,19 @@ func (server *Server) begin() bool {
 }
 
 func (server *Server) serveHTTP(response http.ResponseWriter, request *http.Request) {
-	if request.URL.Path != Path {
+	switch path := request.URL.Path; {
+	case path == Path:
+		server.servePlay(response, request)
+	case path == InfoPath:
+		server.serveInfo(response, request)
+	case strings.HasPrefix(path, PiecesPath):
+		server.servePiece(response, request)
+	default:
 		http.NotFound(response, request)
-		return
 	}
+}
+
+func (server *Server) servePlay(response http.ResponseWriter, request *http.Request) {
 	if !server.begin() {
 		http.Error(response, "the server is stopping", http.StatusServiceUnavailable)
 		return
@@ -274,6 +295,19 @@ func (server *Server) contain() {
 		return
 	}
 	server.count("atrinik_connections_ended_total", 1, "way", "websocket", "reason", "internal-error")
+	server.reportPanic()
+}
+
+// containRequest does the same for a request. It has no answer then.
+func (server *Server) containRequest() {
+	if recover() == nil {
+		return
+	}
+	server.reportPanic()
+	panic(http.ErrAbortHandler)
+}
+
+func (server *Server) reportPanic() {
 	server.options.Logger.Event(context.Background(), slog.LevelError, "network", "connection.panic",
 		"a connection ended because of a mistake in the server", observability.String("diagnostic-id", panicPlace()))
 }

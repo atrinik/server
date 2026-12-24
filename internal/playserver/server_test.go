@@ -20,6 +20,7 @@ import (
 	"github.com/atrinik/server/internal/accounts"
 	"github.com/atrinik/server/internal/observability"
 	"github.com/atrinik/server/internal/session"
+	"github.com/atrinik/server/internal/world"
 	"github.com/coder/websocket"
 	"google.golang.org/protobuf/encoding/protowire"
 )
@@ -73,6 +74,19 @@ func (buffer *lockedBuffer) String() string {
 	return buffer.buffer.String()
 }
 
+var loadTestWorld = sync.OnceValues(func() (*world.World, error) {
+	return world.Load(context.Background(), "../world/testdata/town.twpack")
+})
+
+func testWorld(t *testing.T) *world.World {
+	t.Helper()
+	loaded, err := loadTestWorld()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return loaded
+}
+
 type harness struct {
 	*testing.T
 	server  *Server
@@ -87,6 +101,7 @@ func testLimits() Limits {
 		FailedLoginsPerName: 5, FailedLoginsPerSource: 20,
 		MessageBytes: play.MinimumClientMessageBytes, MessagesPerSecond: 20, MessageBurst: 40,
 		Login: longTime, Silence: longTime, AliveEvery: longTime / 4, Write: longTime, Resume: longTime,
+		PieceRequests: 500, PieceRequestsPerSecond: 50,
 	}
 }
 
@@ -110,7 +125,7 @@ func startOn(t *testing.T, listener net.Listener, change func(*Limits)) *harness
 	if err != nil {
 		t.Fatal(err)
 	}
-	harness.server = New(Options{Accounts: harness.fake, Limits: limits, Origins: []string{testOrigin}, Logger: logger, Metrics: observability.DefaultRegistry()})
+	harness.server = New(Options{Accounts: harness.fake, World: testWorld(t), ArtRelease: "v1.2.3", Limits: limits, Origins: []string{testOrigin}, Logger: logger, Metrics: observability.DefaultRegistry()})
 	harness.address = listener.Addr().String()
 	served := make(chan error, 1)
 	go func() { served <- harness.server.Serve(listener) }()

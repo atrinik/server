@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -57,7 +58,30 @@ func TestCommandErrorsAreExplicit(t *testing.T) {
 	}
 }
 
+const testPack = "../../internal/world/testdata/town.twpack"
+
+func TestListSecrets(t *testing.T) {
+	t.Parallel()
+	var output bytes.Buffer
+	if err := run([]string{"secrets", testPack}, nil, &output, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if text := output.String(); !strings.Contains(text, "Hidden rooms, by one of their tiles: 1\n  overworld,-1,62,1657  15 tiles\n") || strings.Count(text, ": 0\n") != 4 {
+		t.Fatal(text)
+	}
+	for _, arguments := range [][]string{{"secrets"}, {"secrets", "main.go"}, {"secrets", testPack, "more"}} {
+		output.Reset()
+		if err := run(arguments, nil, &output, io.Discard); err == nil || output.Len() != 0 {
+			t.Fatal(arguments, err, output.String())
+		}
+	}
+}
+
 func TestAddAccountAndServe(t *testing.T) {
+	pack, err := filepath.Abs(testPack)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Chdir(t.TempDir())
 	var output bytes.Buffer
 	add := func(name, password string) error {
@@ -85,7 +109,12 @@ func TestAddAccountAndServe(t *testing.T) {
 		t.Fatal(err)
 	}
 	address := listener.Addr().String()
-	arguments := []string{"-state", "data", "-listen", address}
+	for _, wrong := range [][]string{{"-state", "data", "-listen", address}, {"-state", "data", "-listen", address, "-pack", "missing.twpack"}} {
+		if err := serve(t.Context(), wrong, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "world") {
+			t.Fatal(err)
+		}
+	}
+	arguments := []string{"-state", "data", "-listen", address, "-pack", pack, "-art-release", "v4.5.6", "-piece-requests", "3", "-piece-requests-per-second", "1"}
 	if err := serve(t.Context(), arguments, io.Discard, io.Discard); err == nil {
 		t.Fatal("served on an address in use")
 	}
@@ -103,6 +132,31 @@ func TestAddAccountAndServe(t *testing.T) {
 		}
 		if time.Now().After(deadline) {
 			t.Fatal("the server does not answer")
+		}
+	}
+	get := func(path string) (int, string) {
+		request, err := http.NewRequest(http.MethodGet, "http://"+address+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("Origin", "http://"+address)
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		body, err := io.ReadAll(response.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return response.StatusCode, string(body)
+	}
+	if _, info := get("/v1/info"); !strings.Contains(info, "v4.5.6") {
+		t.Fatal(info)
+	}
+	for range 3 {
+		if status, _ := get("/v1/pieces/" + strings.Repeat("0", 32)); status != http.StatusNotFound {
+			t.Fatal(status)
 		}
 	}
 	if err := add("Another", "a long password"); err != nil { // Beside the running server.

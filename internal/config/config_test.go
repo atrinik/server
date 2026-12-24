@@ -55,6 +55,26 @@ func TestListensOnThisComputerOnly(t *testing.T) {
 	}
 }
 
+func TestWorldSettings(t *testing.T) {
+	t.Parallel()
+	for release, allowed := range map[string]bool{"": true, "v1.2.3": true, "1.2.3": false, "v1.2": false, "v1.2.3\n": false, "main": false} {
+		configuration := Default()
+		configuration.World.ArtRelease = release
+		if err := configuration.Validate(); (err == nil) != allowed {
+			t.Errorf("%q: %v", release, err)
+		}
+	}
+	configuration := Default()
+	configuration.World.Pack = "a\x00b"
+	if configuration.Validate() == nil {
+		t.Error("accepted a path that no file can have")
+	}
+	configuration.World = WorldConfig{Pack: "/srv/world.twpack", ArtRelease: "v1.2.3"}
+	if configuration.Redacted().World != configuration.World {
+		t.Error("the world is not shown")
+	}
+}
+
 func TestPlaySettings(t *testing.T) {
 	t.Parallel()
 	configuration := Default()
@@ -77,6 +97,8 @@ func TestPlaySettings(t *testing.T) {
 		func(play *PlayConfig) { play.MaxPerAddress = play.MaxConnections + 1 },
 		func(play *PlayConfig) { play.MaxWaitingPerAddress = play.MaxPerAddress + 1 },
 		func(play *PlayConfig) { play.FailedLoginsPerName = 0 },
+		func(play *PlayConfig) { play.PieceRequests = 0 },
+		func(play *PlayConfig) { play.PieceRequestsPerSecond = 0 },
 		func(play *PlayConfig) { play.FailedLoginsPerAddress = 1_001 },
 		func(play *PlayConfig) { play.MaxMessageBytes = 4_095 },
 		func(play *PlayConfig) { play.MaxMessageBytes = 65_537 },

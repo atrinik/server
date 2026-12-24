@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +15,9 @@ const (
 	maxQueueCapacity   = 65_536
 	maxCommandsPerTick = 4_096
 )
+
+// artRelease also allows none.
+var artRelease = regexp.MustCompile(`^(v[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9})?$`)
 
 // Config is validated in full before any service starts.
 type Config struct {
@@ -25,18 +29,29 @@ type Config struct {
 	ShutdownTimeout time.Duration `json:"shutdown_timeout"`
 	AdminToken      string        `json:"-"`
 	Play            PlayConfig    `json:"play"`
+	World           WorldConfig   `json:"world"`
+}
+
+// WorldConfig names the world and the art that belongs to it.
+type WorldConfig struct {
+	// Pack is the file with the compiled world. It is only read.
+	Pack string `json:"pack"`
+	// ArtRelease is the release of atrinik/content that the pack was made
+	// from. Pages compare it with that of their pictures.
+	ArtRelease string `json:"art_release"`
 }
 
 // RedactedConfig is safe for logs and operator output.
 type RedactedConfig struct {
-	ListenAddress   string     `json:"listen_address"`
-	StateDirectory  string     `json:"state_directory"`
-	LogFormat       string     `json:"log_format"`
-	QueueCapacity   int        `json:"queue_capacity"`
-	CommandsPerTick int        `json:"commands_per_tick"`
-	ShutdownTimeout string     `json:"shutdown_timeout"`
-	AdminToken      string     `json:"admin_token"`
-	Play            PlayConfig `json:"play"`
+	ListenAddress   string      `json:"listen_address"`
+	StateDirectory  string      `json:"state_directory"`
+	LogFormat       string      `json:"log_format"`
+	QueueCapacity   int         `json:"queue_capacity"`
+	CommandsPerTick int         `json:"commands_per_tick"`
+	ShutdownTimeout string      `json:"shutdown_timeout"`
+	AdminToken      string      `json:"admin_token"`
+	Play            PlayConfig  `json:"play"`
+	World           WorldConfig `json:"world"`
 }
 
 // Default returns conservative development defaults. Operators set the state
@@ -81,6 +96,13 @@ func (configuration Config) Validate() error {
 	if configuration.AdminToken != "" && (len(configuration.AdminToken) < 32 || len(configuration.AdminToken) > 4_096) {
 		return errors.New("admin token is outside supported bounds")
 	}
+	world := configuration.World
+	if len(world.Pack) > 4_096 || strings.ContainsRune(world.Pack, 0) {
+		return errors.New("the path of the world pack is not usable")
+	}
+	if !artRelease.MatchString(world.ArtRelease) {
+		return errors.New("the art release must look like v1.2.3")
+	}
 	return configuration.Play.validate()
 }
 
@@ -114,6 +136,6 @@ func (configuration Config) Redacted() RedactedConfig {
 		ListenAddress: configuration.ListenAddress, StateDirectory: configuration.StateDirectory,
 		LogFormat: configuration.LogFormat, QueueCapacity: configuration.QueueCapacity,
 		CommandsPerTick: configuration.CommandsPerTick, ShutdownTimeout: configuration.ShutdownTimeout.String(),
-		AdminToken: redacted, Play: play,
+		AdminToken: redacted, Play: play, World: configuration.World,
 	}
 }

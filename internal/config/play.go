@@ -30,6 +30,8 @@ type PlayConfig struct {
 	AliveInterval          time.Duration `json:"alive_interval"`
 	WriteTimeout           time.Duration `json:"write_timeout"`
 	ResumeWindow           time.Duration `json:"resume_window"`
+	PieceRequests          int           `json:"piece_requests"`
+	PieceRequestsPerSecond int           `json:"piece_requests_per_second"`
 }
 
 // MarshalJSON writes times as people write them.
@@ -55,6 +57,7 @@ func defaultPlay() PlayConfig {
 		MaxMessageBytes: 4 << 10, MessagesPerSecond: 20, MessageBurst: 40,
 		LoginTimeout: 30 * time.Second, SilenceTimeout: 15 * time.Second, AliveInterval: 5 * time.Second,
 		WriteTimeout: 10 * time.Second, ResumeWindow: 30 * time.Second,
+		PieceRequests: 500, PieceRequestsPerSecond: 50,
 	}
 }
 
@@ -68,6 +71,8 @@ func (play PlayConfig) validate() error {
 		{play.MaxMessageBytes, 4 << 10, 64 << 10},
 		{play.MessagesPerSecond, 1, 1_000},
 		{play.MessageBurst, 1, 10_000},
+		{play.PieceRequests, 1, 100_000},
+		{play.PieceRequestsPerSecond, 1, 100_000},
 	} {
 		if value.value < value.minimum || value.value > value.maximum {
 			return errors.New("a connection limit is outside supported bounds")
