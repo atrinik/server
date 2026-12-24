@@ -25,11 +25,12 @@ gets most of the work. The messages themselves go to `atrinik/protocol`.
 | Players who meet | They walk through each other. Two who stop on the same spot are moved apart |
 | Login | Name and password |
 
-Still open, and not decided here: whether players keep their Classic characters.
-"Login" says how both answers stay possible.
+Decided since, on 2026-12-24: players keep their Classic characters. See
+[ADR 0007](0007-play-one-area.md#classic-characters).
+"Login" says how that stays possible.
 
 Two older records change with this. [ADR 0003](0003-fresh-world.md) says that no old
-account or character is ever brought over; the owner has reopened that question.
+account or character is ever brought over; that no longer holds.
 [ADR 0005](0005-game-publisher.md) ended when the server's first PR below removed the
 publisher.
 
