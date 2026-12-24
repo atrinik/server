@@ -68,7 +68,9 @@ creatures of a much higher level.
 **Then the Deserted Island.** New characters of Classic start there, and its quest teaches
 how to play in five parts. It has no fighting and no trade, and five Python scripts that
 must become data: finding the lake, the mushroom cave (two), filling the barrel and sawing
-branches. Those are the first general **triggers**, so the island comes last. In Classic the
+branches. Those are the first general **triggers**, so the island comes last. They need no
+script language; [ADR 0008](0008-starlark-scripts.md) adds one afterwards, for what data
+cannot say. In Classic the
 boat then goes on to Incuna. Until step 4 has Incuna, it goes to the harbour of Brynknot,
 where Sam Goodberry already stands.
 
@@ -526,7 +528,7 @@ Each line is one small PR and ends in something to try. A line can start when th
 | W7 | `web-client` | Spells, shots, quick slots | W6, S7 | The same in the browser |
 | S8 | `server` | Tuning against Classic, the way to the dangers in the sewers, and 500 players among creatures | W7, step 2's row 10 | A table of fights in both games. **A new character plays Brynknot from beginning to end** |
 | C5 | `content` | The island's scripts become triggers in the data | C1 | The report lists none of them any more |
-| S9 | `server` | Triggers: reach a place, use an item on something, pick up. A setting says where new characters start; it stays Brynknot | S8, C5 | The island's quest by command line |
+| S9 | `server` | Triggers: reach a place, use an item on something, pick up. Each condition and effect exists once in Go, so that the scripts of [ADR 0008](0008-starlark-scripts.md) can use it too. A setting says where new characters start; it stays Brynknot | S8, C5 | The island's quest by command line |
 | W8 | `web-client`, `server` | Use an item on something in the world. Then new characters start on the island | S9 | **From waking up on the boat to Melanye's thanks** |
 | T1 | `playtester` | The new protocol; its own design first | S8 | The playtester does the same alone, the island as soon as it is there |
 
@@ -562,7 +564,8 @@ saving on.
 
 Chat, parties, guilds, houses, bank, post and auctions; players against players; other
 quests and skills beyond what Brynknot needs; creatures of more than one tile; random
-dungeons; saving what lies in the world. They belong to step 4.
+dungeons; saving what lies in the world. They belong to step 4. So do scripts, whose rows
+in [ADR 0008](0008-starlark-scripts.md#order-of-the-work) come right after C5 and S9.
 
 ## Smaller open points
 
