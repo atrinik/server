@@ -25,6 +25,11 @@ gets most of the work. The messages themselves go to `atrinik/protocol`.
 Still open, and not decided here: whether players keep their Classic characters.
 "Login" says how both answers stay possible.
 
+Two older records change with this. [ADR 0003](0003-fresh-world.md) says that no old
+account or character is ever brought over; the owner has reopened that question.
+[ADR 0005](0005-game-publisher.md) ends when the server's first PR below removes the
+publisher.
+
 ## Decisions that follow
 
 | Question | Decision |
@@ -78,7 +83,8 @@ checks and encoding, on one processor core:
 | 500 | 2.3 / 4.6 ms | 14 | 4.8 kB/s |
 | 1000 | 9.4 / 20 ms | 29 | 9.6 kB/s |
 
-A tick may take 50 ms. Sending itself is not included.
+A tick may take 50 ms; the longest at 1000 players took 42 ms. Sending itself is not
+included.
 
 **Other numbers the design rests on**
 
@@ -86,6 +92,7 @@ A tick may take 50 ms. Sending itself is not included.
 - The Protobuf library and a small set of messages add 19 kB (compressed) to the page.
 - The same movement rule in Go and in JavaScript gave the same result to the last bit
   over 2,000,000 steps, with addition, multiplication, division and square roots only.
+  That was on an AMD processor. "Bodies" says what other processors need.
 - Classic's maps let a creature squeeze diagonally between two blocked tiles. A round
   body cannot. If every blocked tile is a full square, 527 places are cut off. If
   trees, furniture and other things are round and only walls and ground are square,
@@ -101,7 +108,7 @@ The browser connects straight to the Go server. The gateway stays for Classic on
 | --- | --- |
 | WebTransport (HTTP/3, UDP) | The game, whenever the browser can reach it |
 | WebSocket (TCP) | The game, otherwise. Same login, same messages |
-| HTTP | Pieces of the world, and `/v1/info` |
+| HTTP | Pieces of the world, `/v1/info`, and the page itself if the operator wants that |
 
 The game is one connection, `/v1/play`. It has two kinds of messages, and this is the
 only difference the rest of the server knows about:
@@ -114,7 +121,12 @@ only difference the rest of the server knows about:
   most 1,100 bytes; what does not fit goes into another one.
 
 On WebSocket every binary message is one of either kind. When the connection is slow,
-the server drops waiting positions and keeps the newest.
+the server drops waiting positions and keeps the newest, and the browser sends no steps
+while earlier ones are still waiting.
+
+Datagrams can overtake each other and the ordered messages. So every message about a live
+thing carries the server's tick. The browser drops a position that is older than the
+newest it has for that thing, ordered ones included, and one for a thing it does not know.
 
 The browser tries WebTransport first and changes to WebSocket if there is no answer
 within 3 seconds. It remembers that for the rest of the visit.
@@ -127,10 +139,12 @@ within 3 seconds. It remembers that for the rest of the visit.
 | A private server for friends | A name, a normal certificate for it, and port 443 open for TCP and UDP. The server reads the certificate files and picks up a renewed one |
 | Behind a web proxy | The proxy provides the certificate and passes on HTTP and WebSocket. Without a UDP port of its own such a server has WebSocket only. Whether Cloudflare's proxy or tunnel can carry WebTransport is not documented where I looked and was not tested |
 
-Without a certificate the server listens on the own computer only, so that passwords
-never cross a network unprotected. Page and server may have different addresses; the
-server has a list of pages that may connect, and the page's security policy must name
-the server. Opening ports for the official server belongs to step 5.
+Without a certificate the server listens on its own computer only, so that passwords
+never cross a network unprotected. The one exception is a setting that names the proxy:
+then only that proxy may connect, and the server warns that this part of the way is
+not encrypted. Page and server may have different addresses; the server has a list of
+pages that may connect, which also applies to `/v1/info` and the pieces, and the page's
+security policy must name the server. Opening ports for the official server belongs to step 5.
 
 ## Login and coming back
 
@@ -151,23 +165,28 @@ the server. Opening ports for the official server belongs to step 5.
 memory only, so reloading the page asks for the password again, as with Classic. If the
 connection breaks, the character stands still in the world for 30 seconds, and others
 see it. The browser connects again with the token, over either way, gets a new token
-and a complete picture of what is in sight; pieces of the world it still has. After 30
+and a complete picture of what is in sight; pieces of the world it still has. The old
+token works until the browser has confirmed the new one, so a second break does no harm.
+A valid token also takes over a connection that still looks alive, for example when a
+phone changes from Wi-Fi to mobile, and closes the old one. After 30
 seconds, or when the server has restarted, the player logs in again. The server stores
 only a hash of the token. Logging in elsewhere with the same character takes it over,
 and the old page is told why.
 
 ## Messages and versions
 
-`atrinik/protocol` carries the messages. Its Protobuf rules, its check for breaking
-changes and its generated Go code stay useful. New are:
+`atrinik/protocol` carries the messages. Its Protobuf rules, its framing and its
+generated Go code stay useful. New are:
 
 - the package `atrinik.play.v1alpha1`. It becomes `v1` before the first public test
   server; until then it may change freely. The name is not sent, so that costs nothing;
+- a baseline for `v1`. The check for breaking changes compares with a fixed old state that
+  does not contain the new package, so without this it would protect nothing;
 - generated TypeScript (`protobuf-es`), attached to each release as a package, as
-  Tilewright does it.
+  Tilewright does it. No Rust is generated for the new package, as nothing would use it.
 
 `atrinik.game.v1`, made for the native client, is not extended. It goes when nothing
-uses it any more; today that is the server-list publisher, which the roadmap removes.
+uses it any more; today that is `atrinik/client`.
 
 **No exact match.** Classic refuses a client of another version, so every change there
 needs both sides at once. Here:
@@ -199,7 +218,7 @@ stays out.
 | Doors and gates as their author drew them | Whether a door is locked, and its key |
 | Stairs, ladders and portals one can see | Where they lead |
 | Lamps, and the light of rooms without a visible lamp | Any other invisible or secret object |
-| Body: how much of the tile a thing blocks | That a wall lets people pass. It is sent as solid |
+| Body: how much of the tile a thing blocks | That a wall lets people pass (it is sent as solid), and barriers that stop only some people |
 | Which light and sky apply | Names, texts, music, scripts, connections, spawn points |
 
 This follows what the owner chose for Classic's
@@ -222,21 +241,33 @@ before they reach the screen, so they do not appear or vanish with sight, and ne
 do their shadows. As with Classic's pieces, the browser keeps unexplored rooms dark,
 hides levels above a covered player and dims what is out of sight.
 
+### Pictures
+
+A piece names its pictures; the server does not hand them out. They come with the page, as
+today: `atrinik/web-client` packs the art of a content release, and a private server uses
+the release its pack was made from. `/v1/info` says which one that is, and the page warns if
+its own differs. A missing picture is drawn as a plain block and counted. Neither the
+server nor its releases contain the page or the art, because some of the art still has
+no settled licence record.
+
 ### Hidden rooms
 
 At the start the server walks through the whole world from where players begin, through
 doors, over visible exits and between levels, but not through walls that let people
-pass and not through hidden exits. Indoors and underground, what it does not reach is
-**hidden**. What lies under the open sky is always sent, because it can be seen from
-afar.
+pass and not through hidden exits. To this it adds what can be seen from there: water,
+trees or furniture nobody can stand on, up to and including the first wall or closed door.
+Indoors and underground, everything else is left out. What lies under the open sky is always
+sent, because it can be seen from afar.
 
-- A piece leaves hidden tiles out, as if nothing were there. Each hidden room has pieces
-  of its own.
+- What is left out and can be walked on is a **hidden room**. It has pieces of its own,
+  with its own walls. A wall that it shares with an ordinary room is sent with both, and
+  the ordinary piece does not say that there is anything behind it.
+- Solid rock that touches no room is left out too, so it looks the same as a hidden room.
 - These are listed for a player only once the server has let them see or enter the
   room. In step 2 the server remembers that until the player leaves; from step 3 on it is
   saved with the character.
-- A room that is hidden by mistake is only sent late, never shown too early. The server
-  writes a list of all hidden rooms at the start, so that mistakes can be found.
+- A room that is hidden by mistake is only sent late, never shown too early. A command
+  lists all hidden rooms, so that mistakes can be found. The list never goes to the log.
 
 About 8 % of all walkable tiles were not reached in my test although secret walls and
 hidden exits counted as open. Scripts lead to some of them. They count as hidden until
@@ -255,6 +286,9 @@ piece are sent while in sight:
 - A door that changes out of sight looks as last seen, or as its author drew it.
 - For doors in sight the server says whether they are open and whether they **open
   for you**.
+- Some places stop only certain people, for example whoever lacks a key or a rank. Classic
+  has 115 of these barriers, and nothing shows them. In sight, the server says
+  "**this tile is blocked for you**", without the reason.
 
 ### What a player can learn
 
@@ -262,10 +296,10 @@ Someone with a changed client can see everything the server has sent. So:
 
 | They could learn | They cannot learn |
 | --- | --- |
-| The layout of ordinary rooms within 64 tiles, before entering | That there are hidden rooms, except for a gap in a building or cave where one is |
+| The layout of ordinary rooms within 64 tiles, before entering | That there are hidden rooms, except for a dark gap in a building or cave, which could as well be solid rock |
 | Everything about what is in sight | Creatures, players or items out of sight, or how many there are |
-| Whether a door in sight opens for them | Which key it needs |
-| | Whether someone walked away or logged out |
+| Whether a door or tile in sight lets them pass | Which key or rank it needs |
+| | Whether someone who is out of sight walked away or logged out |
 
 To keep it that way: numbers for live things are given out for each player anew and
 never used twice; a message is sent only if something the player may see has changed, or
@@ -297,6 +331,10 @@ items that are dropped, can be anywhere.
 - Ground that is much higher than the tile before it blocks like a wall. In Classic
   that is more than 12 height units; Brynknot will show whether it still fits.
 - A character touching something slides along it.
+- **The same on every processor.** On some, such as ARM, Go may join a multiplication and
+  an addition into one step that rounds differently from JavaScript. So the rule rounds
+  every product by itself (`float64(a*b)` in Go, which its specification guarantees), and
+  the shared test cases also run on ARM.
 - The 72 places that are still cut off are listed by a check. They are repaired in the
   world, in the editor, or by giving a thing a smaller body.
 
@@ -324,7 +362,9 @@ that moment, being pushed, and changed clients. Walking into a secret passage is
 them: the browser stops at the wall, the server walks on, and the character glides in.
 
 **Doors.** One that opens for you opens when you touch it, in the browser at once and
-in the server in the same step. One that does not is a wall, with a message.
+in the server in the same step. One that does not is a wall, with a message. Only the
+server closes a door: after the time its author set, never while a body is in the way, and
+with an ordered message.
 
 **Exits.** Stepping on a stair or portal with the centre of the body uses it, if it works by itself;
 the others need a key or a click. The browser does not foresee where one leads. The server
@@ -351,7 +391,8 @@ not tiles, and "stepped on" means that the centre of the body has entered the ti
 ## Limits and abuse
 
 First values, all in the settings. Beyond a limit, the server refuses the request or ends the
-connection; it never waits or lets a queue grow.
+connection; it never waits or lets a queue grow. Steps beyond the limit are ignored and
+never end a connection, because after a short break many arrive at once.
 
 | What | Limit |
 | --- | --- |
@@ -359,10 +400,11 @@ connection; it never waits or lets a queue grow.
 | Time to log in after connecting | 30 s |
 | Failed logins for one name from one address / for one address | 5 / 20 a minute |
 | Size of a message from the browser | 4 KiB |
-| Messages from the browser | 40 a second, 80 at once |
+| Messages from the browser, without steps | 20 a second, 40 at once |
+| Steps from the browser | 40 a second, 80 at once; the rest is ignored |
 | Requests for pieces, one address | 500 at once, then 50 a second |
 | Waiting for a slow browser | 256 KiB of ordered messages, or 10 s without progress |
-| Nothing heard | 15 s; the browser sends a sign of life every 5 s |
+| Nothing heard | 15 s. The server asks every 5 s and the browser answers, because browsers slow down the clocks of pages in the background |
 
 - An address is a single IPv4 address or an IPv6 /64. Behind a proxy it is read from a
   header only if the settings name that proxy.
@@ -429,23 +471,25 @@ and `web-client/docs/wire` are the only sources about it.
 
 ## Order of the work
 
-Each line is one small PR and ends in something to try. Lines with the same number can
-be made at the same time.
+Each line is one small PR, or one in each repository it names, and ends in something to
+try. Lines with the same number can be made at the same time.
 
 | # | Repository | What | Try it |
 | --- | --- | --- | --- |
 | 1 | `protocol` | Hello with features, login, return, sign of life; Go and TypeScript from one source | A command writes messages in Go and reads them in Node, and the reverse |
-| 1 | `tilewright-world` | Pieces and hidden rooms | A command cuts Brynknot and lists sizes and hidden rooms |
+| 1 | `tilewright-world` | Line of sight, then pieces and hidden rooms, with a reader for the browser | A command cuts Brynknot and lists sizes and hidden rooms; a test page draws one piece |
 | 1 | `tilewright-world` | Bodies and the movement rule in Go and TypeScript | A test page: a circle walks between walls and trees |
 | 1 | `web-client` | Classic's part behind the interface; nothing changes for players | The game as before |
 | 2 | `server` | WebSocket, accounts, login, return, limits. The old publisher goes | Log in with a small command-line client, cut the line, come back |
 | 3 | `protocol` | List of pieces, live things, steps, positions | As 1 |
-| 4 | `server` | Loads the pack, hands out pieces, moves one player, doors and exits | The command-line client walks from the street into the tavern |
-| 5 | `web-client` | Log in to the new server and see Brynknot | Look around in the browser |
+| 4 | `server` | Loads the pack, hands out pieces, says where the player is | The command-line client fetches Brynknot |
+| 5 | `server` | The game loop: one player walks, with doors, barriers and exits | The command-line client walks from the street into the tavern |
+| 5 | `web-client` | Log in to the new server and see Brynknot, with the art of the pack's release | Look around in the browser |
 | 6 | `web-client` | Walk, with prediction, doors, stairs and clicks | **One person walks through Brynknot** |
-| 7 | `server`, then `web-client` | Other players, by sight; fading; standing apart | **Two people walk there together** |
-| 8 | `server`, then `web-client` | WebTransport with the WebSocket fallback | The same on a bad connection, compared |
-| 9 | `server` | 500 simulated players, the metrics, instructions for a private server | A friend joins from elsewhere |
+| 7 | `server`, then `web-client` | Other players, by sight; fading; standing apart | **Two people walk there together**, in two browsers on one computer |
+| 8 | `server` | Certificate files, the setting for a proxy, serving the page from a folder, instructions for a private server | A friend joins from elsewhere |
+| 9 | `server`, then `web-client` | WebTransport with its own certificate where needed, and the WebSocket fallback | The same on a bad connection, compared |
+| 10 | `server` | 500 simulated players and the remaining metrics | The measurement of "kept its pace" |
 
 The first PR is **`feat(proto): add the browser play protocol`** in `atrinik/protocol`.
 
@@ -461,8 +505,9 @@ Each has a default, so none stops the work.
 | Which places without a normal way in are hidden on purpose | All count as hidden |
 | Places where the ground is missing | Blocked. Falling to the level below comes later if the world needs it |
 | Can someone at a wall's end look around it with less than half the body? | No, sight goes from centre to centre |
+| Does a page in the background stay connected? | It should, as it only answers. Tested in PR 5 |
 | Night: do creatures in the dark stay unseen? | Step 3, with creatures |
-| WebTransport in Safari | Tested in PR 8. Until it works there, Safari uses WebSocket |
+| WebTransport in Safari | Tested in PR 9. Until it works there, Safari uses WebSocket |
 | Does the page offer both protocols in one server list, or is there a second page? | One list |
 
 ## Not in step 2
