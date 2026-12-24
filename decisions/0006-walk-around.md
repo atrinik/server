@@ -135,14 +135,14 @@ within 3 seconds. It remembers that for the rest of the visit.
 
 | Case | Needs |
 | --- | --- |
-| Alone on one computer | Nothing. The server serves the page at `http://localhost` and makes a certificate for WebTransport itself, valid for 13 days and replaced in time. The page gets its fingerprint from `/v1/info` |
+| Alone on one computer | The web client, built with its pictures, in a folder. No name, certificate or open port. The server serves the page at `http://localhost` and makes a certificate for WebTransport itself, valid for 13 days and replaced in time. The page gets its fingerprint from `/v1/info` |
 | A private server for friends | A name, a normal certificate for it, and port 443 open for TCP and UDP. The server reads the certificate files and picks up a renewed one |
 | Behind a web proxy | The proxy provides the certificate and passes on HTTP and WebSocket. Without a UDP port of its own such a server has WebSocket only. Whether Cloudflare's proxy or tunnel can carry WebTransport is not documented where I looked and was not tested |
 
 Without a certificate the server listens on its own computer only, so that passwords
 never cross a network unprotected. The one exception is a setting that names the proxy:
-then only that proxy may connect, and the server warns that this part of the way is
-not encrypted. Page and server may have different addresses; the server has a list of
+then only that proxy may connect to the port without encryption, and the server warns
+about it. Page and server may have different addresses; the server has a list of
 pages that may connect, which also applies to `/v1/info` and the pieces, and the page's
 security policy must name the server. Opening ports for the official server belongs to step 5.
 
@@ -171,7 +171,8 @@ A valid token also takes over a connection that still looks alive, for example w
 phone changes from Wi-Fi to mobile, and closes the old one. After 30
 seconds, or when the server has restarted, the player logs in again. The server stores
 only a hash of the token. Logging in elsewhere with the same character takes it over,
-and the old page is told why.
+and the old page is told why. Every login with the password ends all earlier tokens of
+that character, so the old page cannot take it back.
 
 ## Messages and versions
 
@@ -245,7 +246,7 @@ hides levels above a covered player and dims what is out of sight.
 
 A piece names its pictures; the server does not hand them out. They come with the page, as
 today: `atrinik/web-client` packs the art of a content release, and a private server uses
-the release its pack was made from. `/v1/info` says which one that is, and the page warns if
+the release its pack was made from. `/v1/info` says which one that is, from a setting beside the path of the pack, and the page warns if
 its own differs. A missing picture is drawn as a plain block and counted. Neither the
 server nor its releases contain the page or the art, because some of the art still has
 no settled licence record.
@@ -253,7 +254,7 @@ no settled licence record.
 ### Hidden rooms
 
 At the start the server walks through the whole world from where players begin, through
-doors, over visible exits and between levels, but not through walls that let people
+doors and barriers, locked or not, over visible exits and between levels, but not through walls that let people
 pass and not through hidden exits. To this it adds what can be seen from there: water,
 trees or furniture nobody can stand on, up to and including the first wall or closed door.
 Indoors and underground, everything else is left out. What lies under the open sky is always
@@ -263,7 +264,7 @@ sent, because it can be seen from afar.
   with its own walls. A wall that it shares with an ordinary room is sent with both, and
   the ordinary piece does not say that there is anything behind it.
 - Solid rock that touches no room is left out too, so it looks the same as a hidden room.
-- These are listed for a player only once the server has let them see or enter the
+- The pieces of a hidden room are listed for a player only once the server has let them see or enter the
   room. In step 2 the server remembers that until the player leaves; from step 3 on it is
   saved with the character.
 - A room that is hidden by mistake is only sent late, never shown too early. A command
@@ -288,7 +289,9 @@ piece are sent while in sight:
   for you**.
 - Some places stop only certain people, for example whoever lacks a key or a rank. Classic
   has 115 of these barriers, and nothing shows them. In sight, the server says
-  "**this tile is blocked for you**", without the reason.
+  "**this tile is blocked for you**", without the reason. Where a barrier shares its tile
+  with a door, "opens for you" already includes it. For a wall that lets people pass
+  nothing is said, because that would give the passage away.
 
 ### What a player can learn
 
@@ -358,7 +361,8 @@ a tick. A client that sends more does not get faster. The speed is Classic's, 6.
 tiles a second, and it is the same in every direction.
 
 **When corrections remain:** a wall that lets people pass, a door that someone locks at
-that moment, being pushed, and changed clients. Walking into a secret passage is one of
+that moment, being pushed, a break in the connection of more than a quarter of a second,
+and changed clients. Walking into a secret passage is one of
 them: the browser stops at the wall, the server walks on, and the character glides in.
 
 **Doors.** One that opens for you opens when you touch it, in the browser at once and
@@ -392,7 +396,8 @@ not tiles, and "stepped on" means that the centre of the body has entered the ti
 
 First values, all in the settings. Beyond a limit, the server refuses the request or ends the
 connection; it never waits or lets a queue grow. Steps beyond the limit are ignored and
-never end a connection, because after a short break many arrive at once.
+do not end a connection at once, because after a short break many arrive together. More
+than 200 a second for 10 seconds does end it.
 
 | What | Limit |
 | --- | --- |
