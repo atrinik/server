@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 const (
@@ -40,7 +41,7 @@ type Descriptor struct {
 }
 
 type series struct {
-	value   uint64
+	value   uint64 // of counters and gauges, changed atomically
 	buckets []uint64
 	sum     float64
 	count   uint64
@@ -105,6 +106,13 @@ func NewRegistry(descriptors []Descriptor) (*Registry, error) {
 	return registry, nil
 }
 
+// The kinds of messages of the browser play protocol, as labels. "unknown" is
+// one that this server does not know.
+var (
+	SentKinds     = []string{"unknown", "hello", "logged-in", "login-refused", "alive-check", "goodbye", "arrived", "pieces", "place", "sight", "positions"}
+	ReceivedKinds = []string{"unknown", "hello", "login", "resume", "token-received", "alive", "steps", "use-exit"}
+)
+
 // DefaultRegistry contains the complete M1 operational surface.
 func DefaultRegistry() *Registry {
 	descriptors := []Descriptor{
@@ -114,6 +122,11 @@ func DefaultRegistry() *Registry {
 		{Name: "atrinik_limits_reached_total", Help: "Limits that refused something", Unit: "refusals", Kind: Counter, Labels: map[string][]string{"limit": {"sockets", "connections", "connections-per-address", "waiting-per-address", "failed-logins-per-name", "failed-logins-per-address", "password-checks", "messages", "steps", "message-size", "bytes", "slow-browser", "piece-requests", "proxy-only", "page-downloads"}}},
 		{Name: "atrinik_packets_total", Help: "Validated protocol packets", Unit: "packets", Kind: Counter, Labels: map[string][]string{"direction": {"in", "out"}, "result": {"accepted", "rejected"}}},
 		{Name: "atrinik_packet_bytes_total", Help: "Validated protocol packet bytes", Unit: "bytes", Kind: Counter, Labels: map[string][]string{"direction": {"in", "out"}}},
+		{Name: "atrinik_messages_sent_total", Help: "Messages to browsers", Unit: "messages", Kind: Counter, Labels: map[string][]string{"kind": SentKinds}},
+		{Name: "atrinik_message_bytes_sent_total", Help: "Bytes of messages to browsers", Unit: "bytes", Kind: Counter, Labels: map[string][]string{"kind": SentKinds}},
+		{Name: "atrinik_messages_received_total", Help: "Messages from browsers that could be read", Unit: "messages", Kind: Counter, Labels: map[string][]string{"kind": ReceivedKinds}},
+		{Name: "atrinik_message_bytes_received_total", Help: "Bytes of messages from browsers that could be read", Unit: "bytes", Kind: Counter, Labels: map[string][]string{"kind": ReceivedKinds}},
+		{Name: "atrinik_positions_dropped_total", Help: "Positions that newer ones replaced before a slow connection took them", Unit: "positions", Kind: Counter},
 		{Name: "atrinik_protocol_rejects_total", Help: "Protocol rejection categories", Unit: "packets", Kind: Counter, Labels: map[string][]string{"reason": {"malformed", "unsupported", "unauthorized", "over-limit"}}},
 		{Name: "atrinik_pieces_listed_total", Help: "Pieces of the world that players were told of", Unit: "pieces", Kind: Counter},
 		{Name: "atrinik_piece_requests_total", Help: "Requests for pieces of the world", Unit: "requests", Kind: Counter, Labels: map[string][]string{"result": {"accepted", "not-found", "over-limit", "rejected"}}},
@@ -144,21 +157,48 @@ func DefaultRegistry() *Registry {
 func (registry *Registry) AddCounter(name string, delta uint64, labels map[string]string) error {
 	registry.mu.Lock()
 	defer registry.mu.Unlock()
-	descriptor, key, err := registry.resolve(name, Counter, labels)
+	metric, err := registry.counter(name, labels)
 	if err != nil {
 		return err
 	}
-	_ = descriptor
-	metric, err := registry.getSeries(key, 0)
-	if err != nil {
-		return err
-	}
-	if math.MaxUint64-metric.value < delta {
-		metric.value = math.MaxUint64
-	} else {
-		metric.value += delta
-	}
+	metric.add(delta)
 	return nil
+}
+
+func (registry *Registry) counter(name string, labels map[string]string) (*series, error) {
+	_, key, err := registry.resolve(name, Counter, labels)
+	if err != nil {
+		return nil, err
+	}
+	return registry.getSeries(key, 0)
+}
+
+// Count is one counter with its labels. Adding to it is cheap and waits for
+// nobody, so it suits what happens many thousand times a second.
+type Count struct{ series *series }
+
+// Count finds a counter once, for adding to it often.
+func (registry *Registry) Count(name string, labels map[string]string) (Count, error) {
+	registry.mu.Lock()
+	defer registry.mu.Unlock()
+	metric, err := registry.counter(name, labels)
+	return Count{metric}, err
+}
+
+// Add is AddCounter. The zero Count counts nothing.
+func (count Count) Add(delta uint64) {
+	if count.series != nil {
+		count.series.add(delta)
+	}
+}
+
+func (metric *series) add(delta uint64) {
+	for {
+		value := atomic.LoadUint64(&metric.value)
+		if atomic.CompareAndSwapUint64(&metric.value, value, saturatingAdd(value, delta)) {
+			return
+		}
+	}
 }
 
 // SetGauge updates one bounded registered gauge.
@@ -173,7 +213,7 @@ func (registry *Registry) SetGauge(name string, value uint64, labels map[string]
 	if err != nil {
 		return err
 	}
-	metric.value = value
+	atomic.StoreUint64(&metric.value, value)
 	return nil
 }
 
@@ -261,7 +301,7 @@ func (registry *Registry) OpenMetrics(maximumBytes int) ([]byte, error) {
 	seriesSnapshot := make(map[string]series, len(keys))
 	for _, key := range keys {
 		current := registry.series[key]
-		seriesSnapshot[key] = series{value: current.value, buckets: append([]uint64(nil), current.buckets...), sum: current.sum, count: current.count}
+		seriesSnapshot[key] = series{value: atomic.LoadUint64(&current.value), buckets: append([]uint64(nil), current.buckets...), sum: current.sum, count: current.count}
 	}
 	registry.mu.RUnlock()
 

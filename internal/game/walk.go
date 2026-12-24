@@ -25,34 +25,40 @@ const (
 
 // character is somebody in the world.
 type character struct {
+	// What everybody who sees the character needs in every tick comes first,
+	// so that it is close together in memory.
+
+	at     walk.Position
+	level  int32
+	facing uint8
+	moved  bool
+	jumped bool // was moved by an exit in this tick
+	inWall bool // is in a secret passage
+	inRoom bool // is in a hidden room
+	idle   int  // ticks without a step, or since it stopped
+	index  int  // in Game.characters, in this tick
+	visit  *Visit
+
 	id     session.Character
 	seat   uint64
 	broken bool
-
 	plane  string
-	level  int32
-	at     walk.Position
-	facing uint8
 
 	// late counts the steps that may still be made, this tick's included.
 	late     int
 	lastStep uint32
-	idle     int // ticks without a step, or since it stopped
-	moved    bool
-	jumped   bool // was moved by an exit in this tick
 	use      *use
 
 	// found has the hidden rooms that the player knows, until the character
 	// leaves the world.
 	found []int
 
-	visit *Visit
-	view  view
+	view view
 
 	// The rest is for a single tick, except how many ticks the character was
 	// moved to stand apart since it last walked.
-	index        int
 	inSight      []*character
+	isTold       bool
 	pushX, pushY float64
 	apart        int
 }
@@ -71,10 +77,11 @@ func (character *character) position() world.Position {
 type ground struct {
 	game  *Game
 	level *world.Level
+	cells world.Lookup
 }
 
 func (ground *ground) WalkTile(x, y int64) walk.Tile {
-	cell := ground.level.Cell(x, y)
+	cell := ground.cells.Cell(ground.level, x, y)
 	tile := walk.Tile{Height: cell.Height, Solid: !cell.Ground || cell.Solid}
 	if cell.Round {
 		tile.Radius = thingUnits
@@ -143,7 +150,7 @@ func (game *Game) step(character *character, x, y int8) bool {
 	}
 	level := game.options.World.Level(character.plane, character.level)
 	before := character.at
-	after, touched := game.walker.Step(&ground{game, level}, before, int32(x), int32(y))
+	after, touched := game.walker.Step(&ground{game: game, level: level}, before, int32(x), int32(y))
 	character.at = after
 	character.facing = facing(x, y)
 	character.idle, character.apart = 0, 0
@@ -195,7 +202,7 @@ func (game *Game) leaveBy(character *character, use func(world.Exit) bool) bool 
 			continue
 		}
 		to := exit.To
-		target := ground{game, places.Level(to.Plane, to.Level)}
+		target := ground{game: game, level: places.Level(to.Plane, to.Level)}
 		tile := target.WalkTile(to.Tile())
 		if tile.Solid {
 			continue

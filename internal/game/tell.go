@@ -85,6 +85,13 @@ func (update *Update) isEmpty() bool {
 
 func (update *Update) hasPositions() bool { return update.Self != nil || len(update.Moved) > 0 }
 
+func (update *Update) positions() int {
+	if update.Self != nil {
+		return len(update.Moved) + 1
+	}
+	return len(update.Moved)
+}
+
 // size is about how many bytes the update has as messages.
 func (update *Update) size() int {
 	bytes := 0
@@ -116,8 +123,7 @@ type view struct {
 	tiles   map[*world.Spot]TileState
 	hasMore bool
 
-	others  map[*character]*other
-	inOrder []*other // by number
+	others []other // by number
 }
 
 // tell says what has changed for a player since the last tick.
@@ -165,6 +171,7 @@ func (game *Game) tell(character *character) {
 	update.Arrival, update.Sights = view.arrival, view.sights
 	if !update.isEmpty() {
 		character.visit.give(update)
+		character.isTold = true
 	}
 }
 
@@ -173,7 +180,7 @@ func (game *Game) tell(character *character) {
 func viewAfter(last *view) view {
 	return view{
 		arrival: last.arrival + 1, lastID: last.lastID + 1, own: last.lastID + 1,
-		chunks: make(map[Tile][]world.Name), tiles: make(map[*world.Spot]TileState), others: make(map[*character]*other),
+		chunks: make(map[Tile][]world.Name), tiles: make(map[*world.Spot]TileState),
 	}
 }
 
@@ -237,20 +244,23 @@ func (game *Game) tellTiles(character *character, update *Update) {
 	view.hasMore = false
 	at := character.at.Tile()
 	eye := sight.Point{Layer: character.level, X: character.at.X, Y: character.at.Y}
-	grid := &sightGrid{game: game, plane: character.plane}
+	grid := game.gridOf(character.plane)
 	for number := character.level - sightLevels; number <= character.level+sightLevels; number++ {
-		level := places.Level(character.plane, number)
+		level := grid.plane[number]
 		level.Spots(at.X-sightTiles, at.Y-sightTiles, at.X+sightTiles, at.Y+sightTiles, func(spot *world.Spot) {
-			state, differs := game.stateOf(spot, level)
-			if told, known := view.tiles[spot]; !differs || known && told == state {
-				return
-			}
 			center := sight.Center(spot.Level, int64(spot.X), int64(spot.Y))
 			x, y := center.X-eye.X, center.Y-eye.Y
-			if x*x+y*y > (sightTiles*walk.UnitsPerTile)*(sightTiles*walk.UnitsPerTile) || !places.Shows(spot, character.found) {
+			if x*x+y*y > (sightTiles*walk.UnitsPerTile)*(sightTiles*walk.UnitsPerTile) {
 				return
 			}
-			if !grid.isSeen(eye, spot, character.found) {
+			state, differs := game.stateOf(spot, level)
+			if !differs {
+				return
+			}
+			if told, known := view.tiles[spot]; known && told == state {
+				return
+			}
+			if !places.Shows(spot, character.found) || !grid.isSeen(eye, spot, character.found) {
 				return
 			}
 			if update.Sight != nil && len(update.Sight.Tiles) >= game.mostTiles {
@@ -283,19 +293,29 @@ func (game *Game) stateOf(spot *world.Spot, level *world.Level) (state TileState
 // sightGrid is what stops sight on a plane.
 type sightGrid struct {
 	game  *Game
-	plane string
+	name  string
+	plane world.Plane
 	// The last level asked for. Lines stay on one for long.
 	number int32
 	level  *world.Level
-	known  bool
 	lookup world.Lookup
 }
 
-func (grid *sightGrid) cell(number int32, x, y int64) world.Cell {
-	if !grid.known || grid.number != number {
-		grid.level, grid.number, grid.known = grid.game.options.World.Level(grid.plane, number), number, true
+func (game *Game) gridOf(plane string) *sightGrid {
+	levels := game.options.World.Plane(plane)
+	return &sightGrid{game: game, name: plane, plane: levels, level: levels[0]}
+}
+
+// at returns a level.
+func (grid *sightGrid) at(number int32) *world.Level {
+	if grid.number != number {
+		grid.number, grid.level = number, grid.plane[number]
 	}
-	return grid.lookup.Cell(grid.level, x, y)
+	return grid.level
+}
+
+func (grid *sightGrid) cell(number int32, x, y int64) *world.Cell {
+	return grid.lookup.Cell(grid.at(number), x, y)
 }
 
 // isSeen says whether one sees a tile, or a tile beside it from which one
@@ -310,7 +330,7 @@ func (grid *sightGrid) isSeen(eye sight.Point, spot *world.Spot, found []int) bo
 	for _, side := range [...][2]int64{{-1, 0}, {1, 0}, {0, -1}, {0, 1}} {
 		x, y := x+side[0], y+side[1]
 		if grid.Ground(spot.Level, x, y) && !grid.Opaque(spot.Level, x, y) && sight.Clear(grid, eye, sight.Center(spot.Level, x, y)) &&
-			grid.game.options.World.IsKnown(grid.plane, spot.Level, x, y, found) {
+			grid.game.options.World.IsKnown(grid.name, spot.Level, x, y, found) {
 			return true
 		}
 	}

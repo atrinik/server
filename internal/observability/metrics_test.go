@@ -1,6 +1,7 @@
 package observability
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"sync"
@@ -108,5 +109,47 @@ func TestCounterSaturatesAndSnapshotBudgetFailsClosed(t *testing.T) {
 	}
 	if _, err := registry.OpenMetrics(1); err == nil {
 		t.Fatal("accepted an undersized snapshot budget")
+	}
+}
+
+func TestCount(t *testing.T) {
+	t.Parallel()
+	registry := DefaultRegistry()
+	in := map[string]string{"direction": "in"}
+	count, err := registry.Count("atrinik_packet_bytes_total", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var group sync.WaitGroup
+	for range 8 {
+		group.Go(func() {
+			for range 1000 {
+				count.Add(2)
+				if err := registry.AddCounter("atrinik_packet_bytes_total", 1, in); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}
+	group.Wait()
+	text := func() string {
+		text, err := registry.OpenMetrics(1 << 18)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(text)
+	}
+	if !strings.Contains(text(), `atrinik_packet_bytes_total{direction="in"} 24000`) {
+		t.Error(text())
+	}
+	if count.Add(math.MaxUint64); !strings.Contains(text(), fmt.Sprintf(`{direction="in"} %d`, uint64(math.MaxUint64))) {
+		t.Error("does not stop at the largest number:", text())
+	}
+	for name, labels := range map[string]map[string]string{"atrinik_packet_bytes_total": {"direction": "up"}, "atrinik_playing_clients": nil, "none": nil} {
+		count, err := registry.Count(name, labels)
+		if err == nil {
+			t.Error(name, "is a counter")
+		}
+		count.Add(1)
 	}
 }

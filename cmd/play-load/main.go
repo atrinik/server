@@ -1,0 +1,326 @@
+// Command play-load measures whether the server keeps its pace: it runs one
+// with many simulated players, who connect as browsers do and walk, and says
+// how long the ticks took. The players are a process of their own, so that
+// their work does not count as the server's.
+package main
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"math/rand/v2"
+	"net"
+	"os"
+	"os/exec"
+	"os/signal"
+	"runtime"
+	"runtime/pprof"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"github.com/atrinik/server/internal/game"
+	"github.com/atrinik/server/internal/observability"
+	"github.com/atrinik/server/internal/playserver"
+	"github.com/atrinik/server/internal/session"
+	"github.com/atrinik/server/internal/world"
+)
+
+const (
+	origin = "http://localhost"
+	// spreadTicks is how long everybody walks before the measurement, as fast
+	// as the server can, because all begin on one spot.
+	spreadTicks = 1200
+	// settling is left out of the measurement, or less if that is shorter.
+	// Everybody has just arrived.
+	settling    = 5 * time.Second
+	mostPlayers = 5000
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	err := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	stop()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+type settings struct {
+	pack    string
+	players int
+	time    time.Duration
+	crowd   bool
+	profile string
+	connect string
+}
+
+func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
+	var settings settings
+	flags := flag.NewFlagSet("play-load", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	flags.StringVar(&settings.pack, "pack", "", "compiled world `file`")
+	flags.IntVar(&settings.players, "players", 500, "simulated players")
+	flags.DurationVar(&settings.time, "time", time.Minute, "how long to measure")
+	flags.BoolVar(&settings.crowd, "crowd", false, "everybody stays on one spot, and walks there")
+	flags.StringVar(&settings.profile, "cpuprofile", "", "write what the server spends its time on to a `file` for go tool pprof")
+	flags.StringVar(&settings.connect, "connect", "", "only for play-load itself: be the players of this server")
+	if err := flags.Parse(arguments); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 || settings.players < 1 || settings.players > mostPlayers || settings.time <= 0 || (settings.pack == "") == (settings.connect == "") {
+		return errors.New("usage: play-load -pack FILE [-players NUMBER] [-time DURATION] [-crowd] [-cpuprofile FILE]")
+	}
+	if settings.connect != "" {
+		return playAll(ctx, settings)
+	}
+	return measure(ctx, settings, stdout, stderr)
+}
+
+// everybody may log in, as whom the name says.
+type everybody struct{}
+
+func (everybody) Authenticate(_ context.Context, name, _ string) (session.Character, error) {
+	var number session.Character
+	_, err := fmt.Sscan(name, &number)
+	return number, err
+}
+
+// measured collects what the loop reports.
+type measured struct {
+	mu             sync.Mutex
+	on             bool
+	walking, whole []time.Duration
+}
+
+func (measured *measured) ticked(walking, telling time.Duration) {
+	measured.mu.Lock()
+	defer measured.mu.Unlock()
+	if measured.on {
+		measured.walking = append(measured.walking, walking)
+		measured.whole = append(measured.whole, walking+telling)
+	}
+}
+
+func (measured *measured) turn(on bool) {
+	measured.mu.Lock()
+	defer measured.mu.Unlock()
+	measured.on = on
+}
+
+func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (failure error) {
+	places, err := world.Load(ctx, settings.pack)
+	if err != nil {
+		return err
+	}
+	logger, err := observability.NewLogger(stderr, "human")
+	if err != nil {
+		return err
+	}
+	ticks, panics := &measured{}, atomic.Int64{}
+	running := game.New(game.Options{World: places, Ticked: ticks.ticked, Panicked: func() { panics.Add(1) }})
+	if err := spread(running, settings); err != nil {
+		return err
+	}
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return errors.New("no address is free on this computer")
+	}
+	metrics := observability.DefaultRegistry()
+	server := playserver.New(playserver.Options{
+		Accounts: everybody{}, World: places, Game: running, Origins: []string{origin}, Logger: logger, Metrics: metrics,
+		// Those of the real server, except that all come from one address.
+		Limits: playserver.Limits{
+			Connections: settings.players, ConnectionsPerAddress: settings.players, WaitingPerAddress: settings.players,
+			FailedLoginsPerName: 5, FailedLoginsPerSource: settings.players,
+			MessageBytes: 4 << 10, MessagesPerSecond: 20, MessageBurst: 40, StepsPerSecond: 40, StepBurst: 80,
+			Login: 30 * time.Second, Silence: 15 * time.Second, AliveEvery: 5 * time.Second, Write: 10 * time.Second, Resume: 30 * time.Second,
+			PieceRequests: 500, PieceRequestsPerSecond: 50,
+		},
+	})
+	loop, stopLoop := context.WithCancel(ctx)
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		running.Run(loop)
+	}()
+	served := make(chan error, 1)
+	go func() { served <- server.Serve(listener) }()
+	defer func() {
+		closing, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		failure = errors.Join(failure, server.StopAdmission(closing), server.Drain(closing), <-served)
+		stopLoop()
+		<-ended
+	}()
+
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	others, stopPlayers := context.WithCancel(ctx)
+	defer stopPlayers()
+	command := exec.CommandContext(others, self, "-connect", listener.Addr().String(), "-players", fmt.Sprint(settings.players), fmt.Sprintf("-crowd=%t", settings.crowd))
+	command.Stdout, command.Stderr = stderr, stderr
+	if err := command.Start(); err != nil {
+		return err
+	}
+	playing := make(chan error, 1)
+	go func() { playing <- command.Wait() }()
+	wait := func(duration time.Duration) error {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case err := <-playing:
+			return errors.Join(errors.New("the simulated players stopped early"), err)
+		case <-time.After(duration):
+			return nil
+		}
+	}
+	for deadline := time.Now().Add(time.Minute); count(metrics, `atrinik_playing_clients`) < uint64(settings.players); {
+		if time.Now().After(deadline) {
+			return errors.New("not everybody could log in within a minute")
+		}
+		if err := wait(100 * time.Millisecond); err != nil {
+			return err
+		}
+	}
+	if err := wait(min(settling, settings.time)); err != nil {
+		return err
+	}
+
+	const sent = `atrinik_packet_bytes_total{direction="out"}`
+	before, start := count(metrics, sent), time.Now()
+	if settings.profile != "" {
+		file, err := os.Create(settings.profile)
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		if err := pprof.StartCPUProfile(file); err != nil {
+			return err
+		}
+		defer pprof.StopCPUProfile()
+	}
+	ticks.turn(true)
+	var heap []uint64
+	for part := range 11 {
+		if part > 0 {
+			if err := wait(settings.time / 10); err != nil {
+				return err
+			}
+		}
+		// Reading this stops the server for far less than a tick.
+		var memory runtime.MemStats
+		runtime.ReadMemStats(&memory)
+		heap = append(heap, memory.HeapInuse)
+	}
+	ticks.turn(false)
+	took, bytes := time.Since(start), count(metrics, sent)-before
+
+	expected := int(took / game.TickTime)
+	fmt.Fprintf(stdout, "%d players for %s, %d ticks of %d\n", settings.players, took.Round(time.Second), len(ticks.whole), expected)
+	fmt.Fprintf(stdout, "tick:    %s\nwalking: %s\n", summary(ticks.whole), summary(ticks.walking))
+	fmt.Fprintf(stdout, "to each player: %.1f kB/s\n", float64(bytes)/took.Seconds()/float64(settings.players)/1000)
+	fmt.Fprintf(stdout, "memory in use, over time: %s MB\n", megabytes(heap))
+	lost := settings.players - int(count(metrics, `atrinik_playing_clients`))
+	fmt.Fprintf(stdout, "connections lost: %d, mistakes: %d\n", lost, panics.Load())
+	return nil
+}
+
+// spread puts everybody into the world, before they have a connection.
+func spread(running *game.Game, settings settings) error {
+	random := rand.New(rand.NewPCG(1, 2))
+	visits, walkers := make([]*game.Visit, settings.players), make([]walker, settings.players)
+	for index := range visits {
+		// Every connection has a seat with a higher number, and takes over.
+		visits[index] = running.Enter(session.Character(index+1), 0)
+		walkers[index].crowd = settings.crowd
+	}
+	ticks := spreadTicks
+	if settings.crowd {
+		ticks = 1
+	}
+	for tick := range ticks {
+		for index, visit := range visits {
+			visit.Steps(uint32(tick+1), []game.Direction{walkers[index].next(random)})
+			if _, err := visit.Take(); err != nil {
+				return err
+			}
+		}
+		running.Tick()
+	}
+	return nil
+}
+
+// walker decides where somebody goes.
+type walker struct {
+	crowd bool
+	steps int
+	way   game.Direction
+}
+
+func (walker *walker) next(random *rand.Rand) game.Direction {
+	switch number := walker.steps; {
+	case walker.crowd && number%4 == 2:
+		// Back again, so that all stay on the spot.
+		walker.way = game.Direction{X: -walker.way.X, Y: -walker.way.Y}
+	case walker.crowd && number%4 == 0, !walker.crowd && (number == 0 || random.IntN(20) == 0):
+		walker.way = game.Direction{X: int8(random.IntN(255) - 127), Y: int8(random.IntN(255) - 127)}
+	}
+	walker.steps++
+	return walker.way
+}
+
+func summary(took []time.Duration) string {
+	if len(took) == 0 {
+		return "none"
+	}
+	sorted := slices.Sorted(slices.Values(took))
+	over := func(limit time.Duration) int {
+		index, _ := slices.BinarySearch(sorted, limit+1)
+		return len(sorted) - index
+	}
+	at := func(part int) float64 { return sorted[min(len(sorted)*part/1000, len(sorted)-1)].Seconds() * 1000 }
+	return fmt.Sprintf("half within %.1f ms, 99 of 100 within %.1f ms, 999 of 1000 within %.1f ms, longest %.1f ms; %d over 10 ms, %d over 50 ms",
+		at(500), at(990), at(999), at(1000), over(10*time.Millisecond), over(game.TickTime))
+}
+
+func megabytes(all []uint64) string {
+	var text strings.Builder
+	for _, one := range all {
+		fmt.Fprintf(&text, "%d ", one>>20)
+	}
+	return strings.TrimSpace(text.String())
+}
+
+// count reads one line of the metrics.
+func count(metrics *observability.Registry, line string) uint64 {
+	text, err := metrics.OpenMetrics(1 << 20)
+	if err != nil {
+		return 0
+	}
+	for found := range strings.Lines(string(text)) {
+		if value, ok := strings.CutPrefix(found, line+" "); ok {
+			var number uint64
+			_, _ = fmt.Sscan(value, &number)
+			return number
+		}
+	}
+	return 0
+}
+
+// isPositions says whether a message only has positions. The simulated players
+// do not read those, because that is most of the work.
+func isPositions(data []byte) bool {
+	tag, _ := binary.Uvarint(data)
+	return tag>>3 == positionsNumber
+}

@@ -63,6 +63,10 @@ type Game struct {
 	mostOthers int
 	// areas has everybody by where they are, in this tick.
 	areas map[area][]*character
+
+	// known and moved are room to work for tellOthers.
+	known []int32
+	moved []Other
 }
 
 // New creates a game with nobody in it.
@@ -134,6 +138,14 @@ func (game *Game) Tick() {
 	for _, character := range game.characters {
 		if character.visit != nil {
 			game.contain(character, game.tell)
+		}
+	}
+	// Connections wake up only now, so that their work does not slow down the
+	// tick.
+	for _, character := range game.characters {
+		if character.isTold {
+			character.isTold = false
+			character.visit.signal()
 		}
 	}
 	game.characters = slices.DeleteFunc(game.characters, func(character *character) bool { return character.broken })

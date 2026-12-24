@@ -841,7 +841,7 @@ func TestRefusesToListenForOthers(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer listener.Close()
-	if err := New(Options{Limits: testLimits()}).Serve(listener); err == nil {
+	if err := New(Options{Limits: testLimits(), Metrics: observability.DefaultRegistry()}).Serve(listener); err == nil {
 		t.Fatal("listens without encryption for other computers")
 	}
 	// Not even with WebTransport, which is always encrypted: anybody could

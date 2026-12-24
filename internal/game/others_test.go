@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/atrinik/server/internal/session"
-	"github.com/atrinik/server/internal/world"
 	"github.com/seraphinastudios/tilewright-world/go/sight"
 	"github.com/seraphinastudios/tilewright-world/go/walk"
 )
@@ -90,7 +89,7 @@ func TestComeWalkAndGo(t *testing.T) {
 	other := player.game.find(2)
 	want := func(id uint32) {
 		t.Helper()
-		if one := watched.known[id]; len(watched.known) != 1 || one.Position != other.position() || one.Facing != other.facing {
+		if one := watched.known[id]; len(watched.known) != 1 || one.Position != other.as(0).Position || one.Facing != other.facing {
 			t.Fatalf("knows %+v, not %+v", watched.known, other.position())
 		}
 	}
@@ -267,13 +266,23 @@ func TestNothingShowsWhoIsOutOfSight(t *testing.T) {
 	}
 }
 
+// of returns what a player was told of somebody, or nil.
+func (view *view) of(one *character) *other {
+	for index := range view.others {
+		if view.others[index].character == one {
+			return &view.others[index]
+		}
+	}
+	return nil
+}
+
 // maySee is written anew, so that it can check the game.
 func maySee(game *Game, viewer, other *character) bool {
 	x, y := viewer.at.X-other.at.X, viewer.at.Y-other.at.Y
 	if viewer.plane != other.plane || math.Hypot(float64(x), float64(y)) > sightTiles*unit {
 		return false
 	}
-	grid := &sightGrid{game: game, plane: viewer.plane}
+	grid := game.gridOf(viewer.plane)
 	from, to := viewer.at.Tile(), other.at.Tile()
 	places := game.options.World
 	if places.Level(viewer.plane, viewer.level).Cell(from.X, from.Y).Opaque || places.Level(other.plane, other.level).Cell(to.X, to.Y).Opaque {
@@ -281,6 +290,72 @@ func maySee(game *Game, viewer, other *character) bool {
 	}
 	return places.IsKnown(other.plane, other.level, to.X, to.Y, viewer.found) &&
 		sight.Clear(grid, sight.Point{Layer: viewer.level, X: viewer.at.X, Y: viewer.at.Y}, sight.Point{Layer: other.level, X: other.at.X, Y: other.at.Y})
+}
+
+// Somebody who has left the world does not stand in for whoever is in their
+// place in the list now.
+func TestLeavingMixesUpNobody(t *testing.T) {
+	t.Parallel()
+	for leaves := range 4 {
+		player := enter(t)
+		visit := player.game.Enter(9, 9) // sees all of them, and is last
+		for id := range session.Character(4) {
+			player.game.Enter(id+2, uint64(id+2))
+		}
+		player.tick()
+		_, _ = visit.Take()
+		view := &player.game.find(9).view
+		before := slices.Clone(view.others)
+		gone := before[leaves].character
+		player.game.Remove(gone.id)
+		for range lingerTicks {
+			player.tick()
+			updates, _ := visit.Take()
+			for _, update := range updates {
+				if update.Sight != nil && len(update.Sight.Others)+len(update.Sight.Gone) > 0 {
+					t.Fatalf("%+v", update.Sight)
+				}
+			}
+		}
+		player.tick()
+		updates, _ := visit.Take()
+		if len(updates) != 1 || updates[0].Sight == nil || !slices.Equal(updates[0].Sight.Gone, []uint32{before[leaves].newest.ID}) {
+			t.Fatalf("%+v", updates)
+		}
+		for index, known := range slices.Delete(before, leaves, leaves+1) {
+			if now := view.others[index]; now.character != known.character || now.newest.ID != known.newest.ID {
+				t.Fatalf("%+v, not %+v", now, known)
+			}
+		}
+	}
+}
+
+// The short cut for an empty place does not change who sees whom.
+func TestFreeSight(t *testing.T) {
+	t.Parallel()
+	game := newGame(t)
+	random := rand.New(rand.NewPCG(5, 6))
+	anywhere := func() *character {
+		return &character{plane: "overworld", level: int32(random.IntN(3) - 1), at: walk.Position{
+			X: 30*unit + int64(random.IntN(40*unit)), Y: 1630*unit + int64(random.IntN(35*unit))}}
+	}
+	grid, free := game.gridOf("overworld"), 0
+	for range 50_000 {
+		one, two := anywhere(), anywhere()
+		if random.IntN(4) == 0 {
+			one.at.X, one.at.Y = one.at.X&^(unit-1), two.at.Y&^(unit-1) // along the edges of tiles
+		}
+		want := sight.Clear(game.gridOf("overworld"), sight.Point{Layer: one.level, X: one.at.X, Y: one.at.Y}, sight.Point{Layer: two.level, X: two.at.X, Y: two.at.Y})
+		if grid.isFree(one, two) != want {
+			t.Fatal(one.position(), two.position(), !want)
+		}
+		if want {
+			free++
+		}
+	}
+	if free < 1000 || free > 49_000 {
+		t.Fatal(free)
+	}
 }
 
 // Many people walk everywhere, connections come and go, and some browsers are
@@ -341,21 +416,21 @@ func TestEverybodyKnowsWhomTheySee(t *testing.T) {
 				t.Fatal(err)
 			}
 			all[index].hear(updates)
-			for _, known := range me.view.inOrder {
-				one, isKnown := all[index].known[known.id]
+			for _, known := range me.view.others {
+				one, isKnown := all[index].known[known.newest.ID]
 				isSeen := known.seen == game.tick
-				if !isKnown || isSeen && (one.Position != known.character.position() || one.Facing != known.character.facing) {
+				if !isKnown || isSeen && (one.Position != known.character.as(0).Position || one.Facing != known.character.facing) {
 					t.Fatalf("%d thinks %+v of %+v", index, one, known.character.position())
 				}
 			}
-			if len(all[index].known) != len(me.view.inOrder) {
+			if len(all[index].known) != len(me.view.others) {
 				t.Fatal("knows somebody who is gone")
 			}
 			for _, other := range game.characters {
 				if other == me {
 					continue
 				}
-				known := me.view.others[other]
+				known := me.view.of(other)
 				// A room counts from the tick after it was found.
 				if sees := maySee(game, me, other); !sees && known != nil && known.seen == game.tick || sees && known == nil && rooms[index] == len(me.found) {
 					t.Fatalf("%v sees %v: %v", me.position(), other.position(), sees)
@@ -526,7 +601,7 @@ func TestArrivalsHideNobody(t *testing.T) {
 	for range 30 {
 		game.Tick()
 	}
-	number := game.find(1).view.others[game.find(50)].id
+	number := game.find(1).view.of(game.find(50)).newest.ID
 	_, _ = visit.Take()
 	for _, one := range game.characters {
 		if one.id != 1 && one.id != 50 {
@@ -542,8 +617,8 @@ func TestArrivalsHideNobody(t *testing.T) {
 			}
 		}
 	}
-	if len(game.find(1).view.inOrder) != 11 {
-		t.Fatal(len(game.find(1).view.inOrder))
+	if len(game.find(1).view.others) != 11 {
+		t.Fatal(len(game.find(1).view.others))
 	}
 }
 
@@ -581,8 +656,8 @@ func TestManyComeInSeveralTicks(t *testing.T) {
 		visit.Steps(2, []Direction{{int8(20 * (index - 5)), 100}, {}})
 	}
 	hear(apartTicks + 30)
-	for _, known := range game.find(1).view.inOrder {
-		if watched.known[known.id].Position != known.character.position() || known.isLoose {
+	for _, known := range game.find(1).view.others {
+		if watched.known[known.newest.ID].Position != known.character.as(0).Position || known.isLoose {
 			t.Fatalf("%+v", known)
 		}
 	}
@@ -597,7 +672,7 @@ func TestManyComeInSeveralTicks(t *testing.T) {
 // What a slow browser gets later is what it would know by now.
 func TestKeepingPositions(t *testing.T) {
 	t.Parallel()
-	at := func(id uint32, x int32) Other { return Other{ID: id, Position: world.Position{X: x}} }
+	at := func(id uint32, x int32) Other { return Other{ID: id, Position: Point{X: x}} }
 	visit := newVisit()
 	visit.give(Update{Tick: 1, Self: &Self{LastStep: 1}, Moved: []Other{at(2, 1), at(3, 1), at(4, 1), at(5, 1)}})
 	visit.give(Update{Tick: 2, Sight: &Sight{Moved: []Other{at(3, 2)}, Gone: []uint32{4}}, Moved: []Other{at(1, 2), at(5, 2), at(7, 2)}})
@@ -607,8 +682,15 @@ func TestKeepingPositions(t *testing.T) {
 		!slices.Equal(updates[1].Moved, []Other{at(1, 2), at(2, 3), at(5, 2), at(7, 2)}) {
 		t.Fatalf("%+v", updates)
 	}
+	// Of 9 positions, 5 have arrived.
+	if dropped := visit.TakeDropped(); dropped != 4 {
+		t.Error(dropped, "dropped")
+	}
 	visit.give(Update{Tick: 4, Self: &Self{}, Moved: []Other{at(2, 1)}})
 	visit.give(Update{Tick: 5, Arrived: &Arrived{}})
+	if dropped := visit.TakeDropped(); dropped != 2 || visit.TakeDropped() != 0 {
+		t.Error(dropped, "dropped")
+	}
 	if updates, _ := visit.Take(); len(updates) != 1 || updates[0].hasPositions() {
 		t.Fatalf("%+v", updates)
 	}
@@ -802,5 +884,43 @@ func TestWalkersDoNotPush(t *testing.T) {
 		if standing.apart != 0 {
 			t.Error("walking does not count")
 		}
+	}
+}
+
+// Who may see somebody after a push depends on the tile they are on then.
+func TestPushingNotesTheTile(t *testing.T) {
+	t.Parallel()
+	game := newGame(t)
+	game.Enter(1, 1)
+	game.Tick()
+	one := game.characters[0]
+	one.putAt(place{"overworld", -1, 63.5, 1658.5})
+	one.found = game.options.World.RoomsAt(one.position())
+	one.inRoom, one.inWall = false, true // as if they had come from elsewhere
+	one.pushX = unit
+	before := one.at
+	if game.standApart(one); one.at.X == before.X || !one.inRoom || one.inWall {
+		t.Fatal(one.at, before, one.inRoom, one.inWall)
+	}
+}
+
+// A connection that takes nothing is woken to hear that this ends it.
+func TestTooSlowIsWoken(t *testing.T) {
+	t.Parallel()
+	player := enter(t)
+	select {
+	case <-player.visit.Wake():
+	default:
+	}
+	player.visit.waiting = mostWaitingBytes
+	player.game.Enter(2, 2)
+	player.game.Tick()
+	select {
+	case <-player.visit.Wake():
+	default:
+		t.Fatal("not woken")
+	}
+	if _, err := player.visit.Take(); err != ErrSlow {
+		t.Fatal(err)
 	}
 }

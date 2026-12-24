@@ -479,7 +479,7 @@ func TestManyTilesTakeSeveralTicks(t *testing.T) {
 
 func TestSeenFromBeside(t *testing.T) {
 	t.Parallel()
-	grid := &sightGrid{game: newGame(t), plane: "overworld"}
+	grid := newGame(t).gridOf("overworld")
 	eye := func(x, y int64) sight.Point { return sight.Center(-1, x, y) }
 	// The hidden room's south wall, seen from the far end of the room.
 	wall := &world.Spot{Plane: "overworld", Level: -1, X: 64, Y: 1660}

@@ -262,7 +262,7 @@ func (connection *connection) readOne(lane lane) (*playv1alpha1.ClientMessage, e
 	if err != nil && !errors.Is(err, play.ErrMalformed) && !errors.Is(err, play.ErrTooLarge) {
 		return nil, err
 	}
-	server.count("atrinik_packet_bytes_total", len(data), "direction", "in")
+	server.received.bytes.Add(uint64(len(data)))
 	var message *playv1alpha1.ClientMessage
 	if err == nil {
 		message, err = play.DecodeClient(data, int(connection.limit.Load()))
@@ -290,7 +290,8 @@ func (connection *connection) readOne(lane lane) (*playv1alpha1.ClientMessage, e
 		}
 		return nil, errBad
 	}
-	server.count("atrinik_packets_total", 1, "direction", "in", "result", "accepted")
+	server.received.packets.Add(1)
+	server.received.add(receivedKind(message), len(data))
 	connection.heard.Store(int64(time.Since(connection.started)))
 	if !isUsed {
 		return nil, nil
@@ -578,8 +579,9 @@ func (connection *connection) send(message *playv1alpha1.ServerMessage) *ending 
 		}
 		return endBroken
 	}
-	server.count("atrinik_packets_total", 1, "direction", "out", "result", "accepted")
-	server.count("atrinik_packet_bytes_total", len(data), "direction", "out")
+	server.sent.packets.Add(1)
+	server.sent.bytes.Add(uint64(len(data)))
+	server.sent.add(sentKind(message), len(data))
 	return nil
 }
 

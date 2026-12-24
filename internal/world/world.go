@@ -86,7 +86,7 @@ type World struct {
 	cut    *twpiece.World
 	pieces map[Name]Piece
 	chunks map[twpiece.Position][]placed
-	levels map[levelKey]*Level
+	planes map[string]Plane
 	places []Place
 	start  Position
 }
@@ -153,7 +153,7 @@ func cut(ctx context.Context, path string, use func(*twpack.Pack, *twpiece.Rules
 
 func arrange(ctx context.Context, pack *twpack.Pack, rules *twpiece.Rules, cut *twpiece.World) (*World, error) {
 	cut.Report = twpiece.Report{} // It names secrets.
-	world := &World{cut: cut, pieces: make(map[Name]Piece), chunks: make(map[twpiece.Position][]placed), levels: make(map[levelKey]*Level)}
+	world := &World{cut: cut, pieces: make(map[Name]Piece), chunks: make(map[twpiece.Position][]placed), planes: make(map[string]Plane)}
 	if err := world.add(cut.Pieces, ordinary); err != nil {
 		return nil, err
 	}
