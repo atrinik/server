@@ -33,6 +33,7 @@ const Path = "/v1/play"
 const (
 	// Connections beyond the limits that may exist for a moment, to be told
 	// that the server is full or before they say what they want.
+	// Browsers also fetch pieces with up to 6 connections each.
 	spareConnections        = 1024
 	spareAddressConnections = 64
 

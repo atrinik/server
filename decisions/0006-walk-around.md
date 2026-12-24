@@ -493,7 +493,7 @@ try. Lines with the same number can be made at the same time.
 | 5 | `web-client` | Log in to the new server and see Brynknot, with the art of the pack's release | Look around in the browser |
 | 6 | `web-client` | Walk, with prediction, doors, stairs and clicks | **One person walks through Brynknot** |
 | 7 | `server`, then `web-client` | Other players, by sight; fading; standing apart | **Two people walk there together**, in two browsers on one computer |
-| 8 | `server` | Certificate files, the setting for a proxy, serving the page from a folder, instructions for a private server | A friend joins from elsewhere |
+| 8 | `server` | Certificate files, the setting for a proxy (which must pass on `Host` unchanged), serving the page from a folder, instructions for a private server | A friend joins from elsewhere |
 | 9 | `server`, then `web-client` | WebTransport with its own certificate where needed, and the WebSocket fallback | The same on a bad connection, compared |
 | 10 | `server` | 500 simulated players and the remaining metrics | The measurement of "kept its pace" |
 
