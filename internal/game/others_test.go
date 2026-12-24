@@ -1,6 +1,8 @@
 package game
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"math"
 	"math/rand/v2"
@@ -785,7 +787,7 @@ func TestUnfoundRoomHidesPeople(t *testing.T) {
 			t.Fatal("no room")
 		}
 		game.gather()
-		game.look(game.characters[0])
+		game.look()
 		if len(one.inSight) != 0 || len(two.inSight) != 1 {
 			t.Error("sees", len(one.inSight), len(two.inSight))
 		}
@@ -794,6 +796,89 @@ func TestUnfoundRoomHidesPeople(t *testing.T) {
 		if one.pushX != 0 || two.pushX != 0 {
 			t.Error("pushed")
 		}
+	}
+}
+
+// It makes no difference how many goroutines look around.
+func TestLookersAgree(t *testing.T) {
+	t.Parallel()
+	play := func(lookers int) string {
+		game := newWild(t, spawnAt(place{"overworld", 0, 40.5, 1652.5}, rat()), spawnAt(place{"overworld", -1, 57.5, 1657.5}, rat()))
+		game.lookers = lookers
+		random := rand.New(rand.NewPCG(4, 4))
+		visits := make([]*Visit, 80)
+		for index := range visits {
+			visits[index] = game.Enter(session.Character(index+1), 1)
+		}
+		all := sha256.New()
+		for tick := range uint32(200) {
+			for _, visit := range visits {
+				visit.Steps(tick+1, []Direction{{int8(random.IntN(255) - 127), int8(random.IntN(255) - 127)}})
+			}
+			game.Tick()
+			for _, visit := range visits {
+				said, err := visit.Take()
+				if err != nil {
+					t.Fatal(err)
+				}
+				told, err := json.Marshal(said)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, _ = all.Write(told)
+			}
+		}
+		return string(all.Sum(nil))
+	}
+	if one := play(1); one != play(2) || one != play(mostLookers) {
+		t.Error("they do not agree")
+	}
+}
+
+func TestOnLine(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		from, to    walk.Position
+		part, parts int64
+		x, y        int64
+		isInside    bool
+	}{
+		{walk.Position{X: -3 * unit, Y: unit / 2}, walk.Position{X: unit, Y: 2 * unit}, 1, 8, -3, 0, true},
+		{walk.Position{X: -unit / 2, Y: -unit / 2}, walk.Position{X: unit / 4, Y: -5 * unit / 2}, 1, 2, -1, -2, true},
+		{walk.Position{X: -unit / 2, Y: 100}, walk.Position{X: unit / 2, Y: 300}, 1, 2, 0, 0, false},
+		{walk.Position{X: 100, Y: -2 * unit}, walk.Position{X: 300, Y: 0}, 1, 2, 0, -1, false},
+	} {
+		at, isInside := onLine(test.from, test.to, test.part, test.parts)
+		if isInside != test.isInside || at != (walk.TileXY{X: test.x, Y: test.y}) {
+			t.Errorf("%+v: %v %v", test, at, isInside)
+		}
+	}
+}
+
+// Several goroutines look around for the players. A mistake in one of them
+// costs only the player that it is about.
+func TestMistakeWhileLooking(t *testing.T) {
+	t.Parallel()
+	game := newGame(t)
+	mistakes := 0
+	game.options.Panicked = func() { mistakes++ }
+	for id := range session.Character(100) {
+		game.Enter(id+1, 1)
+	}
+	game.Tick()
+	broken := game.characters[50]
+	broken.putAt(place{"hall", 0, 36.5, 1635.5})
+	game.gather()
+	at := areaOf(broken)
+	game.areas[at] = append(game.areas[at], nil)
+	game.look()
+	for _, one := range game.characters {
+		if one.broken != (one == broken) || one != broken && len(one.inSight) != 98 {
+			t.Fatal(one.id, one.broken, len(one.inSight))
+		}
+	}
+	if mistakes != 1 {
+		t.Error(mistakes)
 	}
 }
 
@@ -806,7 +891,7 @@ func TestSightLevels(t *testing.T) {
 		player.game.gather()
 		player.game.find(2).putAt(place{"overworld", level, 36.5, 1649.5})
 		player.game.gather()
-		if player.game.look(player.game.characters[0]); len(player.me().inSight) != want {
+		if player.game.look(); len(player.me().inSight) != want {
 			t.Error(level, len(player.me().inSight))
 		}
 	}

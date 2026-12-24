@@ -88,6 +88,8 @@ type World struct {
 	chunks map[twpiece.Position][]placed
 	planes map[string]Plane
 	places []Place
+	spawns []Spawn
+	looks  []Look // by number; the first is empty
 	start  Position
 }
 
@@ -153,7 +155,7 @@ func cut(ctx context.Context, path string, use func(*twpack.Pack, *twpiece.Rules
 
 func arrange(ctx context.Context, pack *twpack.Pack, rules *twpiece.Rules, cut *twpiece.World) (*World, error) {
 	cut.Report = twpiece.Report{} // It names secrets.
-	world := &World{cut: cut, pieces: make(map[Name]Piece), chunks: make(map[twpiece.Position][]placed), planes: make(map[string]Plane)}
+	world := &World{cut: cut, pieces: make(map[Name]Piece), chunks: make(map[twpiece.Position][]placed), planes: make(map[string]Plane), looks: make([]Look, 1)}
 	if err := world.add(cut.Pieces, ordinary); err != nil {
 		return nil, err
 	}
@@ -163,7 +165,8 @@ func arrange(ctx context.Context, pack *twpack.Pack, rules *twpiece.Rules, cut *
 		}
 	}
 	surveyor := &surveyor{ctx: ctx, pack: pack, rules: rules, world: world, strings: make(map[uint32]string),
-		definitions: make(map[string]*definition), zones: make(map[levelZone]uint16), placeIndex: make(map[Place]uint16)}
+		definitions: make(map[string]*definition), zones: make(map[levelZone]uint16), placeIndex: make(map[Place]uint16),
+		lookIndex: make(map[Look]uint16), factions: make(map[string]*bool)}
 	if err := surveyor.survey(); err != nil {
 		return nil, err
 	}

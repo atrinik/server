@@ -4,7 +4,9 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
 	"crypto/tls"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -272,7 +274,9 @@ func serve(ctx context.Context, arguments []string, stdout, stderr io.Writer) (f
 	}
 	runtime := app.New(settings, logger)
 	play := settings.Play
-	world := game.New(game.Options{World: places, Ticked: runtime.Ticked, Panicked: func() {
+	var seed [16]byte
+	_, _ = rand.Read(seed[:]) // It never fails.
+	world := game.New(game.Options{World: places, Seed: [2]uint64{binary.LittleEndian.Uint64(seed[:8]), binary.LittleEndian.Uint64(seed[8:])}, Ticked: runtime.Ticked, Panicked: func() {
 		logger.Event(context.Background(), slog.LevelError, "simulation", "game.panic",
 			"a character left the world because of a mistake in the server", observability.String("diagnostic-id", observability.PanicPlace()))
 	}})

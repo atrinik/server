@@ -1,8 +1,8 @@
 # ADR 0007: play one area
 
 Status: design for step 3 of the [server
-roadmap](https://github.com/atrinik/classic/issues/684), 2026-12-24. Nothing of it is built
-yet.
+roadmap](https://github.com/atrinik/classic/issues/684), 2026-12-24. Of its rows, S1 is
+built.
 
 At the end of step 3 a friend with an invite code makes a character in the browser, fights
 rats in the sewers of Brynknot, trades with the people in town, learns a spell, finishes a
@@ -210,6 +210,45 @@ its target has moved a tile or it is stuck, and at most twice a second. A search
 up still leads nearer. If the next one leads no further, the creature has found no way. All
 searches of a tick have to stay below 2 ms in 99 of 100 ticks; if S1 measures more, the
 limits go down.
+
+**As built in S1.** What the text above leaves open:
+
+- A creature comes within one tile, and goes on when its target is more than 1.5 tiles away.
+- It goes to where it last saw the target. Leaving by an exit, logging out and going out of
+  sight look the same to it.
+- It also searches again at the end of its way: at most twice a second if the target has moved a
+  little since, and every 5 seconds if the way did not lead there, as a door may have opened.
+- One that finds no way back for 5 seconds is put at its place once nobody has seen it for a
+  moment.
+- Secret passages, and the ways into hidden rooms, are walls for creatures, and they neither
+  notice nor follow anybody through them. Otherwise they would show where these are.
+- Every place has a chance of its own, and creatures that a player sees are the first to get
+  a way. So what a player sees does not depend on how many others are out of their sight. One case
+  is left: a creature may wait for a tick because of those that other players see.
+- A place where nobody can stand has no creature. In the converted world these are 23 of
+  3,151, four of them near Brynknot, such as the small water dragon in its pond. Creatures of more
+  than one tile are left out as well. Those that walk along a way set by the author stand still.
+- The hours in which some appear do not count until the server has a time of day.
+
+**Measured** on 2026-12-24 with 500 players in the converted world. The first two rows are
+`cmd/play-load`, three runs of 20 seconds each; the others are `BenchmarkTick`, 1,200 ticks. The PC
+was busier during the runs before S1 than during those now.
+
+| 500 players | Creatures awake | After somebody | Before S1: p50 / p99 | Now: p50 / p99 |
+| --- | --- | --- | --- | --- |
+| Walking freely | 440 | 2 | 4.0 to 4.1 / 6.3 to 8.2 ms | 3.3 to 3.4 / 5.3 to 5.6 ms |
+| Walking on one spot | 100 | none | 6.0 to 6.3 / 8.4 to 11.0 ms | 5.3 to 5.4 / 7.0 to 8.1 ms |
+| Walking in the sewers | 286 | 40 | | 2.9 / 3.8 ms |
+| Standing in the sewers | 286 | 55 | | 2.1 / 2.7 ms |
+
+- Finding ways took about 0.2 ms in 99 of 100 ticks, far below the 2 ms, and no search had to
+  wait. So the limits stay as they are.
+- What costs is that 440 more things can be in sight. With creatures alone, 99 of 100 ticks took
+  8 to 11 ms walking freely, so the goal was missed at times. Now up to four goroutines share the work of
+  finding who sees whom. They only read, the loop waits for them, and it notes the results in the
+  old order. So the world still has one owner, and what players are told does not depend on it.
+- So 500 players need a computer with several processor cores that nothing else takes. In these
+  runs the server could use seven.
 
 **Bodies.** Creatures and players walk through each other, as players do. Then nobody can be
 shut in by a crowd in a narrow sewer, and the browser never foresees a step that a moving

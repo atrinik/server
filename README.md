@@ -97,12 +97,16 @@ It says where you are, and fetches the pieces of the world around you. Then type
   and says how often the server corrected it. In Brynknot, `go 36 1626` leads from the street
   into the tavern, and `go 40 1624` from there up its stairs;
 - `use` for the ladder or portal that you stand on, if it does not work by itself;
-- `look` to see where you are;
+- `look` to see where you are and who is in sight;
 - `cut` to lose the connection, `back` to return without the password, and `quit`.
   After more than 30 seconds, `back` is refused and the player has to log in again.
 
-Meanwhile the client says which other players come into sight, walk past, stop and go. Start it
-twice, with two accounts, to see that.
+Meanwhile the client says which other players and creatures come into sight, walk past, stop and
+go, and how far away they are. Start it twice, with two accounts, to see that.
+
+To see rats run after you in Brynknot, type `go 29 1653` and `use`, which leads down into the
+sewers. Wait there for half a minute, because creatures appear only after a while when the server
+has just started. Then `go 41 1651`, and when the rats have come, `go 34 1652`.
 
 Like a browser it takes WebTransport if that works. `-way websocket` or `-way webtransport` choose one,
 and after each walk it says how long the server's answers took.
@@ -152,7 +156,8 @@ The messages are those of
 
 [`internal/game`](internal/game) moves everybody, 20 times a second, in one goroutine. It never
 waits for a connection or a file: the whole world is in memory, and what a player is told waits
-in a box of its own until the connection takes it.
+in a box of its own until the connection takes it. Only for finding who sees whom does it
+take up to three more goroutines, which change nothing, and waits for them.
 
 - **The server's clock decides the speed.** Each tick allows one step. Steps that came late are
   caught up, at most five, and two in a tick; older ones are left out. Sending more does not help.
@@ -168,7 +173,29 @@ in a box of its own until the connection takes it.
   for at most five seconds, and never into a wall, a secret passage or
   down a ledge, and no exit takes them along.
 - **A hidden room** is found by walking into it, and remembered until the player leaves the world.
+- **Creatures** appear where and as often as the world says. "Creatures" below has the rest.
 - **`atrinik_tick_seconds`** says how long the ticks took. "Does it keep pace?" below measures them.
+
+### Creatures
+
+They cannot be fought yet. [The design](decisions/0007-play-one-area.md#creatures) says what comes next.
+
+- **They sleep** where no player is within 32 tiles, and then cost nothing. One that falls asleep is
+  back at its place.
+- **They stand or wander**, and notice whom the world lets them notice, in line of sight. A rat does so
+  at 3 tiles. They walk after that player and stop one tile away. Creatures that only defend themselves
+  leave everybody alone for now.
+- **They give up** after 5 seconds without seeing the player, or 20 tiles from their place, and walk
+  back. They do not use stairs, and open doors only if the world lets them. One that finds no way back
+  is put there once nobody sees it.
+- **They show no secret.** For them a secret passage is a wall, and so is the way into a hidden room.
+  They do not notice anybody in there from outside. Chance comes from a number that the server makes up
+  when it starts and tells nobody.
+- **Finding a way** is limited to 8,000 places a tick for all together. The rest wait for the next tick.
+- **Left out for now**: creatures of more than one tile, and those whose place nobody can stand on, such
+  as those in water.
+- **`atrinik_creatures_awake`**, **`atrinik_path_searches_total`**, **`atrinik_path_places_total`** and
+  **`atrinik_path_searches_waited_total`** say how much they have to do.
 
 ### Does it keep pace?
 
@@ -184,7 +211,7 @@ spot, where everybody sees everybody. `-players`, `-time` and `-cpuprofile` chan
 result. Nothing else heavy should run meanwhile.
 
 `ATRINIK_TEST_PACK=world.twpack go test ./internal/game -run '^$' -bench Tick -benchtime 300x`
-measures the ticks alone, also for people who stand, stop or come back together. The same with
+measures the ticks alone, also for people among creatures, and for those who stand, stop or come back together. The same with
 `./internal/playserver` and `-bench Traffic` measures what each player is sent. The
 [design](decisions/0006-walk-around.md#measurements) has the results.
 
