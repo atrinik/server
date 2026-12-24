@@ -119,6 +119,9 @@ func (registry *Registry) Resume(token Token) (*Seat, Token, error) {
 	if registry.expire(current); registry.accounts[current.account] != current {
 		return nil, Token{}, ErrTokenEnded
 	}
+	if current.isPlaying && current.seat != nil {
+		current.leaves = registry.now().Add(registry.window) // As if the line had broken now.
+	}
 	// Whichever token it is, the browser has no newer one: the other one ends.
 	registry.endTokens(current)
 	current.previous, current.hasPrevious = hash, true
@@ -264,13 +267,13 @@ func (seat *Seat) Enter(character Character, wasThere bool, enter func()) error 
 	return nil
 }
 
-// StopPlaying leads the player to the list without the character, which waits in
-// the world as after a login elsewhere.
+// StopPlaying leads a player who has just come back to the list without the
+// character. Its time counts from when the player last had it.
 func (seat *Seat) StopPlaying() {
 	seat.registry.mu.Lock()
 	defer seat.registry.mu.Unlock()
 	if seat.presence.seat == seat {
-		seat.presence.stopPlaying(seat.registry)
+		seat.presence.isPlaying = false
 	}
 }
 

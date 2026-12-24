@@ -167,17 +167,19 @@ To go back to a backup:
 ```sh
 sudo sh -eu -c '
   backup=/srv/backups/atrinik-2026-12-24.db
-  test -s "$backup"
+  test -s "$backup" || { echo "There is no backup at $backup"; exit 1; }
   systemctl stop atrinik
   before=$(mktemp -d /srv/atrinik/before-XXXXXX)
+  echo "What was there before goes to $before"
   mv /srv/atrinik/data/accounts/accounts.db* "$before/"
   install -o atrinik -m 0600 "$backup" /srv/atrinik/data/accounts/accounts.db
   systemctl start atrinik
-  echo "What was there before is in $before"
 '
 ```
 
-If a step fails, the ones after it are left out, and the server stays stopped until you start it.
+If a step fails, the ones after it are left out, and the server stays stopped if it was stopped already. Before you start it
+again then, put the backup or the files from the folder `before-…` into `data/accounts`, owned by `atrinik`. Without them the server
+begins with no accounts.
 
 Make a backup before you update the server. A newer server may change the form of the file at its first
 start. It then leaves a copy of the old one beside it, whose name begins with `accounts-version`, because older servers cannot read the new form.

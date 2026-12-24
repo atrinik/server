@@ -24,7 +24,10 @@ import (
 	"github.com/atrinik/server/internal/buildinfo"
 	"github.com/atrinik/server/internal/certificate"
 	"github.com/atrinik/server/internal/certificate/certificatetest"
+	"github.com/atrinik/server/internal/character"
 	"github.com/atrinik/server/internal/observability"
+	"github.com/atrinik/server/internal/saving"
+	"github.com/atrinik/server/internal/session"
 )
 
 func TestVersionAndRedactedConfigCommands(t *testing.T) {
@@ -255,6 +258,35 @@ func TestInviteAndBackup(t *testing.T) {
 	}
 	if _, err := readWords("missing.txt"); err == nil {
 		t.Fatal("a missing file is no problem")
+	}
+}
+
+// neverSaves waits as long as it may, like a store that somebody else holds.
+type neverSaves struct{ isClosed bool }
+
+func (*neverSaves) Save(ctx context.Context, _ []saving.Saved) error { <-ctx.Done(); return ctx.Err() }
+func (*neverSaves) Load(context.Context, session.Character) (character.State, error) {
+	return character.State{}, nil
+}
+func (store *neverSaves) Close() error { store.isClosed = true; return nil }
+
+func TestStopsWithoutBeingAbleToSave(t *testing.T) {
+	var log bytes.Buffer
+	logger, err := observability.NewLogger(&log, "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &neverSaves{}
+	saver := saving.New(saving.Options{Store: store, Reported: func(saving.Report) {}, Working: func(bool) {}})
+	saves, stop := context.WithCancel(t.Context())
+	ended := make(chan struct{})
+	go func() { defer close(ended); saver.Run(saves) }()
+	saver.Take([]saving.Saved{{ID: 1, State: character.State{Self: &character.Self{}}, Changed: character.All}})
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	err = finishSaving(ctx, saver, stop, ended, store, logger)
+	if !errors.Is(err, saving.ErrNotSaved) || strings.Contains(err.Error(), "in time") || !store.isClosed || !strings.Contains(log.String(), "save.lost") {
+		t.Fatal(err, store.isClosed, log.String())
 	}
 }
 

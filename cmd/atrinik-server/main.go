@@ -245,6 +245,21 @@ func backUp(arguments []string, stdout, stderr io.Writer) error {
 	return err
 }
 
+// finishSaving saves what is left, ends the saver and closes the store.
+func finishSaving(ctx context.Context, saver *saving.Saver, stop func(), ended <-chan struct{}, store io.Closer, logger *observability.Logger) error {
+	err := saver.Finish(ctx)
+	if err != nil {
+		logger.Event(ctx, slog.LevelError, "storage", "save.lost", "what the last players did could not be saved")
+	}
+	stop() // It also ends a save that waits, but not one that the disk itself holds up.
+	select {
+	case <-ended:
+		return errors.Join(err, store.Close())
+	case <-time.After(2 * time.Second): // The time for all may be over.
+		return errors.Join(err, errors.New("a save did not end in time"))
+	}
+}
+
 // readWords reads a file with a word in each line. Empty lines and those that
 // begin with # do not count.
 func readWords(path string) ([]string, error) {
@@ -424,17 +439,7 @@ func serve(ctx context.Context, arguments []string, stdout, stderr io.Writer) (f
 			}
 		})),
 		runtime.Register(app.StagePersistenceCheckpoint, app.HookFunc(func(ctx context.Context) error {
-			err := saver.Finish(ctx)
-			if err != nil {
-				logger.Event(ctx, slog.LevelError, "storage", "save.lost", "what the last players did could not be saved")
-			}
-			stopSaves() // It also ends a save that hangs, unless the disk itself does.
-			select {
-			case <-savesEnded:
-				return errors.Join(err, store.Close())
-			case <-ctx.Done():
-				return errors.Join(err, errors.New("a save did not end in time"))
-			}
+			return finishSaving(ctx, saver, stopSaves, savesEnded, store, logger)
 		})),
 	)
 	if err != nil {
