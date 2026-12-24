@@ -137,7 +137,7 @@ func sight(tick uint32, sight *game.Sight) *playv1alpha1.Sight {
 	}
 	message.Moved = append(message.Moved, others(sight.Moved)...)
 	for _, state := range sight.Tiles {
-		tile := &playv1alpha1.Tile{Level: state.Tile.Level, X: state.Tile.X, Y: state.Tile.Y, Blocked: state.Blocked}
+		tile := &playv1alpha1.Tile{Level: state.Tile.Level, X: state.Tile.X, Y: state.Tile.Y, Blocked: state.Blocked, TakesAlong: state.TakesAlong}
 		switch {
 		case state.Open:
 			tile.Door = playv1alpha1.Tile_DOOR_OPEN

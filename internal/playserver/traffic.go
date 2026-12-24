@@ -72,6 +72,8 @@ func receivedKind(message *playv1alpha1.ClientMessage) string {
 		return "alive"
 	case *playv1alpha1.ClientMessage_UseExit:
 		return "use-exit"
+	case *playv1alpha1.ClientMessage_Corrections:
+		return "corrections"
 	case *playv1alpha1.ClientMessage_Hello:
 		return "hello"
 	case *playv1alpha1.ClientMessage_Login:
