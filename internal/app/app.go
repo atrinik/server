@@ -98,7 +98,7 @@ func (application *App) Start(ctx context.Context) error {
 		return err
 	}
 	application.started = true
-	application.health.SetReady(false, "there is no game world yet")
+	application.health.SetReady(false, "nobody can walk yet")
 	application.logger.Event(ctx, slog.LevelInfo, "lifecycle", "server.start", "application lifecycle started")
 	return nil
 }

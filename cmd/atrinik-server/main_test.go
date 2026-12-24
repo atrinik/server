@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -57,7 +58,30 @@ func TestCommandErrorsAreExplicit(t *testing.T) {
 	}
 }
 
+const testPack = "../../internal/world/testdata/town.twpack"
+
+func TestListSecrets(t *testing.T) {
+	t.Parallel()
+	var output bytes.Buffer
+	if err := run([]string{"secrets", testPack}, nil, &output, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if text := output.String(); !strings.Contains(text, "Hidden rooms, by one of their tiles: 1\n  overworld,-1,62,1657  15 tiles\n") || strings.Count(text, ": 0\n") != 4 {
+		t.Fatal(text)
+	}
+	for _, arguments := range [][]string{{"secrets"}, {"secrets", "main.go"}, {"secrets", testPack, "more"}} {
+		output.Reset()
+		if err := run(arguments, nil, &output, io.Discard); err == nil || output.Len() != 0 {
+			t.Fatal(arguments, err, output.String())
+		}
+	}
+}
+
 func TestAddAccountAndServe(t *testing.T) {
+	pack, err := filepath.Abs(testPack)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Chdir(t.TempDir())
 	var output bytes.Buffer
 	add := func(name, password string) error {
@@ -85,7 +109,12 @@ func TestAddAccountAndServe(t *testing.T) {
 		t.Fatal(err)
 	}
 	address := listener.Addr().String()
-	arguments := []string{"-state", "data", "-listen", address}
+	for _, wrong := range [][]string{{"-state", "data", "-listen", address}, {"-state", "data", "-listen", address, "-pack", "missing.twpack"}} {
+		if err := serve(t.Context(), wrong, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "world") {
+			t.Fatal(err)
+		}
+	}
+	arguments := []string{"-state", "data", "-listen", address, "-pack", pack}
 	if err := serve(t.Context(), arguments, io.Discard, io.Discard); err == nil {
 		t.Fatal("served on an address in use")
 	}

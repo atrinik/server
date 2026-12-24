@@ -63,7 +63,12 @@ type Buckets[Key comparable] struct {
 // NewBuckets allows count at once for each key, and then count in each period.
 // It remembers at most maximum keys.
 func NewBuckets[Key comparable](count int, period time.Duration, maximum int) *Buckets[Key] {
-	return &Buckets[Key]{burst: float64(count), perSecond: float64(count) / period.Seconds(), maximum: maximum, buckets: make(map[Key]*Bucket)}
+	return NewBucketsWithBurst[Key](count, float64(count)/period.Seconds(), maximum)
+}
+
+// NewBucketsWithBurst allows burst at once for each key, and then perSecond.
+func NewBucketsWithBurst[Key comparable](burst int, perSecond float64, maximum int) *Buckets[Key] {
+	return &Buckets[Key]{burst: float64(burst), perSecond: perSecond, maximum: maximum, buckets: make(map[Key]*Bucket)}
 }
 
 // Take uses one of the key's. While too many keys are in use, it refuses new

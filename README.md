@@ -34,9 +34,9 @@ the review.
 
 ## Foundation status
 
-The server lets players connect, log in, and come back after the connection broke.
-There is no game world yet, so it reports that it is not ready, and the web client
-does not use it yet. The
+The server lets players connect, log in, and come back after the connection broke. It
+loads the world, hands out its pieces, and tells players where they are. Nobody can walk
+yet, so it reports that it is not ready, and the web client does not use it yet. The
 [walk-around design](decisions/0006-walk-around.md) says what comes next.
 
 ```text
@@ -71,28 +71,32 @@ M1 exposes an authenticated, bounded immutable diagnostics snapshot API for the
 future local console/sidecar. It does not expose a remote HTTP or profiling
 endpoint.
 
-## Try logging in
+## Try it
+
+The world is a [Tilewright](https://github.com/seraphinastudios/tilewright-world) pack.
+`tools/world_conversion` in [`atrinik/content`](https://github.com/atrinik/content) makes one
+from the maps. For a first try, `internal/world/testdata/town.twpack` is a tiny made-up one.
 
 Create an account, start the server, and log in from a second terminal. Each command
 asks for the password; a script can give it as the first line of its input.
 
 ```sh
 go run ./cmd/atrinik-server account add someone
-go run ./cmd/atrinik-server serve
+go run ./cmd/atrinik-server serve -pack world.twpack
 ```
 
 ```sh
 go run ./cmd/play-client -name someone
 ```
 
-Then type `cut` to lose the connection, `back` to return without the password, and
+It says where you are, and fetches the pieces of the world around you. Then type `cut` to lose the connection, `back` to return without the password, and
 `quit`. After more than 30 seconds, `back` is refused and the player has to log in again.
 The client is for trying things only and is not part of a release.
 
 ## Connections
 
 The messages are those of
-[`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.33.0/spec/play.md) in
+[`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.34.0/spec/play.md) in
 `atrinik/protocol`, over a WebSocket at `/v1/play`.
 
 - **Only this computer can connect.** The server has no encryption yet, so it refuses to
@@ -107,6 +111,25 @@ The messages are those of
   copies as private as the directory: they contain the password hashes.
 - **Limits** are settings; `atrinik-server serve -help` lists them. `atrinik-server config` shows
   what is in force.
+
+## The world
+
+When the server starts, it checks the pack and cuts it into pieces of 32 × 32 tiles, which
+hold only what players may know. The rules for that are in
+[`internal/world/rules.json`](internal/world/rules.json): what they do not list stays on the
+server. It does not start if a rule names a field that nothing in the pack has, because a
+misspelled name could give a secret away.
+
+- **Players are told** of the pieces within two chunks of them, up to six levels above and below.
+  Pieces of a hidden room are named only to players inside it.
+- **`/v1/pieces/<name>`** gives a piece to the pages that may connect. Its name comes from its
+  content, so browsers can keep it for good. Whoever knows a name can fetch the piece without
+  logging in.
+- **`/v1/info`** says which release of `atrinik/content` the pack was made from, so that a page can
+  load the right pictures. Name it with `-art-release=v1.2.3`; the pack does not say.
+- **`atrinik-server secrets PACK`** lists the hidden rooms, and what looks like a mistake in the
+  world. The server never writes this to its log.
+- **A new pack** needs a restart.
 
 Run the complete repository contract with `tools/validate.sh`. Create local
 release artifacts without overwriting an existing directory with

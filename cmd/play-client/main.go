@@ -1,5 +1,5 @@
 // Command play-client is a small browser stand-in for trying the server: it
-// logs in, cuts the line and comes back.
+// logs in, fetches the world around the player, cuts the line and comes back.
 package main
 
 import (
@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,6 +21,8 @@ import (
 	"github.com/atrinik/protocol/play"
 	"github.com/atrinik/server/internal/passwordinput"
 	"github.com/coder/websocket"
+	"github.com/seraphinastudios/tilewright-world/go/twpiece"
+	"golang.org/x/sync/errgroup"
 )
 
 const patience = 15 * time.Second
@@ -59,13 +62,20 @@ func run(arguments []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		return err
 	}
 
-	client := &client{address: address.String(), origin: *origin, output: stdout}
+	pieces := *address
+	pieces.Scheme = "http" + strings.TrimPrefix(address.Scheme, "ws")
+	pieces.Path, pieces.RawQuery = "/v1/pieces/", ""
+	client := &client{address: address.String(), pieces: pieces.String(), origin: *origin, output: stdout, kept: make(map[twpiece.Name]*twpiece.Piece)}
 	defer client.cut()
 	if err := client.enter(&playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Login{
 		Login: &playv1alpha1.Login{Name: *name, Password: password}}}); err != nil {
 		return err
 	}
-	fmt.Fprintln(stdout, "Logged in. Type cut, back or quit.")
+	fmt.Fprintln(stdout, "Logged in.")
+	if err := client.look(); err != nil {
+		return err
+	}
+	fmt.Fprintln(stdout, "Type cut, back or quit.")
 	for {
 		line, err := lines.ReadString('\n')
 		switch strings.TrimSpace(line) {
@@ -78,6 +88,9 @@ func run(arguments []string, stdin io.Reader, stdout, stderr io.Writer) error {
 				return err
 			}
 			fmt.Fprintln(stdout, "Back again, without the password.")
+			if err := client.look(); err != nil {
+				return err
+			}
 		case "quit":
 			return nil
 		case "":
@@ -91,11 +104,107 @@ func run(arguments []string, stdin io.Reader, stdout, stderr io.Writer) error {
 }
 
 type client struct {
-	address, origin string
-	output          io.Writer
-	token           []byte
-	socket          *websocket.Conn
-	ended           chan struct{}
+	address, pieces, origin string
+	output                  io.Writer
+	token                   []byte
+	socket                  *websocket.Conn
+	ended                   chan struct{}
+
+	// What the server said about the world since the character arrived.
+	arrived *playv1alpha1.Arrived
+	listed  []*playv1alpha1.Chunk
+	place   *playv1alpha1.Place
+	// kept is what the browser's cache would hold.
+	kept map[twpiece.Name]*twpiece.Piece
+}
+
+// look fetches the pieces around the character and says what is there.
+func (client *client) look() error {
+	if client.arrived == nil {
+		fmt.Fprintln(client.output, "This server has no world.")
+		return nil
+	}
+	seen := make(map[twpiece.Name]bool)
+	var missing []twpiece.Name
+	for _, chunk := range client.listed {
+		for _, bytes := range chunk.GetNames() {
+			name := twpiece.Name(bytes)
+			if !seen[name] && client.kept[name] == nil {
+				missing = append(missing, name)
+			}
+			seen[name] = true
+		}
+	}
+	size, err := client.fetch(missing)
+	if err != nil {
+		return err
+	}
+	at := client.arrived.GetSelf().GetPosition()
+	fmt.Fprintf(client.output, "You are in %q: %s, level %d, tile %d,%d. The music is %q.\n", client.place.GetName(),
+		client.arrived.GetPlane(), at.GetLevel(), at.GetX()>>10, at.GetY()>>10, client.place.GetMusic())
+	things := 0
+	for name := range seen {
+		things += len(client.kept[name].Things)
+	}
+	fmt.Fprintf(client.output, "Around you are %d chunks with %d different pieces and %d things in them. Fetched %d pieces, %d bytes.\n",
+		len(client.listed), len(seen), things, len(missing), size)
+	return nil
+}
+
+// fetch gets pieces, a few at a time as browsers do, and checks them.
+func (client *client) fetch(names []twpiece.Name) (size int, err error) {
+	ctx, cancel := context.WithTimeout(context.Background(), patience)
+	defer cancel()
+	transport := &http.Transport{MaxConnsPerHost: 6, MaxIdleConnsPerHost: 6}
+	defer transport.CloseIdleConnections()
+	browser := &http.Client{Transport: transport}
+	pieces := make([]*twpiece.Piece, len(names))
+	sizes := make([]int, len(names))
+	var group errgroup.Group
+	group.SetLimit(6)
+	for index, name := range names {
+		group.Go(func() error {
+			data, err := client.get(ctx, browser, name)
+			if err != nil {
+				return fmt.Errorf("piece %s: %w", name, err)
+			}
+			sizes[index] = len(data)
+			pieces[index], err = twpiece.Decode(data)
+			return err
+		})
+	}
+	if err := group.Wait(); err != nil {
+		return 0, err
+	}
+	for index, name := range names {
+		client.kept[name] = pieces[index]
+		size += sizes[index]
+	}
+	return size, nil
+}
+
+func (client *client) get(ctx context.Context, browser *http.Client, name twpiece.Name) ([]byte, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, client.pieces+name.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("Origin", client.origin)
+	response, err := browser.Do(request)
+	if err != nil {
+		return nil, errors.New("the server cannot be reached")
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("the server answers %s", response.Status)
+	}
+	data, err := io.ReadAll(io.LimitReader(response.Body, twpiece.MaxPieceBytes+1))
+	if err != nil {
+		return nil, errors.New("the connection broke")
+	}
+	if twpiece.NameOf(data) != name {
+		return nil, errors.New("this is not what the name stands for")
+	}
+	return data, nil
 }
 
 // cut ends the connection without a word, as a lost network does.
@@ -120,13 +229,15 @@ func (client *client) enter(way *playv1alpha1.ClientMessage) error {
 		return errors.New("the server cannot be reached")
 	}
 	socket.SetReadLimit(play.MaximumServerMessageBytes)
-	entered := false
+	entered, hasWorld := false, false
+	client.arrived, client.listed, client.place = nil, nil, nil
 	defer func() {
 		if !entered {
 			_ = socket.CloseNow()
 		}
 	}()
-	if err := write(ctx, socket, &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Hello{Hello: &playv1alpha1.ClientHello{}}}); err != nil {
+	if err := write(ctx, socket, &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Hello{Hello: &playv1alpha1.ClientHello{
+		Features: []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD}}}}); err != nil {
 		return err
 	}
 	for !entered {
@@ -136,11 +247,20 @@ func (client *client) enter(way *playv1alpha1.ClientMessage) error {
 		}
 		switch kind := message.GetMessage().(type) {
 		case *playv1alpha1.ServerMessage_Hello:
+			hasWorld = slices.Contains(kind.Hello.GetFeatures(), playv1alpha1.Feature_FEATURE_WORLD)
 			err = write(ctx, socket, way)
 		case *playv1alpha1.ServerMessage_LoggedIn:
 			client.token = kind.LoggedIn.GetToken()
 			err = write(ctx, socket, &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_TokenReceived{TokenReceived: &playv1alpha1.TokenReceived{}}})
-			entered = err == nil
+			entered = err == nil && !hasWorld
+		case *playv1alpha1.ServerMessage_Arrived:
+			client.arrived = kind.Arrived
+		case *playv1alpha1.ServerMessage_Pieces:
+			client.listed = kind.Pieces.GetChunks()
+		case *playv1alpha1.ServerMessage_Place:
+			client.place = kind.Place
+		case *playv1alpha1.ServerMessage_Sight:
+			entered = true
 		case *playv1alpha1.ServerMessage_LoginRefused:
 			if seconds := kind.LoginRefused.GetRetrySeconds(); seconds > 0 {
 				return fmt.Errorf("refused: %s, try again in %d s", kind.LoginRefused.GetReason(), seconds)

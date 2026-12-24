@@ -1,0 +1,143 @@
+{
+  "format": "tilewright.piece-rules/1",
+  "inherits": "base",
+  "kind": "kind",
+  "layer_field": "layer",
+  "defaults": {
+    "is_invisible": false,
+    "is_secret": false,
+    "is_hidden_from_players": false,
+    "cannot_be_picked_up": false,
+    "blocks_movement": false,
+    "blocks_view": false,
+    "is_roof": false,
+    "is_drawn_double": false,
+    "is_animated": false,
+    "shows_only_from_its_side": false,
+    "animation": "NONE",
+    "offset_x": 0,
+    "rotation_degrees": 0,
+    "scale": 100,
+    "light.strength": 0,
+    "direction": "none"
+  },
+  "starts": [{"plane": "overworld", "layer": 0, "x": 36, "y": 1651}],
+  "show": [
+    {
+      "when": {
+        "kind": ["door", "gate"],
+        "cannot_be_picked_up": true,
+        "is_invisible": false,
+        "is_secret": false,
+        "is_hidden_from_players": false
+      },
+      "tag": "door",
+      "fields": ["image", "offset_x", "scale", "rotation_degrees", "is_drawn_double", "light.strength", "light.color"]
+    },
+    {
+      "when": {
+        "kind": ["floor", "shop_floor"],
+        "is_animated": true,
+        "cannot_be_picked_up": true,
+        "is_invisible": false,
+        "is_secret": false,
+        "is_hidden_from_players": false
+      },
+      "tag": "ground",
+      "fields": [
+        "image",
+        "animation",
+        "animation_step_seconds",
+        "offset_x",
+        "scale",
+        "rotation_degrees",
+        "is_drawn_double",
+        "shows_only_from_its_side",
+        "light.strength",
+        "light.color"
+      ]
+    },
+    {
+      "when": {
+        "kind": ["wall", "misc", "lamp", "light_source", "exit", "sign", "altar", "bed"],
+        "is_animated": true,
+        "cannot_be_picked_up": true,
+        "is_invisible": false,
+        "is_secret": false,
+        "is_hidden_from_players": false
+      },
+      "fields": [
+        "image",
+        "animation",
+        "animation_step_seconds",
+        "offset_x",
+        "scale",
+        "rotation_degrees",
+        "is_drawn_double",
+        "shows_only_from_its_side",
+        "light.strength",
+        "light.color"
+      ]
+    },
+    {
+      "when": {
+        "kind": ["floor", "shop_floor"],
+        "cannot_be_picked_up": true,
+        "is_invisible": false,
+        "is_secret": false,
+        "is_hidden_from_players": false
+      },
+      "tag": "ground",
+      "fields": [
+        "image",
+        "offset_x",
+        "scale",
+        "rotation_degrees",
+        "is_drawn_double",
+        "shows_only_from_its_side",
+        "light.strength",
+        "light.color"
+      ]
+    },
+    {
+      "when": {
+        "kind": ["wall", "misc", "lamp", "light_source", "exit", "sign", "altar", "bed"],
+        "cannot_be_picked_up": true,
+        "is_invisible": false,
+        "is_secret": false,
+        "is_hidden_from_players": false
+      },
+      "fields": [
+        "image",
+        "offset_x",
+        "scale",
+        "rotation_degrees",
+        "is_drawn_double",
+        "shows_only_from_its_side",
+        "light.strength",
+        "light.color"
+      ]
+    },
+    {
+      "when": {"kind": "light_source", "is_hidden_from_players": true},
+      "tag": "light",
+      "fields": ["light.strength", "light.color"]
+    }
+  ],
+  "bodies": [
+    {"when": {"terrain": ["water", "underwater", "fire", "inside_fire", "clouds"]}, "is": "square"},
+    {
+      "when": {"kind": ["wall", "floor", "shop_floor", "door", "gate"], "blocks_movement": true},
+      "is": "square"
+    },
+    {"when": {"kind": "door"}, "is": "square"},
+    {"when": {"blocks_movement": true}, "is": "round"}
+  ],
+  "opaque": [{"blocks_view": true}],
+  "ground": [{"kind": ["floor", "shop_floor"]}],
+  "doors": [{"kind": ["door", "gate"]}],
+  "passages": [{"kind": ["wall", "misc"], "blocks_view": true, "blocks_movement": false}],
+  "hidden_exits": [{"is_hidden_from_players": true}, {"is_invisible": true}, {"is_secret": true}],
+  "roofs": [{"is_roof": true}],
+  "zones": {"fields": ["light", "sky_above", "weather"], "open_sky": [{"sky_above": ["open", "linked"]}]}
+}

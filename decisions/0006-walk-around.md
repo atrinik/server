@@ -2,8 +2,8 @@
 
 Status: design for step 2 of the
 [server roadmap](https://github.com/atrinik/classic/issues/684), 2026-12-23.
-Built so far: the messages in `atrinik/protocol`, and login and connection in this
-repository.
+Built so far: the messages in `atrinik/protocol`, and in this repository login and connection,
+the pieces of the world, and where the player is.
 
 At the end of step 2, two people walk through Brynknot together in their browsers,
 on a private server. This document says how the browser talks to the server, how the

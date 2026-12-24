@@ -5,7 +5,8 @@ Report vulnerabilities privately through GitHub Security Advisories for
 payloads, or production state in a public issue.
 
 The server listens for players on its own computer only, because it has no encryption
-yet. It serves nothing else: no metrics, diagnostics or profiling. Diagnostics require a
+yet. Besides, it gives out pieces of the world and the release of their art, and nothing else:
+no metrics, diagnostics or profiling. Diagnostics require a
 configured token, constant-time comparison, and a local console or localhost-only
 authenticated adapter.
 
@@ -18,6 +19,9 @@ authenticated adapter.
   start.
 - **Pages** must be on an exact list. The same host name is not enough, because any
   name can be made to point to the player's own computer.
+- **The world** has secrets, so the server sends only what a list of rules lets through.
+  Hidden rooms are never mentioned to who is not inside, and never written to the log. The file with
+  the world is checked before it is used, and must come from the operator.
 - **Every limit refuses or ends**; none waits without a bound or lets a queue grow. An address is
   one IPv4 address or an IPv6 /64. What a connection sends is limited in messages and in
   bytes, and the server closes the line itself when a browser does not answer a goodbye
