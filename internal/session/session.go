@@ -43,6 +43,7 @@ type presence struct {
 // Seat is one connection's hold on a character.
 type Seat struct {
 	registry *Registry
+	number   uint64
 	presence *presence
 	taken    chan struct{}
 }
@@ -51,17 +52,19 @@ type Seat struct {
 type Registry struct {
 	window time.Duration
 	now    func() time.Time
+	left   func(Character)
 
 	mu         sync.Mutex
 	characters map[Character]*presence
 	tokens     map[tokenHash]*presence
 	seats      int
+	lastSeat   uint64
 }
 
 // NewRegistry creates a registry. A character without a connection stays for
-// the window.
-func NewRegistry(window time.Duration, now func() time.Time) *Registry {
-	return &Registry{window: window, now: now, characters: make(map[Character]*presence), tokens: make(map[tokenHash]*presence)}
+// the window. Then left is called; it must not wait or use the registry.
+func NewRegistry(window time.Duration, now func() time.Time, left func(Character)) *Registry {
+	return &Registry{window: window, now: now, left: left, characters: make(map[Character]*presence), tokens: make(map[tokenHash]*presence)}
 }
 
 // Login gives the character to a new connection after a login with the
@@ -111,7 +114,8 @@ func (registry *Registry) sit(current *presence) (*Seat, Token) {
 	_, _ = rand.Read(token[:]) // It never fails; Go ends the program instead.
 	current.newest = sha256.Sum256(token[:])
 	registry.tokens[current.newest] = current
-	current.seat = &Seat{registry: registry, presence: current, taken: make(chan struct{})}
+	registry.lastSeat++
+	current.seat = &Seat{registry: registry, number: registry.lastSeat, presence: current, taken: make(chan struct{})}
 	return current.seat, token
 }
 
@@ -130,6 +134,7 @@ func (registry *Registry) gone(current *presence) bool {
 func (registry *Registry) remove(current *presence) {
 	registry.endTokens(current)
 	delete(registry.characters, current.character)
+	registry.left(current.character)
 }
 
 // Expire removes characters whose time to come back is over.
@@ -150,6 +155,12 @@ func (registry *Registry) Count() (present, connected int) {
 	defer registry.mu.Unlock()
 	return len(registry.characters), registry.seats
 }
+
+// Character is whose seat it is.
+func (seat *Seat) Character() Character { return seat.presence.character }
+
+// Number is higher than that of every earlier seat.
+func (seat *Seat) Number() uint64 { return seat.number }
 
 // Taken is closed when another connection got the character.
 func (seat *Seat) Taken() <-chan struct{} { return seat.taken }

@@ -46,7 +46,7 @@ func TestStart(t *testing.T) {
 		t.Fatal(world.Start())
 	}
 	// The name is the town's, and the music that of the island around it.
-	if place := world.StartPlace(); place != (Place{"Test Town", "calm.ogg"}) {
+	if place := world.PlaceAt(world.Start()); place != (Place{"Test Town", "calm.ogg"}) {
 		t.Fatal(place)
 	}
 }
@@ -75,7 +75,7 @@ func TestAround(t *testing.T) {
 		"an unknown plane":   {at("nowhere", 0, 36, 1651), nil},
 		"the edge of it all": {Position{Plane: "overworld", X: -1 << 31, Y: 1<<31 - 1}, nil},
 	} {
-		if got := places(world.Around(test.position)); !slices.Equal(got, test.want) {
+		if got := places(world.Around(test.position, world.RoomsAt(test.position))); !slices.Equal(got, test.want) {
 			t.Errorf("%s: %v, want %v", name, got, test.want)
 		}
 	}
@@ -96,9 +96,12 @@ func TestHiddenRoomIsNotToldElsewhere(t *testing.T) {
 		for y := int64(1632); y < 1664; y++ {
 			for x := int64(32); x < 96; x++ {
 				position := at("overworld", level, x, y)
+				if cell := world.Level("overworld", level).Cell(x, y); !cell.Ground || cell.Solid {
+					continue // Nobody gets there.
+				}
 				_, hidden := world.cut.RoomAt(position.tile())
 				told := 0
-				for _, chunk := range world.Around(position) {
+				for _, chunk := range world.Around(position, world.RoomsAt(position)) {
 					for index, name := range chunk.Names {
 						if !slices.Contains(secret, name) {
 							if index != 0 {
@@ -112,7 +115,9 @@ func TestHiddenRoomIsNotToldElsewhere(t *testing.T) {
 				if hidden {
 					inside++
 				}
-				if want := map[bool]int{true: 2}[hidden]; told != want {
+				// One also looks in from the inner half of the passage.
+				looksIn := level == -1 && x == 61 && y == 1658
+				if want := map[bool]int{true: 2}[hidden || looksIn]; told != want {
 					t.Fatalf("%v: told of %d secret pieces, want %d", position, told, want)
 				}
 			}
@@ -168,7 +173,7 @@ func TestPieces(t *testing.T) {
 func TestSecrets(t *testing.T) {
 	t.Parallel()
 	rooms, report, err := Secrets(t.Context(), testPack)
-	if err != nil || len(rooms) != 1 || rooms[0].Tiles != 15 || report.Passages != 2 {
+	if err != nil || len(rooms) != 1 || rooms[0].Tiles != 15 || report.Passages != 3 {
 		t.Fatal(rooms, report, err)
 	}
 	if report := loadTown(t).cut.Report; report.Passages != 0 || report.Kinds != nil {

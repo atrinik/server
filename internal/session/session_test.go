@@ -14,7 +14,7 @@ type clock struct{ now time.Time }
 
 func newTestRegistry() (*Registry, *clock) {
 	clock := &clock{time.Unix(1_000, 0)}
-	return NewRegistry(30*time.Second, func() time.Time { return clock.now }), clock
+	return NewRegistry(30*time.Second, func() time.Time { return clock.now }, func(Character) {}), clock
 }
 
 func mustResume(t *testing.T, registry *Registry, token Token) (*Seat, Token) {
@@ -124,7 +124,7 @@ func TestTokensStayOutOfText(t *testing.T) {
 
 func TestOneConnectionPerCharacterWhateverHappens(t *testing.T) {
 	t.Parallel()
-	registry := NewRegistry(time.Millisecond, time.Now)
+	registry := NewRegistry(time.Millisecond, time.Now, func(Character) {})
 	var wait sync.WaitGroup
 	for worker := range 8 {
 		wait.Add(1)

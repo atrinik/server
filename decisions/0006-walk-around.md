@@ -3,7 +3,7 @@
 Status: design for step 2 of the
 [server roadmap](https://github.com/atrinik/classic/issues/684), 2026-12-23.
 Built so far: the messages in `atrinik/protocol`, and in this repository login and connection,
-the pieces of the world, and where the player is.
+the pieces of the world, and walking for one player, with doors, barriers and exits.
 
 At the end of step 2, two people walk through Brynknot together in their browsers,
 on a private server. This document says how the browser talks to the server, how the
@@ -282,7 +282,9 @@ piece are sent while in sight:
 
 - **In sight** means within 18 tiles and not behind a wall or closed door, checked from
   one centre to the other. If you see someone, they see you. Another level counts only
-  where nothing lies between.
+  where nothing lies between. A door or barrier also counts as seen when an open tile beside
+  it is, because one sees a door in a side wall before its middle. That tile must not be in a
+  hidden room that the player has not found.
 - Someone who goes out of sight stays for a quarter of a second more, so that nobody
   flickers at a corner. The browser fades them in and out.
 - A door that changes out of sight looks as last seen, or as its author drew it.
@@ -397,8 +399,8 @@ not tiles, and "stepped on" means that the centre of the body has entered the ti
 
 First values, all in the settings. Beyond a limit, the server refuses the request or ends the
 connection; it never waits or lets a queue grow. Steps beyond the limit are ignored and
-do not end a connection at once, because after a short break many arrive together. More
-than 200 a second for 10 seconds does end it.
+do not end a connection at once, because after a short break many arrive together. A
+flood does end it: 2,000 messages on top of 200 a second.
 
 | What | Limit |
 | --- | --- |
@@ -427,7 +429,7 @@ The present metrics stay, with "quic-handshake" replaced. New ones:
 
 | Metric | Answers |
 | --- | --- |
-| Tick time by part: walking, sight, writing messages | Does it keep pace? |
+| Tick time by part: walking, and telling players what changed. Writing to connections is outside the tick | Does it keep pace? |
 | Connections by way (WebTransport, WebSocket) and why they ended | Is the fallback needed, and is something breaking? |
 | Logins and returns, by result | Can people get in and come back? |
 | Bytes and messages by kind; positions dropped | What does a player cost? |

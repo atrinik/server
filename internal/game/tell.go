@@ -1,0 +1,311 @@
+package game
+
+import (
+	"cmp"
+	"slices"
+
+	"github.com/atrinik/server/internal/world"
+	"github.com/seraphinastudios/tilewright-world/go/sight"
+	"github.com/seraphinastudios/tilewright-world/go/walk"
+)
+
+const (
+	// sightTiles is how far one sees, from one centre to the other, and
+	// sightLevels how many levels up and down.
+	sightTiles  = 18
+	sightLevels = 6
+	// stoppedTicks is after how many ticks without a step a character has
+	// stopped.
+	stoppedTicks = 5
+)
+
+// Update is what a player is told after a tick, in the order of the fields.
+type Update struct {
+	Tick    uint32
+	Arrived *Arrived
+	// Chunks lists what is new or different. One without names is gone.
+	Chunks []world.Chunk
+	Place  *world.Place
+	Sight  *Sight
+	// Self is where the player's character is.
+	Self *Self
+}
+
+// Arrived starts the picture of a plane.
+type Arrived struct {
+	Self Self
+	// Own is the number of the player's character.
+	Own uint32
+}
+
+// Self is where the player's character is, and after which step.
+type Self struct {
+	LastStep uint32
+	Position world.Position
+	// Arrival is the number of the Arrived this belongs to, and Sights how
+	// many updates with a Sight came since.
+	Arrival, Sights uint32
+}
+
+// Sight is what has changed in sight.
+type Sight struct {
+	// Own is the player's character, if it is new or was moved.
+	Own *Own
+	// Tiles are doors, and tiles that stop this player.
+	Tiles []TileState
+}
+
+// Own is the player's character.
+type Own struct {
+	ID       uint32
+	New      bool
+	Position world.Position
+	Facing   uint8
+}
+
+// TileState is how a tile differs from its piece.
+type TileState struct {
+	Tile    Tile
+	Door    bool
+	Open    bool
+	Blocked bool
+}
+
+func (update *Update) isEmpty() bool {
+	return update.Arrived == nil && len(update.Chunks) == 0 && update.Place == nil && update.Sight == nil && update.Self == nil
+}
+
+// size is about how many bytes the update has as messages.
+func (update *Update) size() int {
+	bytes := 0
+	for _, chunk := range update.Chunks {
+		bytes += 16 + 18*len(chunk.Names)
+	}
+	if update.Sight != nil {
+		bytes += 32 + 16*len(update.Sight.Tiles)
+	}
+	if update.Arrived != nil || update.Place != nil {
+		bytes += 256
+	}
+	return bytes
+}
+
+// view is what a connection has been told.
+type view struct {
+	arrives bool // to be told everything anew
+	jumped  bool // was moved in another way than by walking
+
+	arrival, sights, lastID uint32
+	own                     uint32
+	told                    world.Position // where the last Sight or Arrived had the character
+
+	tile    world.Position        // of the last look around, on the corner of its tile
+	center  Tile                  // its chunk
+	rooms   int                   // how many the player had found then
+	chunks  map[Tile][]world.Name // by level and chunk
+	place   world.Place
+	tiles   map[*world.Spot]TileState
+	hasMore bool
+}
+
+// tell says what has changed for a player since the last tick.
+func (game *Game) tell(character *character) {
+	view, update := &character.view, Update{Tick: game.tick}
+	position := character.position()
+	if view.arrives {
+		*view = viewAfter(view)
+		view.told = position
+		update.Arrived = &Arrived{Self: character.self(), Own: view.own}
+		update.sight().Own = &Own{ID: view.own, New: true, Position: position, Facing: character.facing}
+	}
+	corner := position
+	corner.X, corner.Y = corner.X&^(walk.UnitsPerTile-1), corner.Y&^(walk.UnitsPerTile-1)
+	hasMoved := corner != view.tile
+	if hasMoved {
+		view.tile = corner
+		for _, room := range game.options.World.RoomsAt(position) {
+			if !slices.Contains(character.found, room) {
+				character.found = append(character.found, room)
+			}
+		}
+		game.tellPieces(character, &update)
+		if place := game.options.World.PlaceAt(position); place != view.place || update.Arrived != nil {
+			view.place = place
+			update.Place = &place
+		}
+	}
+	if hasMoved || game.doorsChanged || view.hasMore {
+		game.tellTiles(character, &update)
+	}
+	stopped := !character.moved && character.idle >= stoppedTicks
+	if update.Arrived == nil && (view.jumped || stopped && view.told != position) {
+		update.sight().Own = &Own{ID: view.own, Position: position, Facing: character.facing}
+		view.told = position
+	}
+	view.jumped = false
+	if update.Sight != nil {
+		view.sights++
+	}
+	if character.visit.takeAsked() || character.moved {
+		self := character.self()
+		update.Self = &self
+	}
+	if !update.isEmpty() {
+		character.visit.give(update)
+	}
+}
+
+// viewAfter is the empty view for the next Arrived. Numbers are never used
+// twice.
+func viewAfter(last *view) view {
+	return view{
+		arrival: last.arrival + 1, lastID: last.lastID + 1, own: last.lastID + 1,
+		chunks: make(map[Tile][]world.Name), tiles: make(map[*world.Spot]TileState),
+	}
+}
+
+func (character *character) self() Self {
+	return Self{LastStep: character.lastStep, Position: character.position(), Arrival: character.view.arrival, Sights: character.view.sights}
+}
+
+func (update *Update) sight() *Sight {
+	if update.Sight == nil {
+		update.Sight = &Sight{}
+	}
+	return update.Sight
+}
+
+// tellPieces lists the pieces around the player that are new, and the chunks
+// that are gone.
+func (game *Game) tellPieces(character *character, update *Update) {
+	view := &character.view
+	position := character.position()
+	center := chunkOf(Tile{position.Level, position.X >> 10, position.Y >> 10})
+	if update.Arrived == nil && center == view.center && len(character.found) == view.rooms {
+		return
+	}
+	view.center, view.rooms = center, len(character.found)
+	around := game.options.World.Around(position, character.found)
+	near := make(map[Tile]bool, len(around))
+	for _, chunk := range around {
+		at := Tile{chunk.Level, chunk.X, chunk.Y}
+		near[at] = true
+		if !slices.Equal(view.chunks[at], chunk.Names) {
+			view.chunks[at] = chunk.Names
+			update.Chunks = append(update.Chunks, chunk)
+		}
+	}
+	var gone []Tile
+	for at := range view.chunks {
+		if !near[at] {
+			gone = append(gone, at)
+		}
+	}
+	slices.SortFunc(gone, func(a, b Tile) int {
+		return cmp.Or(cmp.Compare(a.Level, b.Level), cmp.Compare(a.Y, b.Y), cmp.Compare(a.X, b.X))
+	})
+	for _, at := range gone {
+		delete(view.chunks, at)
+		update.Chunks = append(update.Chunks, world.Chunk{Level: at.Level, X: at.X, Y: at.Y})
+	}
+	// What was said about the tiles of a chunk goes with it.
+	for spot := range view.tiles {
+		if !near[chunkOf(Tile{spot.Level, spot.X, spot.Y})] {
+			delete(view.tiles, spot)
+		}
+	}
+}
+
+func chunkOf(tile Tile) Tile { return Tile{tile.Level, tile.X >> 5, tile.Y >> 5} }
+
+// tellTiles tells of doors and barriers in sight that are new or have changed.
+func (game *Game) tellTiles(character *character, update *Update) {
+	view, places := &character.view, game.options.World
+	view.hasMore = false
+	at := character.at.Tile()
+	eye := sight.Point{Layer: character.level, X: character.at.X, Y: character.at.Y}
+	grid := &sightGrid{game: game, plane: character.plane}
+	for number := character.level - sightLevels; number <= character.level+sightLevels; number++ {
+		level := places.Level(character.plane, number)
+		level.Spots(at.X-sightTiles, at.Y-sightTiles, at.X+sightTiles, at.Y+sightTiles, func(spot *world.Spot) {
+			state, differs := game.stateOf(spot, level)
+			if told, known := view.tiles[spot]; !differs || known && told == state {
+				return
+			}
+			center := sight.Center(spot.Level, int64(spot.X), int64(spot.Y))
+			x, y := center.X-eye.X, center.Y-eye.Y
+			if x*x+y*y > (sightTiles*walk.UnitsPerTile)*(sightTiles*walk.UnitsPerTile) || !places.Shows(spot, character.found) {
+				return
+			}
+			if !grid.isSeen(eye, spot, character.found) {
+				return
+			}
+			if update.Sight != nil && len(update.Sight.Tiles) >= game.mostTiles {
+				view.hasMore = true
+				return
+			}
+			view.tiles[spot] = state
+			update.sight().Tiles = append(update.sight().Tiles, state)
+		})
+	}
+}
+
+// stateOf says how a tile differs from its piece, if a player may know. What
+// is in a passage stays unsaid, because that would give the passage away.
+func (game *Game) stateOf(spot *world.Spot, level *world.Level) (state TileState, differs bool) {
+	state.Tile = Tile{spot.Level, spot.X, spot.Y}
+	switch {
+	case spot.Secret:
+		return state, false
+	case spot.Door != world.NoDoor:
+		state.Door, state.Open = true, game.isOpen(spot)
+		state.Blocked = spot.Barred || spot.Door == world.Moved && !state.Open
+		return state, true
+	default:
+		state.Blocked = spot.Barred
+		return state, spot.Barred && !level.Cell(int64(spot.X), int64(spot.Y)).Solid
+	}
+}
+
+// sightGrid is what stops sight on a plane.
+type sightGrid struct {
+	game  *Game
+	plane string
+	// The last level asked for. Lines stay on one for long.
+	number int32
+	level  *world.Level
+	known  bool
+}
+
+func (grid *sightGrid) cell(number int32, x, y int64) world.Cell {
+	if !grid.known || grid.number != number {
+		grid.level, grid.number, grid.known = grid.game.options.World.Level(grid.plane, number), number, true
+	}
+	return grid.level.Cell(x, y)
+}
+
+// isSeen says whether one sees a tile, or a tile beside it from which one
+// would. A door in the side wall of a corridor is seen from the whole
+// corridor, though the wall is in the way of its middle. A tile in a hidden room counts only
+// if the player has found the room, or the door would hint at it.
+func (grid *sightGrid) isSeen(eye sight.Point, spot *world.Spot, found []int) bool {
+	x, y := int64(spot.X), int64(spot.Y)
+	if sight.Clear(grid, eye, sight.Center(spot.Level, x, y)) {
+		return true
+	}
+	for _, side := range [...][2]int64{{-1, 0}, {1, 0}, {0, -1}, {0, 1}} {
+		x, y := x+side[0], y+side[1]
+		if grid.Ground(spot.Level, x, y) && !grid.Opaque(spot.Level, x, y) && sight.Clear(grid, eye, sight.Center(spot.Level, x, y)) &&
+			grid.game.options.World.IsKnown(grid.plane, spot.Level, x, y, found) {
+			return true
+		}
+	}
+	return false
+}
+
+func (grid *sightGrid) Opaque(number int32, x, y int64) bool {
+	cell := grid.cell(number, x, y)
+	return cell.Opaque || cell.OpaqueDoor && !grid.game.isOpen(grid.level.Spot(x, y))
+}
+
+func (grid *sightGrid) Ground(number int32, x, y int64) bool { return grid.cell(number, x, y).Ground }

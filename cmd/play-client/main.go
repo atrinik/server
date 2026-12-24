@@ -1,5 +1,6 @@
 // Command play-client is a small browser stand-in for trying the server: it
-// logs in, fetches the world around the player, cuts the line and comes back.
+// logs in, fetches the world around the player, walks, cuts the line and comes
+// back. Like a browser it foresees each step from what it was told.
 package main
 
 import (
@@ -75,10 +76,31 @@ func run(arguments []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if err := client.look(); err != nil {
 		return err
 	}
-	fmt.Fprintln(stdout, "Type cut, back or quit.")
+	const help = "Type go X Y, use, look, cut, back or quit."
+	fmt.Fprintln(stdout, help)
 	for {
 		line, err := lines.ReadString('\n')
-		switch strings.TrimSpace(line) {
+		words := strings.Fields(line)
+		command := ""
+		if len(words) > 0 {
+			command = words[0]
+		}
+		switch command {
+		case "go":
+			var x, y int64
+			if _, err := fmt.Sscan(strings.Join(words[1:], " "), &x, &y); err != nil {
+				fmt.Fprintln(stdout, "Type go and a tile, such as go 36 1651.")
+			} else if err := client.walkTo(x, y); err != nil {
+				fmt.Fprintln(stdout, "You stay here:", err)
+			}
+		case "use":
+			if err := client.useExit(); err != nil {
+				fmt.Fprintln(stdout, "Nothing happens:", err)
+			}
+		case "look":
+			if err := client.look(); err != nil {
+				return err
+			}
 		case "cut":
 			client.cut()
 			fmt.Fprintln(stdout, "The line is cut. The character waits.")
@@ -95,7 +117,7 @@ func run(arguments []string, stdin io.Reader, stdout, stderr io.Writer) error {
 			return nil
 		case "":
 		default:
-			fmt.Fprintln(stdout, "Type cut, back or quit.")
+			fmt.Fprintln(stdout, help)
 		}
 		if err != nil {
 			return nil // The input has ended.
@@ -110,45 +132,59 @@ type client struct {
 	socket                  *websocket.Conn
 	ended                   chan struct{}
 
-	// What the server said about the world since the character arrived.
-	arrived *playv1alpha1.Arrived
-	listed  []*playv1alpha1.Chunk
-	place   *playv1alpha1.Place
 	// kept is what the browser's cache would hold.
 	kept map[twpiece.Name]*twpiece.Piece
+	picture
 }
 
 // look fetches the pieces around the character and says what is there.
 func (client *client) look() error {
+	size, fetched, err := client.fetchMissing()
+	if err != nil {
+		return err
+	}
+	client.mu.Lock()
+	defer client.mu.Unlock()
 	if client.arrived == nil {
 		fmt.Fprintln(client.output, "This server has no world.")
 		return nil
 	}
+	at := client.at.Tile()
+	fmt.Fprintf(client.output, "You are in %q: %s, level %d, tile %d,%d. The music is %q.\n", client.place.GetName(),
+		client.arrived.GetPlane(), client.level, at.X, at.Y, client.place.GetMusic())
+	things, seen := 0, make(map[twpiece.Name]bool)
+	for _, names := range client.chunks {
+		for _, name := range names {
+			if !seen[name] {
+				seen[name] = true
+				things += len(client.kept[name].Things)
+			}
+		}
+	}
+	fmt.Fprintf(client.output, "Around you are %d chunks with %d different pieces and %d things in them. Fetched %d pieces, %d bytes.\n",
+		len(client.chunks), len(seen), things, fetched, size)
+	return nil
+}
+
+// fetchMissing gets the listed pieces that were not kept.
+func (client *client) fetchMissing() (size, count int, err error) {
+	client.mu.Lock()
 	seen := make(map[twpiece.Name]bool)
 	var missing []twpiece.Name
-	for _, chunk := range client.listed {
-		for _, bytes := range chunk.GetNames() {
-			name := twpiece.Name(bytes)
+	for _, names := range client.chunks {
+		for _, name := range names {
 			if !seen[name] && client.kept[name] == nil {
 				missing = append(missing, name)
 			}
 			seen[name] = true
 		}
 	}
-	size, err := client.fetch(missing)
-	if err != nil {
-		return err
+	client.mu.Unlock()
+	if len(missing) == 0 {
+		return 0, 0, nil
 	}
-	at := client.arrived.GetSelf().GetPosition()
-	fmt.Fprintf(client.output, "You are in %q: %s, level %d, tile %d,%d. The music is %q.\n", client.place.GetName(),
-		client.arrived.GetPlane(), at.GetLevel(), at.GetX()>>10, at.GetY()>>10, client.place.GetMusic())
-	things := 0
-	for name := range seen {
-		things += len(client.kept[name].Things)
-	}
-	fmt.Fprintf(client.output, "Around you are %d chunks with %d different pieces and %d things in them. Fetched %d pieces, %d bytes.\n",
-		len(client.listed), len(seen), things, len(missing), size)
-	return nil
+	size, err = client.fetch(missing)
+	return size, len(missing), err
 }
 
 // fetch gets pieces, a few at a time as browsers do, and checks them.
@@ -176,6 +212,8 @@ func (client *client) fetch(names []twpiece.Name) (size int, err error) {
 	if err := group.Wait(); err != nil {
 		return 0, err
 	}
+	client.mu.Lock()
+	defer client.mu.Unlock()
 	for index, name := range names {
 		client.kept[name] = pieces[index]
 		size += sizes[index]
@@ -230,14 +268,14 @@ func (client *client) enter(way *playv1alpha1.ClientMessage) error {
 	}
 	socket.SetReadLimit(play.MaximumServerMessageBytes)
 	entered, hasWorld := false, false
-	client.arrived, client.listed, client.place = nil, nil, nil
+	client.forget()
 	defer func() {
 		if !entered {
 			_ = socket.CloseNow()
 		}
 	}()
 	if err := write(ctx, socket, &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Hello{Hello: &playv1alpha1.ClientHello{
-		Features: []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD}}}}); err != nil {
+		Features: []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING}}}}); err != nil {
 		return err
 	}
 	for !entered {
@@ -253,13 +291,8 @@ func (client *client) enter(way *playv1alpha1.ClientMessage) error {
 			client.token = kind.LoggedIn.GetToken()
 			err = write(ctx, socket, &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_TokenReceived{TokenReceived: &playv1alpha1.TokenReceived{}}})
 			entered = err == nil && !hasWorld
-		case *playv1alpha1.ServerMessage_Arrived:
-			client.arrived = kind.Arrived
-		case *playv1alpha1.ServerMessage_Pieces:
-			client.listed = kind.Pieces.GetChunks()
-		case *playv1alpha1.ServerMessage_Place:
-			client.place = kind.Place
 		case *playv1alpha1.ServerMessage_Sight:
+			client.hear(message)
 			entered = true
 		case *playv1alpha1.ServerMessage_LoginRefused:
 			if seconds := kind.LoginRefused.GetRetrySeconds(); seconds > 0 {
@@ -267,6 +300,7 @@ func (client *client) enter(way *playv1alpha1.ClientMessage) error {
 			}
 			return fmt.Errorf("refused: %s", kind.LoginRefused.GetReason())
 		default:
+			client.hear(message)
 			err = answer(ctx, socket, message)
 		}
 		if err != nil {
@@ -278,12 +312,13 @@ func (client *client) enter(way *playv1alpha1.ClientMessage) error {
 	return nil
 }
 
-// stay answers the signs of life until the connection ends.
+// stay takes in what the server says until the connection ends.
 func (client *client) stay(socket *websocket.Conn, ended chan struct{}) {
 	defer close(ended)
 	for {
 		message, err := read(context.Background(), socket)
 		if err == nil {
+			client.hear(message)
 			err = answer(context.Background(), socket, message)
 		}
 		if err != nil {

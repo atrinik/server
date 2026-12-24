@@ -19,7 +19,10 @@
     "rotation_degrees": 0,
     "scale": 100,
     "light.strength": 0,
-    "direction": "none"
+    "direction": "none",
+    "has_directions": false,
+    "part.shape": 0,
+    "part.number": 0
   },
   "starts": [{"plane": "overworld", "layer": 0, "x": 36, "y": 1651}],
   "show": [
@@ -29,10 +32,47 @@
         "cannot_be_picked_up": true,
         "is_invisible": false,
         "is_secret": false,
+        "is_hidden_from_players": false,
+        "has_directions": true
+      },
+      "tag": "door",
+      "fields": [
+        "kind",
+        "image",
+        "offset_x",
+        "scale",
+        "rotation_degrees",
+        "is_drawn_double",
+        "light.strength",
+        "light.color",
+        "animation",
+        "direction",
+        "part.shape",
+        "part.number"
+      ]
+    },
+    {
+      "when": {
+        "kind": ["door", "gate"],
+        "cannot_be_picked_up": true,
+        "is_invisible": false,
+        "is_secret": false,
         "is_hidden_from_players": false
       },
       "tag": "door",
-      "fields": ["image", "offset_x", "scale", "rotation_degrees", "is_drawn_double", "light.strength", "light.color"]
+      "fields": [
+        "kind",
+        "image",
+        "offset_x",
+        "scale",
+        "rotation_degrees",
+        "is_drawn_double",
+        "light.strength",
+        "light.color",
+        "direction",
+        "part.shape",
+        "part.number"
+      ]
     },
     {
       "when": {
@@ -54,7 +94,10 @@
         "is_drawn_double",
         "shows_only_from_its_side",
         "light.strength",
-        "light.color"
+        "light.color",
+        "direction",
+        "part.shape",
+        "part.number"
       ]
     },
     {
@@ -76,7 +119,35 @@
         "is_drawn_double",
         "shows_only_from_its_side",
         "light.strength",
-        "light.color"
+        "light.color",
+        "direction",
+        "part.shape",
+        "part.number"
+      ]
+    },
+    {
+      "when": {
+        "kind": ["floor", "shop_floor"],
+        "cannot_be_picked_up": true,
+        "is_invisible": false,
+        "is_secret": false,
+        "is_hidden_from_players": false,
+        "has_directions": true
+      },
+      "tag": "ground",
+      "fields": [
+        "image",
+        "offset_x",
+        "scale",
+        "rotation_degrees",
+        "is_drawn_double",
+        "shows_only_from_its_side",
+        "light.strength",
+        "light.color",
+        "animation",
+        "direction",
+        "part.shape",
+        "part.number"
       ]
     },
     {
@@ -96,7 +167,34 @@
         "is_drawn_double",
         "shows_only_from_its_side",
         "light.strength",
-        "light.color"
+        "light.color",
+        "direction",
+        "part.shape",
+        "part.number"
+      ]
+    },
+    {
+      "when": {
+        "kind": ["wall", "misc", "lamp", "light_source", "exit", "sign", "altar", "bed"],
+        "cannot_be_picked_up": true,
+        "is_invisible": false,
+        "is_secret": false,
+        "is_hidden_from_players": false,
+        "has_directions": true
+      },
+      "fields": [
+        "image",
+        "offset_x",
+        "scale",
+        "rotation_degrees",
+        "is_drawn_double",
+        "shows_only_from_its_side",
+        "light.strength",
+        "light.color",
+        "animation",
+        "direction",
+        "part.shape",
+        "part.number"
       ]
     },
     {
@@ -115,7 +213,10 @@
         "is_drawn_double",
         "shows_only_from_its_side",
         "light.strength",
-        "light.color"
+        "light.color",
+        "direction",
+        "part.shape",
+        "part.number"
       ]
     },
     {
@@ -126,10 +227,7 @@
   ],
   "bodies": [
     {"when": {"terrain": ["water", "underwater", "fire", "inside_fire", "clouds"]}, "is": "square"},
-    {
-      "when": {"kind": ["wall", "floor", "shop_floor", "door", "gate"], "blocks_movement": true},
-      "is": "square"
-    },
+    {"when": {"kind": ["wall", "floor", "shop_floor", "door", "gate"], "blocks_movement": true}, "is": "square"},
     {"when": {"kind": "door"}, "is": "square"},
     {"when": {"blocks_movement": true}, "is": "round"}
   ],

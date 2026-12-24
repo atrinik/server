@@ -8,7 +8,6 @@ import (
 	"compress/gzip"
 	"context"
 	_ "embed"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -27,6 +26,9 @@ var rulesDocument []byte
 const (
 	// ChunkTiles is how long and wide a chunk is.
 	ChunkTiles = 32
+
+	// tileBits is that of walk.UnitsPerTile.
+	tileBits = 10
 
 	// A player is told of the pieces this many chunks each way, and levels up
 	// and down.
@@ -48,9 +50,14 @@ type Position struct {
 	X, Y  int32
 }
 
+// Tile returns the tile that holds the position.
+func (position Position) Tile() (x, y int64) {
+	return int64(position.X >> tileBits), int64(position.Y >> tileBits)
+}
+
 func (position Position) tile() twpiece.Tile {
-	at := walk.Position{X: int64(position.X), Y: int64(position.Y)}.Tile()
-	return twpiece.Tile{Plane: position.Plane, Layer: position.Level, X: at.X, Y: at.Y}
+	x, y := position.Tile()
+	return twpiece.Tile{Plane: position.Plane, Layer: position.Level, X: x, Y: y}
 }
 
 // Place is what a player is told about where they are. Either may be empty.
@@ -79,17 +86,18 @@ type World struct {
 	cut    *twpiece.World
 	pieces map[Name]Piece
 	chunks map[twpiece.Position][]placed
+	levels map[levelKey]*Level
+	places []Place
 	start  Position
-	place  Place
 }
 
 // Load checks a pack, cuts it into pieces and finds the hidden rooms. Its
 // errors are for the operator only.
 func Load(ctx context.Context, path string) (*World, error) {
 	var world *World
-	err := cut(ctx, path, func(pack *twpack.Pack, start twpiece.Tile, cut *twpiece.World) error {
+	err := cut(ctx, path, func(pack *twpack.Pack, rules *twpiece.Rules, cut *twpiece.World) error {
 		var err error
-		world, err = arrange(ctx, pack, start, cut)
+		world, err = arrange(ctx, pack, rules, cut)
 		return err
 	})
 	if err != nil {
@@ -101,7 +109,7 @@ func Load(ctx context.Context, path string) (*World, error) {
 // Secrets says what is hidden in a pack, so that mistakes can be found. Only
 // the operator may see it.
 func Secrets(ctx context.Context, path string) (rooms []twpiece.Room, report twpiece.Report, err error) {
-	err = cut(ctx, path, func(_ *twpack.Pack, _ twpiece.Tile, cut *twpiece.World) error {
+	err = cut(ctx, path, func(_ *twpack.Pack, _ *twpiece.Rules, cut *twpiece.World) error {
 		rooms, report = cut.Rooms, cut.Report
 		return nil
 	})
@@ -109,7 +117,7 @@ func Secrets(ctx context.Context, path string) (rooms []twpiece.Room, report twp
 }
 
 // cut checks and cuts a pack, and uses the result while the pack is open.
-func cut(ctx context.Context, path string, use func(*twpack.Pack, twpiece.Tile, *twpiece.World) error) (err error) {
+func cut(ctx context.Context, path string, use func(*twpack.Pack, *twpiece.Rules, *twpiece.World) error) (err error) {
 	defer func() {
 		if err != nil {
 			err = fmt.Errorf("the world cannot be loaded: %w", err)
@@ -117,6 +125,9 @@ func cut(ctx context.Context, path string, use func(*twpack.Pack, twpiece.Tile, 
 	}()
 	rules, err := twpiece.ParseRules(rulesDocument)
 	if err != nil {
+		return err
+	}
+	if err := checkRules(rules); err != nil {
 		return err
 	}
 	limits := twpack.Limits{MaxPackBytes: maximumPackBytes, MaxDecodedBytes: maximumDecodedBytes}
@@ -137,12 +148,12 @@ func cut(ctx context.Context, path string, use func(*twpack.Pack, twpiece.Tile, 
 	if unused := world.Report.UnusedFields; len(unused) > 0 {
 		return fmt.Errorf("nothing in the pack has these fields of the piece rules: %q", unused)
 	}
-	return use(pack, rules.Starts[0], world)
+	return use(pack, rules, world)
 }
 
-func arrange(ctx context.Context, pack *twpack.Pack, start twpiece.Tile, cut *twpiece.World) (*World, error) {
+func arrange(ctx context.Context, pack *twpack.Pack, rules *twpiece.Rules, cut *twpiece.World) (*World, error) {
 	cut.Report = twpiece.Report{} // It names secrets.
-	world := &World{cut: cut, pieces: make(map[Name]Piece), chunks: make(map[twpiece.Position][]placed)}
+	world := &World{cut: cut, pieces: make(map[Name]Piece), chunks: make(map[twpiece.Position][]placed), levels: make(map[levelKey]*Level)}
 	if err := world.add(cut.Pieces, ordinary); err != nil {
 		return nil, err
 	}
@@ -151,21 +162,27 @@ func arrange(ctx context.Context, pack *twpack.Pack, start twpiece.Tile, cut *tw
 			return nil, err
 		}
 	}
+	surveyor := &surveyor{ctx: ctx, pack: pack, rules: rules, world: world, strings: make(map[uint32]string),
+		definitions: make(map[string]*definition), zones: make(map[levelZone]uint16), placeIndex: make(map[Place]uint16)}
+	if err := surveyor.survey(); err != nil {
+		return nil, err
+	}
+	start := rules.Starts[0]
 	world.start = Position{Plane: start.Plane, Level: start.Layer, X: middle(start.X), Y: middle(start.Y)}
-	var err error
-	world.place, err = findPlace(ctx, pack, start)
-	return world, err
+	return world, nil
 }
 
 // middle is the middle of a tile. The chunk of the tile was checked.
 func middle(tile int64) int32 { return int32(tile*walk.UnitsPerTile + walk.UnitsPerTile/2) }
 
 func (world *World) add(pieces []twpiece.Placed, room int) error {
-	const lastChunk = play.MaximumTile / ChunkTiles
 	for _, piece := range pieces {
 		at := piece.Position
-		if min(at.CX, at.CY) < -lastChunk-1 || max(at.CX, at.CY) > lastChunk || len(at.Plane) > play.MaximumTextBytes {
-			return errors.New("a chunk is further away, or a plane's name longer, than browsers can be told")
+		if isFar(at.CX, at.CY) {
+			return errFar
+		}
+		if len(at.Plane) > play.MaximumTextBytes {
+			return errors.New("the name of a plane is longer than browsers can be told")
 		}
 		world.chunks[at] = append(world.chunks[at], placed{piece.Name, room})
 		if _, known := world.pieces[piece.Name]; known {
@@ -196,61 +213,8 @@ func compress(data []byte) ([]byte, error) {
 	return bytes.Clone(buffer.Bytes()), nil
 }
 
-// findPlace reads the zone of a tile. The pack has been verified.
-func findPlace(ctx context.Context, pack *twpack.Pack, tile twpiece.Tile) (Place, error) {
-	chunk, found, err := pack.Chunk(ctx, tile.Plane, tile.Layer, tile.X>>5, tile.Y>>5)
-	if err != nil || !found {
-		return Place{}, errors.Join(errors.New("the start has no chunk"), err)
-	}
-	zone := ""
-	if cell := chunk.Zones[tile.Y&31*ChunkTiles+tile.X&31]; cell != 0 {
-		if zone, _, err = pack.String(ctx, chunk.Palette[cell-1]); err != nil {
-			return Place{}, err
-		}
-	} else {
-		plane, _, err := pack.Plane(ctx, tile.Plane)
-		if err != nil {
-			return Place{}, err
-		}
-		var document struct {
-			DefaultZone string `json:"default_zone"`
-		}
-		if err := json.Unmarshal([]byte(plane.Document), &document); err != nil {
-			return Place{}, err
-		}
-		zone = document.DefaultZone
-	}
-	var place Place
-	// A zone has the music of the one around it, unless it has its own. The
-	// name is that of the innermost zone with one.
-	for zone != "" && (place.Name == "" || place.Music == "") {
-		row, found, err := pack.Zone(ctx, tile.Plane, zone)
-		if err != nil || !found {
-			return Place{}, errors.Join(errors.New("the start's zone is not there"), err)
-		}
-		var document struct {
-			Name       string `json:"name"`
-			Properties struct {
-				Music string `json:"music"`
-			} `json:"properties"`
-		}
-		if err := json.Unmarshal([]byte(row.Document), &document); err != nil {
-			return Place{}, err
-		}
-		place = Place{cmp.Or(place.Name, document.Name), cmp.Or(place.Music, document.Properties.Music)}
-		zone = row.Parent
-	}
-	if max(len(place.Name), len(place.Music)) > play.MaximumTextBytes {
-		return Place{}, errors.New("the name or music of the start is too long")
-	}
-	return place, nil
-}
-
 // Start is where players begin.
 func (world *World) Start() Position { return world.start }
-
-// StartPlace is the place where players begin.
-func (world *World) StartPlace() Place { return world.place }
 
 // Piece returns a piece. It also finds those of hidden rooms: a name can be
 // known only to who was told it, or already has the content.
@@ -259,14 +223,31 @@ func (world *World) Piece(name Name) (Piece, bool) {
 	return piece, found
 }
 
-// Around lists the pieces around a player, near ones first. Of hidden rooms it
-// has only the one that the player is in.
-func (world *World) Around(position Position) []Chunk {
-	tile := position.tile()
-	inside, isHidden := world.cut.RoomAt(tile)
-	if !isHidden {
-		inside = ordinary
+// IsKnown says whether a tile is in no hidden room, or in one that the player
+// has found.
+func (world *World) IsKnown(plane string, level int32, x, y int64, found []int) bool {
+	room, isHidden := world.cut.RoomAt(twpiece.Tile{Plane: plane, Layer: level, X: x, Y: y})
+	return !isHidden || slices.Contains(found, room)
+}
+
+// RoomsAt returns the hidden rooms that somebody sees from inside or from the
+// next tile, which is how one looks out of a passage.
+func (world *World) RoomsAt(position Position) []int {
+	var rooms []int
+	for _, side := range [...][2]int64{{0, 0}, {-1, 0}, {1, 0}, {0, -1}, {0, 1}} {
+		tile := position.tile()
+		tile.X, tile.Y = tile.X+side[0], tile.Y+side[1]
+		if room, isHidden := world.cut.RoomAt(tile); isHidden && !slices.Contains(rooms, room) {
+			rooms = append(rooms, room)
+		}
 	}
+	return rooms
+}
+
+// Around lists the pieces around a player, near ones first. Of hidden rooms it
+// has only those that the player has found.
+func (world *World) Around(position Position, found []int) []Chunk {
+	tile := position.tile()
 	var chunks []Chunk
 	center := twpiece.Position{Plane: tile.Plane, Layer: tile.Layer, CX: tile.X >> 5, CY: tile.Y >> 5}
 	for level := -reachLevels; level <= reachLevels; level++ {
@@ -276,7 +257,7 @@ func (world *World) Around(position Position) []Chunk {
 				at.Layer, at.CX, at.CY = at.Layer+int32(level), at.CX+int64(x), at.CY+int64(y)
 				var names []Name
 				for _, piece := range world.chunks[at] {
-					if piece.room == ordinary || piece.room == inside {
+					if piece.room == ordinary || slices.Contains(found, piece.room) {
 						names = append(names, piece.name)
 					}
 				}

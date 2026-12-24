@@ -13,7 +13,10 @@ import (
 	"time"
 
 	playv1alpha1 "github.com/atrinik/protocol/gen/go/atrinik/play/v1alpha1"
+	"github.com/atrinik/protocol/play"
+	"github.com/atrinik/server/internal/game"
 	"github.com/atrinik/server/internal/world"
+	"github.com/coder/websocket"
 	"github.com/seraphinastudios/tilewright-world/go/twpiece"
 )
 
@@ -24,8 +27,7 @@ func (harness *harness) seeing() *browser {
 	harness.Helper()
 	browser := harness.connect()
 	browser.send(hello(featureWorld, playv1alpha1.Feature_FEATURE_WALKING))
-	// Walking has to wait: naming it would promise a rule that nothing uses.
-	if features := browser.next().GetHello().GetFeatures(); !slices.Equal(features, []playv1alpha1.Feature{featureWorld}) {
+	if features := browser.next().GetHello().GetFeatures(); !slices.Equal(features, []playv1alpha1.Feature{featureWorld, playv1alpha1.Feature_FEATURE_WALKING}) {
 		harness.Fatal(features)
 	}
 	return browser
@@ -130,20 +132,106 @@ func useExit() *playv1alpha1.ClientMessage {
 	return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_UseExit{UseExit: &playv1alpha1.UseExit{Arrival: 1, X: 38, Y: 1658}}}
 }
 
-func TestNobodyWalksYet(t *testing.T) {
+// The door is three tiles south of the start.
+func TestWalkThroughADoor(t *testing.T) {
 	t.Parallel()
-	browser := start(t, nil).seeing()
+	harness := start(t, nil)
+	browser := harness.seeing()
 	browser.login("one")
 	browser.arrives()
-	browser.send(useExit())
-	for sent, want := range [][2]uint32{{1, 1}, {7, 7}, {5, 7}} {
-		browser.send(steps(want[0]))
-		positions := browser.next().GetPositions()
-		self := positions.GetSelf()
-		if positions.GetArrival() != 1 || positions.GetSights() != 1 || self.GetLastStep() != want[1] || self.GetPosition().GetX() != 36*1024+512 {
-			t.Fatal(sent, positions)
+	go func() {
+		// As a browser does, and with every message repeating the last steps.
+		for last := uint32(1); ; last++ {
+			message := &playv1alpha1.Steps{Last: last}
+			for range min(last, 5) {
+				message.Steps = append(message.Steps, &playv1alpha1.Step{Y: 127})
+			}
+			data, _ := play.EncodeClient(&playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Steps{Steps: message}}, play.MinimumClientMessageBytes)
+			if browser.sendBytes(websocket.MessageBinary, data) != nil {
+				return
+			}
+			time.Sleep(game.TickTime)
+		}
+	}()
+	sights, opened, last := uint32(1), false, uint32(0)
+	for {
+		message := browser.next()
+		if sight := message.GetSight(); sight != nil {
+			sights++
+			for _, tile := range sight.GetTiles() {
+				opened = opened || tile.GetX() == 36 && tile.GetY() == 1654 && tile.GetDoor() == playv1alpha1.Tile_DOOR_OPEN && !tile.GetBlocked()
+			}
+		}
+		if positions := message.GetPositions(); positions != nil {
+			self := positions.GetSelf()
+			if positions.GetArrival() != 1 || positions.GetSights() != sights || self.GetLastStep() < last {
+				t.Fatal(positions, "after", sights, "sights and step", last)
+			}
+			last = self.GetLastStep()
+			if y := self.GetPosition().GetY(); y >= 1655*1024 {
+				break
+			}
 		}
 	}
+	if !opened {
+		t.Fatal("went through a closed door")
+	}
+}
+
+func TestExitToAnotherPlane(t *testing.T) {
+	t.Parallel()
+	harness := start(t, nil)
+	browser := harness.seeing()
+	browser.login("one")
+	browser.arrives()
+	go func() {
+		for last := uint32(1); last < 200; last++ {
+			data, _ := play.EncodeClient(steps(last), play.MinimumClientMessageBytes)
+			if browser.sendBytes(websocket.MessageBinary, data) != nil {
+				return
+			}
+			time.Sleep(game.TickTime)
+		}
+	}()
+	for {
+		if arrived := browser.next().GetArrived(); arrived != nil {
+			if arrived.GetArrival() != 2 || arrived.GetPlane() != "hall" || arrived.GetOwnId() != 2 || arrived.GetSelf().GetLastStep() == 0 {
+				t.Fatal(arrived)
+			}
+			break
+		}
+	}
+	if pieces := browser.next().GetPieces(); len(pieces.GetChunks()) != 1 {
+		t.Fatal(pieces)
+	}
+	if things := browser.next(); things.GetPlace() == nil && things.GetSight() == nil {
+		t.Fatal(things)
+	}
+}
+
+// Steps beyond the limit are left out; only a flood ends the connection.
+func TestTooManySteps(t *testing.T) {
+	t.Parallel()
+	harness := start(t, func(limits *Limits) { limits.StepsPerSecond, limits.StepBurst = 20, 20 })
+	browser := harness.seeing()
+	browser.login("one")
+	browser.arrives()
+	for last := range uint32(200) {
+		browser.send(steps(last + 1))
+	}
+	browser.send(received()) // The connection is still good.
+	harness.waitFor("steps are left out", func() bool { return harness.metric(`atrinik_limits_reached_total{limit="steps"}`) >= 100 })
+	if ended := harness.metric(`atrinik_connections_ended_total{reason="too-many-messages",way="websocket"}`); ended != 0 {
+		t.Fatal("ended")
+	}
+	go func() {
+		data, _ := play.EncodeClient(steps(1), play.MinimumClientMessageBytes)
+		for browser.sendBytes(websocket.MessageBinary, data) == nil {
+		}
+	}()
+	harness.waitFor("a flood ends it", func() bool {
+		return harness.metric(`atrinik_connections_ended_total{reason="too-many-messages",way="websocket"}`) == 1
+	})
 }
 
 func TestBrowserWithoutTheWorld(t *testing.T) {

@@ -18,6 +18,7 @@ import (
 	playv1alpha1 "github.com/atrinik/protocol/gen/go/atrinik/play/v1alpha1"
 	"github.com/atrinik/protocol/play"
 	"github.com/atrinik/server/internal/accounts"
+	"github.com/atrinik/server/internal/game"
 	"github.com/atrinik/server/internal/observability"
 	"github.com/atrinik/server/internal/session"
 	"github.com/atrinik/server/internal/world"
@@ -99,7 +100,7 @@ func testLimits() Limits {
 	return Limits{
 		Connections: 100, ConnectionsPerAddress: 100, WaitingPerAddress: 100,
 		FailedLoginsPerName: 5, FailedLoginsPerSource: 20,
-		MessageBytes: play.MinimumClientMessageBytes, MessagesPerSecond: 20, MessageBurst: 40,
+		MessageBytes: play.MinimumClientMessageBytes, MessagesPerSecond: 20, MessageBurst: 40, StepsPerSecond: 40, StepBurst: 80,
 		Login: longTime, Silence: longTime, AliveEvery: longTime / 4, Write: longTime, Resume: longTime,
 		PieceRequests: 500, PieceRequestsPerSecond: 50,
 	}
@@ -125,7 +126,9 @@ func startOn(t *testing.T, listener net.Listener, change func(*Limits)) *harness
 	if err != nil {
 		t.Fatal(err)
 	}
-	harness.server = New(Options{Accounts: harness.fake, World: testWorld(t), ArtRelease: "v1.2.3", Limits: limits, Origins: []string{testOrigin}, Logger: logger, Metrics: observability.DefaultRegistry()})
+	running := game.New(game.Options{World: testWorld(t)})
+	go running.Run(t.Context())
+	harness.server = New(Options{Accounts: harness.fake, World: testWorld(t), Game: running, ArtRelease: "v1.2.3", Limits: limits, Origins: []string{testOrigin}, Logger: logger, Metrics: observability.DefaultRegistry()})
 	harness.address = listener.Addr().String()
 	served := make(chan error, 1)
 	go func() { served <- harness.server.Serve(listener) }()

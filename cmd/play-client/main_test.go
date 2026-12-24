@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/atrinik/server/internal/accounts"
+	"github.com/atrinik/server/internal/game"
 	"github.com/atrinik/server/internal/observability"
 	"github.com/atrinik/server/internal/playserver"
 	"github.com/atrinik/server/internal/world"
@@ -22,8 +23,10 @@ func TestLogInCutTheLineAndComeBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if err := store.Add(t.Context(), "someone", "a long password"); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"someone", "slow"} {
+		if err := store.Add(t.Context(), name, "a long password"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	town, err := world.Load(t.Context(), "../../internal/world/testdata/town.twpack")
 	if err != nil {
@@ -39,11 +42,13 @@ func TestLogInCutTheLineAndComeBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	address := listener.Addr().String()
+	running := game.New(game.Options{World: town})
+	go running.Run(t.Context())
 	server := playserver.New(playserver.Options{
-		Accounts: store, World: town, Logger: logger, Metrics: observability.DefaultRegistry(), Origins: []string{"http://" + address},
+		Accounts: store, World: town, Game: running, Logger: logger, Metrics: observability.DefaultRegistry(), Origins: []string{"http://" + address},
 		Limits: playserver.Limits{
 			Connections: 10, ConnectionsPerAddress: 10, WaitingPerAddress: 10, FailedLoginsPerName: 5, FailedLoginsPerSource: 20,
-			MessageBytes: 4096, MessagesPerSecond: 20, MessageBurst: 40, Login: 10 * time.Second, Silence: 10 * time.Second,
+			MessageBytes: 4096, MessagesPerSecond: 20, MessageBurst: 40, StepsPerSecond: 40, StepBurst: 80, Login: 10 * time.Second, Silence: 10 * time.Second,
 			AliveEvery: time.Second, Write: 10 * time.Second, Resume: 10 * time.Second,
 			PieceRequests: 500, PieceRequestsPerSecond: 50,
 		},
@@ -61,6 +66,23 @@ func TestLogInCutTheLineAndComeBack(t *testing.T) {
 		!strings.Contains(output, `You are in "Test Town": overworld, level 0, tile 36,1651. The music is "calm.ogg".`) ||
 		strings.Count(output, "Fetched 3 pieces") != 1 || strings.Count(output, "Fetched 0 pieces") != 2 {
 		t.Fatal(output, err)
+	}
+	// Through the door, round the wall and over the pad into another plane.
+	output, err = try("a long password\ngo 36 1657\ngo 38 1654\ngo nowhere\nuse\ngo 42 1652\ngo 48 1651\nlook\ngo 34 1634\ngo 42 1658\ngo 38 1658\nuse\nquit\n", "-name", "someone")
+	if err != nil || !strings.Contains(output, "tile 36,1657") || !strings.Contains(output, "there is no way that you can see") ||
+		!strings.Contains(output, "Type go and a tile") || !strings.Contains(output, "Nothing happens") ||
+		!strings.Contains(output, "An exit took you along") || !strings.Contains(output, "hall, level 0, tile 37,1637") ||
+		!strings.Contains(output, "The server corrected 0 of them") {
+		t.Fatal(output, err)
+	}
+	// Also over a slow line. After an exit to another plane a browser knows the
+	// tiles there only later, so that is left out.
+	slow := delay(t, address, 60*time.Millisecond)
+	late, err := try("a long password\ngo 36 1657\ngo 36 1651\ngo 36 1657\nquit\n", "-name", "slow", "-server", "ws://"+slow+playserver.Path, "-origin", "http://"+address)
+	for _, output := range []string{output, late} {
+		if clean := strings.Count(output, "corrected 0 of them"); err != nil || clean < 3 || clean != strings.Count(output, "corrected ") {
+			t.Fatal(output, err)
+		}
 	}
 	for name, arguments := range map[string][]string{
 		"WRONG_NAME_OR_PASSWORD": {"-name", "nobody"},
@@ -85,4 +107,55 @@ func TestLogInCutTheLineAndComeBack(t *testing.T) {
 	if err := <-served; err != nil {
 		t.Fatal(err)
 	}
+}
+
+// delay passes connections on to an address, with a delay both ways.
+func delay(t *testing.T, address string, by time.Duration) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	type part struct {
+		due  time.Time
+		data []byte
+	}
+	pass := func(from, to net.Conn) {
+		parts := make(chan part, 10_000)
+		go func() {
+			defer to.Close()
+			for part := range parts {
+				time.Sleep(time.Until(part.due))
+				if _, err := to.Write(part.data); err != nil {
+					return
+				}
+			}
+		}()
+		defer close(parts)
+		for {
+			data := make([]byte, 64<<10)
+			count, err := from.Read(data)
+			if err != nil {
+				return
+			}
+			parts <- part{time.Now().Add(by), data[:count]}
+		}
+	}
+	go func() {
+		for {
+			near, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			far, err := net.Dial("tcp", address)
+			if err != nil {
+				near.Close()
+				return
+			}
+			go pass(near, far)
+			go pass(far, near)
+		}
+	}()
+	return listener.Addr().String()
 }
