@@ -17,6 +17,8 @@ import (
 const (
 	chunkBits = 5
 	chunkMask = ChunkTiles - 1
+
+	mostStaysOpen = 24 * time.Hour
 )
 
 // Cell is what a tile is like for walking and looking. The zero value is a
@@ -296,6 +298,9 @@ func (surveyor *surveyor) surveyChunk(at twpiece.Position, chunk *twpack.Chunk, 
 		if verdict.door != NoDoor {
 			spot.Open = verdict.open && (spot.Door == NoDoor || spot.Open)
 			spot.Door = max(spot.Door, verdict.door)
+			if verdict.staysOpen < 0 || verdict.staysOpen > mostStaysOpen {
+				return nil, errors.New("a door stays open for less than no time, or for more than a day")
+			}
 			spot.StaysOpen = max(spot.StaysOpen, verdict.staysOpen)
 		}
 		if verdict.exit && (verdict.automatic || !verdict.hidden) && object.Portal != nil {

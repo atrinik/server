@@ -50,7 +50,8 @@ type incoming struct {
 	end     *ending
 }
 
-// Steps are a flood if they are this many times the limit for this long.
+// Steps are a flood if so many come at once as this many times the limit in
+// this many seconds. That amount fills up again at the same pace.
 const (
 	floodTimes   = 5
 	floodSeconds = 10
@@ -515,6 +516,12 @@ func (connection *connection) sit(seat *session.Seat, token session.Token) *endi
 	if end := connection.send(&playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_LoggedIn{
 		LoggedIn: &playv1alpha1.LoggedIn{Token: token[:]}}}); end != nil || !connection.seesWorld {
 		return end
+	}
+	select {
+	case <-seat.Taken():
+		// Its character may have left the world since, and must not return.
+		return endTakenOver
+	default:
 	}
 	connection.visit = connection.server.options.Game.Enter(seat.Character(), seat.Number())
 	return nil

@@ -68,7 +68,7 @@ func disagreements(t *testing.T, world *World) (differ, passages, tiles int) {
 func TestServerAndPiecesAgree(t *testing.T) {
 	t.Parallel()
 	differ, passages, tiles := disagreements(t, loadTown(t))
-	if differ != 0 || passages != 2 || tiles < 3000 {
+	if differ != 0 || passages != 3 || tiles < 3000 {
 		t.Error(differ, "differ,", passages, "passages,", tiles, "tiles")
 	}
 	pack := os.Getenv("ATRINIK_TEST_PACK")

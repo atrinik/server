@@ -23,8 +23,10 @@ func TestLogInCutTheLineAndComeBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if err := store.Add(t.Context(), "someone", "a long password"); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"someone", "slow"} {
+		if err := store.Add(t.Context(), name, "a long password"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	town, err := world.Load(t.Context(), "../../internal/world/testdata/town.twpack")
 	if err != nil {
@@ -73,6 +75,15 @@ func TestLogInCutTheLineAndComeBack(t *testing.T) {
 		!strings.Contains(output, "The server corrected 0 of them") {
 		t.Fatal(output, err)
 	}
+	// Also over a slow line. After an exit to another plane a browser knows the
+	// tiles there only later, so that is left out.
+	slow := delay(t, address, 60*time.Millisecond)
+	late, err := try("a long password\ngo 36 1657\ngo 36 1651\ngo 36 1657\nquit\n", "-name", "slow", "-server", "ws://"+slow+playserver.Path, "-origin", "http://"+address)
+	for _, output := range []string{output, late} {
+		if clean := strings.Count(output, "corrected 0 of them"); err != nil || clean < 3 || clean != strings.Count(output, "corrected ") {
+			t.Fatal(output, err)
+		}
+	}
 	for name, arguments := range map[string][]string{
 		"WRONG_NAME_OR_PASSWORD": {"-name", "nobody"},
 		"does not let this page": {"-name", "someone", "-origin", "http://other.example"},
@@ -96,4 +107,55 @@ func TestLogInCutTheLineAndComeBack(t *testing.T) {
 	if err := <-served; err != nil {
 		t.Fatal(err)
 	}
+}
+
+// delay passes connections on to an address, with a delay both ways.
+func delay(t *testing.T, address string, by time.Duration) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	type part struct {
+		due  time.Time
+		data []byte
+	}
+	pass := func(from, to net.Conn) {
+		parts := make(chan part, 10_000)
+		go func() {
+			defer to.Close()
+			for part := range parts {
+				time.Sleep(time.Until(part.due))
+				if _, err := to.Write(part.data); err != nil {
+					return
+				}
+			}
+		}()
+		defer close(parts)
+		for {
+			data := make([]byte, 64<<10)
+			count, err := from.Read(data)
+			if err != nil {
+				return
+			}
+			parts <- part{time.Now().Add(by), data[:count]}
+		}
+	}
+	go func() {
+		for {
+			near, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			far, err := net.Dial("tcp", address)
+			if err != nil {
+				near.Close()
+				return
+			}
+			go pass(near, far)
+			go pass(far, near)
+		}
+	}()
+	return listener.Addr().String()
 }

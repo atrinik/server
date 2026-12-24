@@ -398,6 +398,122 @@ func TestWhatIsClosedStaysClosed(t *testing.T) {
 	}
 }
 
+func TestDoorsAreToldWhenSeen(t *testing.T) {
+	t.Parallel()
+	player := enter(t)
+	// The south side of the wall is in the open. The door is 18 tiles west and
+	// 9 north: too far away.
+	player.put("overworld", 0, 54.5, 1663.5)
+	if said(player.seen, 36, 1654) != nil {
+		t.Fatal("told too early")
+	}
+	clear(player.me().view.tiles)
+	player.put("overworld", 0, 53.5, 1662.5)
+	if said(player.seen, 36, 1654) != nil || said(player.seen, 46, 1654) != nil {
+		t.Fatal("told too early, or of an open barrier")
+	}
+	player.put("overworld", 0, 50.5, 1662.5)
+	if said(player.seen, 36, 1654) == nil {
+		t.Fatal("not told")
+	}
+	// One that is close to the wall sees the doors in it from the side.
+	clear(player.me().view.tiles)
+	player.put("overworld", 0, 47.5, 1655.4)
+	if said(player.seen, 36, 1654) == nil || said(player.seen, 44, 1654) == nil {
+		t.Fatalf("%+v", player.seen)
+	}
+	// But not those behind it.
+	clear(player.me().view.tiles)
+	player.put("overworld", 0, 44.5, 1635.5)
+	if said(player.seen, 36, 1654) != nil {
+		t.Fatal("seen from inside the hut")
+	}
+}
+
+func TestTilesAreForgottenWithTheirChunk(t *testing.T) {
+	t.Parallel()
+	player := enter(t)
+	player.put("overworld", 0, 6.5*32, 1651.5)
+	gone := 0
+	for _, update := range player.seen {
+		if !slices.IsSortedFunc(update.Chunks[1:], func(a, b world.Chunk) int { return int(a.Level - b.Level) }) {
+			t.Error("not sorted")
+		}
+		for _, chunk := range update.Chunks {
+			if len(chunk.Names) == 0 {
+				gone++
+			}
+		}
+	}
+	if gone != 3 || len(player.me().view.chunks) != 1 {
+		t.Fatalf("%d chunks are gone in %+v", gone, player.seen)
+	}
+	player.put("overworld", 0, 36.5, 1651.5)
+	if said(player.seen, 36, 1654) == nil {
+		t.Fatal("not told again")
+	}
+}
+
+func TestManyTilesTakeSeveralTicks(t *testing.T) {
+	t.Parallel()
+	game := newGame(t)
+	game.mostTiles = 2
+	visit := game.Enter(1, 1)
+	told := 0
+	for range 10 {
+		game.Tick()
+		updates, _ := visit.Take()
+		for _, update := range updates {
+			if update.Sight != nil {
+				if told += len(update.Sight.Tiles); len(update.Sight.Tiles) > 2 {
+					t.Fatal("too many at once")
+				}
+			}
+		}
+	}
+	if all := len(enter(t).me().view.tiles); told != all || all < 4 {
+		t.Fatal(told, "of", all)
+	}
+}
+
+// What is in a hidden room stays unsaid, whatever one sees.
+func TestNothingIsSaidOfARoomBeforeItIsFound(t *testing.T) {
+	t.Parallel()
+	player := enter(t)
+	player.put("overworld", -1, 62.5, 1658.5)
+	if said(player.seen, 65, 1657) == nil {
+		t.Fatal("the door is not told inside the room")
+	}
+	me := player.me()
+	me.found = nil
+	clear(me.view.tiles)
+	me.view.hasMore = true // Look again.
+	if player.tick(); len(player.seen) != 0 {
+		t.Fatalf("%+v", player.seen)
+	}
+}
+
+func TestAnExitIntoAWallDoesNothing(t *testing.T) {
+	t.Parallel()
+	player := enter(t)
+	player.put("overworld", 0, 53.5, 1654.5)
+	if player.walk(5, 127, 0); player.tile() != (Tile{0, 55, 1654}) {
+		t.Fatal(player.tile())
+	}
+}
+
+func TestLateTicksAreLeftOut(t *testing.T) {
+	t.Parallel()
+	last := time.Now()
+	for late, want := range map[time.Duration]time.Duration{
+		0: TickTime, 3 * TickTime: TickTime, 6 * TickTime: TickTime, time.Minute: time.Minute,
+	} {
+		if got := nextTick(last, last.Add(late)).Sub(last); got != want {
+			t.Error(late, got)
+		}
+	}
+}
+
 func TestALedgeIsClimbedOnlyBySlope(t *testing.T) {
 	t.Parallel()
 	player := enter(t)

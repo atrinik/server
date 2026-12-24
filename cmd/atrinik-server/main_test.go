@@ -66,7 +66,7 @@ func TestListSecrets(t *testing.T) {
 	if err := run([]string{"secrets", testPack}, nil, &output, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if text := output.String(); !strings.Contains(text, "Hidden rooms, by one of their tiles: 1\n  overworld,-1,62,1657  15 tiles\n") || strings.Count(text, ": 0\n") != 4 {
+	if text := output.String(); !strings.Contains(text, "Hidden rooms, by one of their tiles: 1\n  overworld,-1,62,1657  15 tiles\n") || strings.Count(text, ": 0\n") != 3 || !strings.Contains(text, "cannot be used: 1\n  overworld,0,54,1654\n") {
 		t.Fatal(text)
 	}
 	for _, arguments := range [][]string{{"secrets"}, {"secrets", "main.go"}, {"secrets", testPack, "more"}} {

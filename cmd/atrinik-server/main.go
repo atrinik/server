@@ -89,7 +89,7 @@ func parseConfig(arguments []string, stderr io.Writer) (config.Config, error) {
 	flags.IntVar(&play.MaxMessageBytes, "max-message-bytes", play.MaxMessageBytes, "largest message from a browser")
 	flags.IntVar(&play.MessagesPerSecond, "messages-per-second", play.MessagesPerSecond, "messages a second from one browser")
 	flags.IntVar(&play.MessageBurst, "message-burst", play.MessageBurst, "messages at once from one browser")
-	flags.IntVar(&play.StepsPerSecond, "steps-per-second", play.StepsPerSecond, "messages with steps a second from one browser; the rest is ignored, and 5 times as many for 10 s end the connection")
+	flags.IntVar(&play.StepsPerSecond, "steps-per-second", play.StepsPerSecond, "messages with steps a second from one browser; the rest is ignored; a flood ends the connection")
 	flags.IntVar(&play.StepBurst, "step-burst", play.StepBurst, "messages with steps at once from one browser")
 	flags.DurationVar(&play.LoginTimeout, "login-timeout", play.LoginTimeout, "time to log in after connecting")
 	flags.DurationVar(&play.SilenceTimeout, "silence-timeout", play.SilenceTimeout, "end a connection that sends nothing for this long")

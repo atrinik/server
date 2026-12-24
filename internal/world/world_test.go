@@ -173,7 +173,7 @@ func TestPieces(t *testing.T) {
 func TestSecrets(t *testing.T) {
 	t.Parallel()
 	rooms, report, err := Secrets(t.Context(), testPack)
-	if err != nil || len(rooms) != 1 || rooms[0].Tiles != 15 || report.Passages != 2 {
+	if err != nil || len(rooms) != 1 || rooms[0].Tiles != 15 || report.Passages != 3 {
 		t.Fatal(rooms, report, err)
 	}
 	if report := loadTown(t).cut.Report; report.Passages != 0 || report.Kinds != nil {

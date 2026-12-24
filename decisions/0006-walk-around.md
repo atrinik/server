@@ -397,8 +397,8 @@ not tiles, and "stepped on" means that the centre of the body has entered the ti
 
 First values, all in the settings. Beyond a limit, the server refuses the request or ends the
 connection; it never waits or lets a queue grow. Steps beyond the limit are ignored and
-do not end a connection at once, because after a short break many arrive together. More
-than 200 a second for 10 seconds does end it.
+do not end a connection at once, because after a short break many arrive together. A
+flood does end it: 2,000 messages on top of 200 a second.
 
 | What | Limit |
 | --- | --- |

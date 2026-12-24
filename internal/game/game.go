@@ -56,6 +56,8 @@ type Game struct {
 	// doors has the tick in which each open door closes.
 	doors        map[*world.Spot]uint32
 	doorsChanged bool
+	// mostTiles is how many tiles one update speaks of. The next has more.
+	mostTiles int
 }
 
 // New creates a game with nobody in it.
@@ -64,26 +66,33 @@ func New(options Options) *Game {
 	if err != nil {
 		panic(err) // The values are written above.
 	}
-	return &Game{options: options, walker: walker, doors: make(map[*world.Spot]uint32)}
+	return &Game{options: options, walker: walker, doors: make(map[*world.Spot]uint32), mostTiles: 512}
 }
 
 // Run is the loop. It ends with ctx.
 func (game *Game) Run(ctx context.Context) {
 	timer := time.NewTimer(0)
 	defer timer.Stop()
-	for next := time.Now(); ; {
+	next := time.Now()
+	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-timer.C:
 		}
 		game.Tick()
-		next = next.Add(TickTime)
-		if now := time.Now(); now.Sub(next) > mostTicksBehind*TickTime {
-			next = now
-		}
+		next = nextTick(next, time.Now())
 		timer.Reset(time.Until(next))
 	}
+}
+
+// nextTick says when the tick after the one of last is due.
+func nextTick(last, now time.Time) time.Time {
+	next := last.Add(TickTime)
+	if now.Sub(next) > mostTicksBehind*TickTime {
+		return now
+	}
+	return next
 }
 
 // Tick moves the world by one tick. Run calls it.

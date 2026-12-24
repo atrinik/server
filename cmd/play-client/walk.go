@@ -42,9 +42,9 @@ type picture struct {
 	walker  walk.Walker
 	chunks  map[tile][]twpiece.Name // by level and chunk
 	tiles   map[tile]*playv1alpha1.Tile
-	// opened has the doors that the client opened itself, each with the step
-	// that touched it. The server has not confirmed that one yet.
-	opened map[tile]uint32
+	// opened has the doors that a step has opened which the server has not
+	// confirmed yet.
+	opened map[tile]bool
 
 	spot             // where the character is, as far as foreseen
 	base      spot   // and where the server last said it is
@@ -67,7 +67,7 @@ func (picture *picture) forget() {
 
 func (picture *picture) clear() {
 	picture.chunks, picture.tiles = make(map[tile][]twpiece.Name), make(map[tile]*playv1alpha1.Tile)
-	picture.opened = make(map[tile]uint32)
+	picture.opened = make(map[tile]bool)
 }
 
 // hear takes in a message about the world.
@@ -138,11 +138,9 @@ func (client *client) compare(self *playv1alpha1.Self, isNew bool) {
 		client.waiting = client.waiting[1:]
 	}
 	client.moveTo(spotOf(self.GetPosition()), expected, isNew)
-	for door, touched := range client.opened {
-		if touched <= client.confirmed {
-			delete(client.opened, door)
-		}
-	}
+	// The steps that still wait touch their doors again. A door is solid for
+	// the step that touches it.
+	clear(client.opened)
 	for index := range client.waiting {
 		client.foresee(&client.waiting[index])
 	}
@@ -168,9 +166,7 @@ func (client *client) foresee(step *step) {
 	for _, at := range touched {
 		door := tile{client.level, at.X, at.Y}
 		if told := client.tiles[door]; told.GetDoor() == playv1alpha1.Tile_DOOR_CLOSED && !told.GetBlocked() {
-			if _, open := client.opened[door]; !open {
-				client.opened[door] = step.number
-			}
+			client.opened[door] = true
 		}
 	}
 }
@@ -184,7 +180,7 @@ func (client *client) WalkTile(x, y int64) walk.Tile {
 func (client *client) tileAt(x, y int64, openDoors bool) walk.Tile {
 	at := tile{client.level, x, y}
 	told := client.tiles[at]
-	_, isOpened := client.opened[at]
+	isOpened := client.opened[at]
 	isOpen := openDoors || isOpened || told.GetDoor() == playv1alpha1.Tile_DOOR_OPEN
 	index := uint16(y&31*32 + x&31)
 	found := walk.Tile{Solid: true}

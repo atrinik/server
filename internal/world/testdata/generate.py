@@ -16,7 +16,9 @@ Everything lies in chunk 1,51 and its neighbours:
 - A ledge that is too high to climb, and a slope beside it.
 - The cellar, on level -1. What looks like its eastern wall lets people pass:
   behind it is a hidden room, of which a part is in chunk 2,51, where the level
-  has nothing else.
+  has nothing else. In the room is a door. A barrier in the wall's next tile must
+  not be told of.
+- A pad that leads into the hut's wall, and so does nothing.
 - A field five chunks further east, out of a player's reach.
 - `hall`, another plane, which a second ladder and the pad lead to. Whoever
   arrives by the pad stands on the one that leads back.
@@ -85,7 +87,7 @@ MEADOW = """
 ....@...........A.....!.........................................
 ................................................................
 ................................................................
-.###D#L#G#O#B#b##...............................................
+.###D#L#G#O#B#b##.....S.........................................
 ................................................................
 ................................................................
 ................................................................
@@ -98,9 +100,9 @@ MEADOW = """
 """
 CELLAR = "\n" * 24 + """
                       ##############
-                      #,,,,,##,,,,,#
+                      #,,,,,##,,,d,#
                       #,,,,,%%,,,$,#
-                      #,,,,,##,,,,,#
+                      #,,,,,&#,,,,,#
                       ##############
 """
 FIELD = "\n" + "\n".join(["." * SIZE] * SIZE)
@@ -121,7 +123,8 @@ for kind in ("floor", "misc", "door", "gate"):
 LEGEND = {
     ".": ("grass",), "@": ("grass",), ",": ("stone",), "#": ("stone", "wall"), "%": ("stone", "false_wall"),
     "_": ("grass", "planks"), "D": ("grass", "door"), "~": ("water",), "T": ("grass", "tree"),
-    "*": ("grass", "thing"), "t": ("grass", "trap"), "$": ("stone", "treasure"), "v": ("grass", "ladder"), "^": ("grass", "ladder"),
+    "*": ("grass", "thing"), "t": ("grass", "trap"), "$": ("stone", "treasure"), "d": ("stone", "door"),
+    "&": ("stone", "false_wall", "barrier"), "S": ("grass", "pad"), "v": ("grass", "ladder"), "^": ("grass", "ladder"),
     "L": ("grass", "locked"), "G": ("grass", "closed_gate"), "O": ("grass", "open_gate"), "B": ("grass", "barrier"),
     "b": ("grass", "open_barrier"), "A": ("grass", "pad"), "a": ("stone", "pad"), "!": ("grass", "hidden_pad"),
     "=": ("grass",), "-": ("grass",),
@@ -132,6 +135,7 @@ PORTALS = {
     "^": {"plane": "hall", "layer": 0, "at": [CX * SIZE + 2, CY * SIZE + 2]},
     "A": {"plane": "hall", "layer": 0, "at": [CX * SIZE + 5, CY * SIZE + 5]},
     "a": {"plane": "overworld", "layer": 0, "at": [CX * SIZE + 20, CY * SIZE + 19]},
+    "S": {"layer": 0, "at": [CX * SIZE + 10, CY * SIZE + 2]},
     "!": {"layer": -1, "at": [CX * SIZE + 31, CY * SIZE + 26]},
 }
 NAMES = {"grass": "g", "stone": "s", "water": "w"}

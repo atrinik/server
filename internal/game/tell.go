@@ -1,6 +1,7 @@
 package game
 
 import (
+	"cmp"
 	"slices"
 
 	"github.com/atrinik/server/internal/world"
@@ -13,8 +14,6 @@ const (
 	// sightLevels how many levels up and down.
 	sightTiles  = 18
 	sightLevels = 6
-	// mostTiles is how many tiles one update speaks of. The next has more.
-	mostTiles = 512
 	// stoppedTicks is after how many ticks without a step a character has
 	// stopped.
 	stoppedTicks = 5
@@ -196,11 +195,18 @@ func (game *Game) tellPieces(character *character, update *Update) {
 			update.Chunks = append(update.Chunks, chunk)
 		}
 	}
+	var gone []Tile
 	for at := range view.chunks {
 		if !near[at] {
-			delete(view.chunks, at)
-			update.Chunks = append(update.Chunks, world.Chunk{Level: at.Level, X: at.X, Y: at.Y})
+			gone = append(gone, at)
 		}
+	}
+	slices.SortFunc(gone, func(a, b Tile) int {
+		return cmp.Or(cmp.Compare(a.Level, b.Level), cmp.Compare(a.Y, b.Y), cmp.Compare(a.X, b.X))
+	})
+	for _, at := range gone {
+		delete(view.chunks, at)
+		update.Chunks = append(update.Chunks, world.Chunk{Level: at.Level, X: at.X, Y: at.Y})
 	}
 	// What was said about the tiles of a chunk goes with it.
 	for spot := range view.tiles {
@@ -231,11 +237,10 @@ func (game *Game) tellTiles(character *character, update *Update) {
 			if x*x+y*y > (sightTiles*walk.UnitsPerTile)*(sightTiles*walk.UnitsPerTile) || !places.Shows(spot, character.found) {
 				return
 			}
-			isTouched := spot.Level == character.level && character.isAt(spot)
-			if !isTouched && !sight.Clear(grid, eye, center) {
+			if !grid.isSeen(eye, spot) {
 				return
 			}
-			if update.Sight != nil && len(update.Sight.Tiles) >= mostTiles {
+			if update.Sight != nil && len(update.Sight.Tiles) >= game.mostTiles {
 				view.hasMore = true
 				return
 			}
@@ -277,6 +282,23 @@ func (grid *sightGrid) cell(number int32, x, y int64) world.Cell {
 		grid.level, grid.number, grid.known = grid.game.options.World.Level(grid.plane, number), number, true
 	}
 	return grid.level.Cell(x, y)
+}
+
+// isSeen says whether one sees a tile, or a tile beside it from which one
+// would. A door in the side wall of a corridor is seen from the whole
+// corridor, though the wall is in the way of its middle.
+func (grid *sightGrid) isSeen(eye sight.Point, spot *world.Spot) bool {
+	x, y := int64(spot.X), int64(spot.Y)
+	if sight.Clear(grid, eye, sight.Center(spot.Level, x, y)) {
+		return true
+	}
+	for _, side := range [...][2]int64{{-1, 0}, {1, 0}, {0, -1}, {0, 1}} {
+		x, y := x+side[0], y+side[1]
+		if grid.Ground(spot.Level, x, y) && !grid.Opaque(spot.Level, x, y) && sight.Clear(grid, eye, sight.Center(spot.Level, x, y)) {
+			return true
+		}
+	}
+	return false
 }
 
 func (grid *sightGrid) Opaque(number int32, x, y int64) bool {
