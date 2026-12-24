@@ -156,9 +156,25 @@ in a box of its own until the connection takes it.
   for at most five seconds, and never into a wall, a secret passage or
   down a ledge, and no exit takes them along.
 - **A hidden room** is found by walking into it, and remembered until the player leaves the world.
-- **`atrinik_tick_seconds`** says how long the ticks took. To measure them on a real world, run
-  `ATRINIK_TEST_PACK=world.twpack go test ./internal/game -run '^$' -bench Tick`. The same with
-  `./internal/playserver` and `-bench Traffic` measures what each player is sent.
+- **`atrinik_tick_seconds`** says how long the ticks took. "Does it keep pace?" below measures them.
+
+### Does it keep pace?
+
+```sh
+go run ./cmd/play-load -pack world.twpack
+go run ./cmd/play-load -pack world.twpack -crowd
+```
+
+The first runs a server on this computer with 500 simulated players, who connect like browsers
+and walk for a minute. It prints how long the ticks took, what each player was sent, how much
+memory was in use, and how many connections were lost. With `-crowd` all of them walk on a single
+spot, where everybody sees everybody. `-players`, `-time` and `-cpuprofile` change or explain the
+result. Nothing else heavy should run meanwhile.
+
+`ATRINIK_TEST_PACK=world.twpack go test ./internal/game -run '^$' -bench Tick -benchtime 300x`
+measures the ticks alone, also for people who stand, stop or come back together. The same with
+`./internal/playserver` and `-bench Traffic` measures what each player is sent. The
+[design](decisions/0006-walk-around.md#measurements) has the results.
 
 ## The world
 

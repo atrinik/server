@@ -2,6 +2,7 @@ package world
 
 import (
 	"context"
+	"math/rand/v2"
 	"os"
 	"testing"
 
@@ -45,7 +46,7 @@ func disagreements(t *testing.T, world *World) (differ, passages, tiles int) {
 				told.Height = piece.Heights[tile]
 				x, y := at.CX*ChunkTiles+int64(tile%ChunkTiles), at.CY*ChunkTiles+int64(tile/ChunkTiles)
 				real := level.Cell(x, y)
-				real.Spot = false
+				real.Spot, real.Hidden = false, false // Only the server knows.
 				tiles++
 				if told == real {
 					continue
@@ -81,4 +82,74 @@ func TestServerAndPiecesAgree(t *testing.T) {
 	}
 	differ, passages, tiles = disagreements(t, world)
 	t.Log(differ, "differ,", passages, "passages,", tiles, "tiles")
+}
+
+// Every tile of a hidden room is marked, and no other.
+func TestHiddenTilesAreMarked(t *testing.T) {
+	t.Parallel()
+	world := loadTown(t)
+	hidden := 0
+	for plane, levels := range world.planes {
+		for number := int32(-8); number <= 8; number++ {
+			for y := int64(1600); y < 1700; y++ {
+				for x := int64(-40); x < 110; x++ {
+					isHidden := levels[number].Cell(x, y).Hidden
+					if isHidden == world.IsKnown(plane, number, x, y, nil) {
+						t.Fatal(plane, number, x, y, isHidden)
+					}
+					if isHidden {
+						hidden++
+					}
+				}
+			}
+		}
+	}
+	if hidden < 10 {
+		t.Fatal("only", hidden, "hidden tiles")
+	}
+}
+
+// Lookup and its short cuts say the same as asking for each tile, wherever it
+// was asked before.
+func TestLookup(t *testing.T) {
+	t.Parallel()
+	world := loadTown(t)
+	random := rand.New(rand.NewPCG(3, 4))
+	var lookup Lookup
+	x, y, number := int64(36), int64(1651), int32(0)
+	clear, dark := 0, 0
+	for range 100_000 {
+		switch random.IntN(50) {
+		case 0:
+			x, y = int64(random.IntN(200)-60), 1580+int64(random.IntN(130))
+		case 1:
+			number = int32(random.IntN(5) - 2)
+		default:
+			x, y = x+int64(random.IntN(41)-20), y+int64(random.IntN(41)-20)
+		}
+		x, y = min(max(x, 0), 100), min(max(y, 1610), 1680)
+		level := world.Level("overworld", number)
+		if found, want := *lookup.Cell(level, x, y), level.Cell(x, y); found != want {
+			t.Fatal(number, x, y, found, want)
+		}
+		toX, toY := x+int64(random.IntN(20)), y+int64(random.IntN(20))
+		want := true
+		for tileY := y; tileY <= toY; tileY++ {
+			for tileX := x; tileX <= toX; tileX++ {
+				cell := level.Cell(tileX, tileY)
+				want = want && !cell.Opaque && !cell.OpaqueDoor
+			}
+		}
+		if lookup.IsClear(level, x, y, toX, toY) != want {
+			t.Fatal(number, x, y, toX, toY, !want)
+		}
+		if want && level.Cell(x, y).Ground {
+			clear++
+		} else if !want {
+			dark++
+		}
+	}
+	if min(clear, dark) < 1000 {
+		t.Fatal(clear, "clear", dark, "dark")
+	}
 }

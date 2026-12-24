@@ -46,6 +46,7 @@ type Visit struct {
 	wish     *wish
 	updates  []Update
 	waiting  int // bytes, about
+	dropped  int // positions, since the last TakeDropped
 	err      error
 }
 
@@ -90,6 +91,16 @@ func (visit *Visit) Take() ([]Update, error) {
 	return updates, visit.err
 }
 
+// TakeDropped returns how many positions newer ones have replaced since the
+// last time, before anybody took them.
+func (visit *Visit) TakeDropped() int {
+	visit.mu.Lock()
+	defer visit.mu.Unlock()
+	dropped := visit.dropped
+	visit.dropped = 0
+	return dropped
+}
+
 func (visit *Visit) takeWish() *wish {
 	visit.mu.Lock()
 	defer visit.mu.Unlock()
@@ -132,16 +143,18 @@ func (visit *Visit) takeAsked() bool {
 	return asked
 }
 
-// give adds an update. Of positions, only the newest count: the last update
-// has them all.
+// give adds an update, and leaves it to the caller to signal. Of positions, only
+// the newest count: the last update has them all.
 func (visit *Visit) give(update Update) {
 	visit.mu.Lock()
 	if visit.err == nil {
 		if last := len(visit.updates) - 1; last >= 0 {
 			before := &visit.updates[last]
+			positions := before.positions() + update.positions()
 			if update.Arrived == nil {
 				update.keep(before)
 			}
+			visit.dropped += positions - update.positions()
 			before.Self, before.Moved = nil, nil
 			if before.isEmpty() {
 				visit.updates = visit.updates[:last]
@@ -153,7 +166,6 @@ func (visit *Visit) give(update Update) {
 		}
 	}
 	visit.mu.Unlock()
-	visit.signal()
 }
 
 // keep takes over the positions of the update before, where there are no newer

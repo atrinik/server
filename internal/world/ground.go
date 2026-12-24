@@ -34,6 +34,8 @@ type Cell struct {
 	Opaque, OpaqueDoor bool
 	// Spot: the tile has a Spot.
 	Spot bool
+	// Hidden: the tile is in a hidden room.
+	Hidden bool
 }
 
 // Door is what kind of door a tile has.
@@ -85,6 +87,12 @@ type Level struct{ areas map[[2]int32]*area }
 
 type area struct {
 	cells [ChunkTiles * ChunkTiles]Cell
+	// next has the areas around this one, by row and column, itself in the
+	// middle.
+	next [3][3]*area
+	// dark has a bit for each tile that stops sight, doors included, by row
+	// and column.
+	dark  [ChunkTiles]uint32
 	spots []*Spot
 	// places has an index into the world's places for each tile.
 	places [ChunkTiles * ChunkTiles]uint16
@@ -108,21 +116,73 @@ func (level *Level) Cell(x, y int64) Cell {
 // Lookup finds cells of one level. It is quick for many that are close
 // together, such as those on a line. The zero value is ready.
 type Lookup struct {
-	level *Level
-	at    [2]int32
-	area  *area
+	level  *Level
+	cx, cy int32
+	area   *area
 }
 
-// Cell is Level.Cell.
-func (lookup *Lookup) Cell(level *Level, x, y int64) Cell {
-	if at := [2]int32{int32(x >> chunkBits), int32(y >> chunkBits)}; lookup.level != level || lookup.at != at {
-		lookup.level, lookup.at = level, at
-		lookup.area, _ = level.area(x, y)
+var nothing Cell
+
+// Cell is Level.Cell. The caller must not change what it points to.
+func (lookup *Lookup) Cell(level *Level, x, y int64) *Cell {
+	if cx, cy := int32(x>>chunkBits), int32(y>>chunkBits); lookup.level != level || lookup.cx != cx || lookup.cy != cy {
+		lookup.move(level, cx, cy)
 	}
 	if lookup.area == nil {
-		return Cell{}
+		return &nothing
 	}
-	return lookup.area.cells[y&chunkMask*ChunkTiles+x&chunkMask]
+	return &lookup.area.cells[y&chunkMask*ChunkTiles+x&chunkMask]
+}
+
+func (lookup *Lookup) move(level *Level, cx, cy int32) {
+	dx, dy := int64(cx)-int64(lookup.cx)+1, int64(cy)-int64(lookup.cy)+1
+	isNext := lookup.level == level && lookup.area != nil && dx >= 0 && dx <= 2 && dy >= 0 && dy <= 2
+	lookup.level, lookup.cx, lookup.cy = level, cx, cy
+	switch {
+	case isNext:
+		lookup.area = lookup.area.next[dy][dx]
+	case level == nil:
+		lookup.area = nil
+	default:
+		lookup.area = level.areas[[2]int32{cx, cy}]
+	}
+}
+
+// IsClear says whether nothing from tile (fromX, fromY) up to and with tile
+// (toX, toY) stops sight. Doors count as closed.
+func (lookup *Lookup) IsClear(level *Level, fromX, fromY, toX, toY int64) bool {
+	for cy := fromY >> chunkBits; cy <= toY>>chunkBits; cy++ {
+		for cx := fromX >> chunkBits; cx <= toX>>chunkBits; cx++ {
+			lookup.Cell(level, cx<<chunkBits, cy<<chunkBits)
+			if lookup.area == nil {
+				continue // Nothing is there, which stops nobody's sight.
+			}
+			first, last := max(fromX-cx<<chunkBits, 0), min(toX-cx<<chunkBits, chunkMask)
+			columns := ^uint32(0) >> (chunkMask - last) &^ (1<<first - 1)
+			for y := max(fromY-cy<<chunkBits, 0); y <= min(toY-cy<<chunkBits, chunkMask); y++ {
+				if lookup.area.dark[y]&columns != 0 {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
+// link prepares the level for Lookup, once all areas are there.
+func (level *Level) link() {
+	for at, one := range level.areas {
+		for y := range int32(3) {
+			for x := range int32(3) {
+				one.next[y][x] = level.areas[[2]int32{at[0] + x - 1, at[1] + y - 1}]
+			}
+		}
+		for index := range one.cells {
+			if cell := &one.cells[index]; cell.Opaque || cell.OpaqueDoor {
+				one.dark[index/ChunkTiles] |= 1 << (index % ChunkTiles)
+			}
+		}
+	}
 }
 
 // Spot returns the door, barrier or exit of a tile, or nil.
@@ -160,15 +220,14 @@ func (level *Level) Spots(fromX, fromY, toX, toY int64, visit func(*Spot)) {
 	}
 }
 
-type levelKey struct {
-	plane string
-	level int32
-}
+// Plane has the levels of a plane by number. A nil Plane is empty.
+type Plane map[int32]*Level
+
+// Plane returns a plane, or nil if there is none of this name.
+func (world *World) Plane(name string) Plane { return world.planes[name] }
 
 // Level returns a level of a plane, or nil if nothing is there.
-func (world *World) Level(plane string, level int32) *Level {
-	return world.levels[levelKey{plane, level}]
-}
+func (world *World) Level(plane string, level int32) *Level { return world.planes[plane][level] }
 
 // PlaceAt says where a position is.
 func (world *World) PlaceAt(position Position) Place {
@@ -224,6 +283,8 @@ func (surveyor *surveyor) survey() error {
 		if err != nil {
 			return err
 		}
+		levels := make(Plane)
+		surveyor.world.planes[plane.ID] = levels
 		var document struct {
 			DefaultZone string `json:"default_zone"`
 		}
@@ -241,7 +302,7 @@ func (surveyor *surveyor) survey() error {
 				return err
 			}
 			level := &Level{areas: make(map[[2]int32]*area)}
-			surveyor.world.levels[levelKey{plane.ID, number}] = level
+			levels[number] = level
 			for key, err := range surveyor.pack.ChunkKeys(surveyor.ctx, plane.ID, number) {
 				if err != nil {
 					return err
@@ -260,6 +321,7 @@ func (surveyor *surveyor) survey() error {
 				}
 				level.areas[[2]int32{int32(key.CX), int32(key.CY)}] = area
 			}
+			level.link()
 		}
 	}
 	return nil
@@ -276,6 +338,8 @@ func (surveyor *surveyor) surveyChunk(at twpiece.Position, chunk *twpack.Chunk, 
 	}
 	for index := range area.cells {
 		area.cells[index].Height = chunk.Heights[index]
+		_, area.cells[index].Hidden = surveyor.world.cut.RoomAt(twpiece.Tile{Plane: at.Plane, Layer: at.Layer,
+			X: at.CX*ChunkTiles + int64(index)%ChunkTiles, Y: at.CY*ChunkTiles + int64(index)/ChunkTiles})
 		zone := defaultZone
 		if cell := chunk.Zones[index]; cell != 0 {
 			zone = palette[cell-1]

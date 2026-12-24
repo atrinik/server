@@ -3,8 +3,9 @@
 Status: design for step 2 of the
 [server roadmap](https://github.com/atrinik/classic/issues/684), 2026-12-23.
 Built so far: the messages in `atrinik/protocol`, and in this repository login and connection,
-the pieces of the world, walking with doors, barriers and exits, other players in sight, and
-what a [private server](../docs/private-server.md) needs except WebTransport.
+the pieces of the world, walking with doors, barriers and exits, other players in sight, what a
+[private server](../docs/private-server.md) needs except WebTransport, and the measurement with
+500 simulated players.
 
 At the end of step 2, two people walk through Brynknot together in their browsers,
 on a private server. This document says how the browser talks to the server, how the
@@ -88,6 +89,34 @@ checks and encoding, on one processor core:
 
 A tick may take 50 ms; the longest at 1000 players took 42 ms. Sending itself is not
 included.
+
+**The finished server**, measured 2026-12-24 with `cmd/play-load`: the converted world, 500 players
+over WebSocket for 20 seconds a run, on a desktop computer that also ran the players. Each number is the lowest and
+the highest of all runs:
+
+| 500 players | Before row 10: p50 | p99 | Longest | Now: p50 | p99 | Longest |
+| --- | --- | --- | --- | --- | --- | --- |
+| Walking freely | 7.2 to 7.5 ms | 10.8 to 12.1 ms | 12.1 to 14.1 ms | 3.7 to 4.0 ms | 5.8 to 8.6 ms | 6.0 to 12.6 ms |
+| Walking on one spot | 30.5 to 31.0 ms | 39.7 to 43.2 ms | 42.1 to 50.8 ms | 5.8 to 6.1 ms | 7.4 to 15.3 ms | 8.0 to 20.2 ms |
+
+Before: 6 runs each. Now: 10 and 12 runs, one of each for a whole minute. So 99 of 100 ticks take
+at most 10 ms with 500 people walking in the world. In these runs no tick in a crowd took longer
+than 20.2 ms.
+
+- One more run on one spot is left out: p99 44.8 ms, longest 52.6 ms. The PC was compiling and
+  testing meanwhile. Compiling beside another run on purpose gave p99 32.5 ms and
+  longest 49.1 ms. The server needs a processor core that nothing else takes from it.
+- 500 people who come back in the same tick make that tick take about 22 ms (before: 43 ms).
+- **1000 players are too many for one spot.** Walking freely, 99 of 100 ticks took up to 15 ms. On one
+  spot p50 was 42 ms and the longest 80 ms, with 60 of 198 ticks over 50 ms. Everybody is told about
+  everybody, so the work grows with the square of the crowd. Making that safe needs another
+  design, such as telling each player only of the nearest 200.
+- In a crowd of 500 each player is sent 186 kB/s; walking freely, 5 to 6 kB/s.
+- In the minute-long runs, memory went up and down between 135 and 215 MB walking freely, and
+  between 147 and 254 MB on one spot.
+- The run of 30 minutes under "What is measured" is
+  `go run ./cmd/play-load -pack world.twpack -time 30m`. Its result is in
+  [atrinik/server#130](https://github.com/atrinik/server/pull/130).
 
 **Other numbers the design rests on**
 
@@ -443,7 +472,7 @@ The present metrics stay, with "quic-handshake" replaced. New ones:
 | Logins and returns, by result | Can people get in and come back? |
 | Bytes and messages by kind; positions dropped | What does a player cost? |
 | Pieces listed and fetched | Does the browser keep them? |
-| Corrections, by size, which the browser counts and reports once a minute | Does walking feel right? |
+| Corrections, by size, which the browser counts and reports once a minute. Not built: `atrinik/protocol` has no message for the report yet | Does walking feel right? |
 | Limits reached, by limit | Is someone attacking, or a limit too low? |
 
 No names, addresses, tokens or positions are in metrics or logs.

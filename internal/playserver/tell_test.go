@@ -17,7 +17,7 @@ func TestLargestUpdate(t *testing.T) {
 	many := make([]game.Other, 200)
 	gone := make([]uint32, len(many))
 	for index := range many {
-		many[index] = game.Other{ID: math.MaxUint32, Position: far, Facing: 255}
+		many[index] = game.Other{ID: math.MaxUint32, Position: game.Point{Level: far.Level, X: far.X, Y: far.Y}, Facing: 255}
 		gone[index] = math.MaxUint32
 	}
 	self := game.Self{LastStep: math.MaxUint32, Position: far}

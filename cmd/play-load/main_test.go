@@ -1,0 +1,72 @@
+package main
+
+import (
+	"math/rand/v2"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// TestMain lets the test's own program be the simulated players, too.
+func TestMain(m *testing.M) {
+	if slices.Contains(os.Args, "-connect") {
+		main()
+		return
+	}
+	os.Exit(m.Run())
+}
+
+func TestMeasure(t *testing.T) {
+	t.Parallel()
+	for _, crowd := range []string{"-crowd=true", "-crowd=false"} {
+		t.Run(crowd, func(t *testing.T) {
+			t.Parallel()
+			var output, problems strings.Builder
+			err := run(t.Context(), []string{"-pack", "../../internal/world/testdata/town.twpack", "-players", "5", "-time", "1s", crowd}, &output, &problems)
+			if err != nil {
+				t.Fatal(err, problems.String())
+			}
+			for _, wanted := range []string{"5 players for 1s", "tick:    half within", "connections lost: 0, mistakes: 0"} {
+				if !strings.Contains(output.String(), wanted) {
+					t.Errorf("no %q in %s", wanted, output.String())
+				}
+			}
+			if strings.Contains(output.String(), " 0.0 kB/s") {
+				t.Error("nobody was told anything:", output.String())
+			}
+		})
+	}
+	if err := run(t.Context(), []string{"-players", "5"}, os.Stdout, os.Stderr); err == nil {
+		t.Error("measures without a world")
+	}
+}
+
+func TestSummary(t *testing.T) {
+	t.Parallel()
+	var took []time.Duration
+	for number := range 1000 {
+		took = append(took, time.Duration(1000-number)*time.Millisecond/10) // 0.1 to 100 ms
+	}
+	const want = "half within 50.1 ms, 99 of 100 within 99.1 ms, 999 of 1000 within 100.0 ms, longest 100.0 ms; 900 over 10 ms, 500 over 50 ms"
+	if text := summary(took); text != want {
+		t.Error(text)
+	}
+}
+
+// A crowd stays where it is.
+func TestCrowdStays(t *testing.T) {
+	t.Parallel()
+	random, walker := rand.New(rand.NewPCG(1, 1)), walker{crowd: true}
+	x, y := 0, 0
+	for range 1000 {
+		for range 4 {
+			way := walker.next(random)
+			x, y = x+int(way.X), y+int(way.Y)
+		}
+		if x != 0 || y != 0 {
+			t.Fatal(x, y)
+		}
+	}
+}
