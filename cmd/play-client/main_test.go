@@ -98,11 +98,22 @@ func TestLogInCutTheLineAndComeBack(t *testing.T) {
 		t.Fatal(output, err)
 	}
 	// Also over a slow line. After an exit to another plane a browser knows the
-	// tiles there only later, so that is left out.
+	// tiles there only later, so corrections there do not count.
 	slow := delay(t, address, 60*time.Millisecond)
 	late, err := try("a long password\ngo 36 1657\ngo 36 1651\ngo 36 1657\nquit\n", "-name", "slow", "-server", "ws://"+slow+playserver.Path, "-origin", "http://"+address)
 	for _, output := range []string{output, late} {
-		if clean := strings.Count(output, "corrected 0 of them"); err != nil || clean < 3 || clean != strings.Count(output, "corrected ") {
+		clean, corrected := 0, 0
+		for line := range strings.Lines(output) {
+			// A step can be on its way while an exit leads to another plane.
+			if strings.Contains(line, "corrected ") && !strings.Contains(line, "An exit took you along") {
+				if strings.Contains(line, "corrected 0 of them") {
+					clean++
+				} else {
+					corrected++
+				}
+			}
+		}
+		if err != nil || clean < 3 || corrected > 0 {
 			t.Fatal(output, err)
 		}
 	}
