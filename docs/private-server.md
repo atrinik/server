@@ -102,8 +102,8 @@ This also works while the server runs.
 - `-allow-origin` is what players see in the address bar, without anything after the name. With
   a port other than 443 it has that port, too: `https://play.example.org:8443`.
 - `-art-release` is the content release of the world and the art.
-- UDP needs no setting: it uses the port with the same number. If something else has that port, the server does not start; `-webtransport=false`
-  does without.
+- UDP needs no setting: it uses the port with the same number. If something else has that port, or Windows keeps it for itself, the server does not start: choose another port, or do without
+  by `-webtransport=false`.
 
 At the start Linux may say `failed to sufficiently increase receive buffer size`. That does no harm with a few
 friends. To give the server more room, put `net.core.rmem_max=7500000` and

@@ -30,6 +30,7 @@ type ending struct {
 
 var (
 	endBroken       = &ending{reason: "broken"}
+	endUnsure       = &ending{reason: "broken"} // Unless the browser has closed the connection.
 	endClosed       = &ending{reason: "closed"}
 	endSilence      = &ending{reason: "silence"}
 	endSlow         = &ending{reason: "slow"}
@@ -73,6 +74,9 @@ type connection struct {
 	// open ends when nothing more can be read.
 	open     context.Context
 	readEnds context.CancelFunc
+	// closed ends when it is known that the browser has closed the connection.
+	closed context.Context
+	isGone context.CancelFunc
 
 	messages chan incoming
 	done     chan struct{} // closed when nobody takes messages any more
@@ -114,6 +118,7 @@ func newConnection(server *Server, source netip.Prefix, line *arrivals, spare in
 	}
 	connection.ctx, connection.cancel = context.WithCancel(server.base)
 	connection.open, connection.readEnds = context.WithCancel(connection.ctx)
+	connection.closed, connection.isGone = context.WithCancel(context.Background())
 	connection.keepLine = context.AfterFunc(connection.ctx, cut)
 
 	// A message in many or empty parts counts once, so bytes are limited too:
@@ -169,13 +174,16 @@ func (connection *connection) serve() {
 			go connection.read(lane)
 		}
 		end = connection.run()
-		if end == endBroken && connection.flooded.Load() {
+		if (end == endBroken || end == endUnsure) && connection.flooded.Load() {
 			end = endTooMany // The flood ended the line while something was being sent.
 		}
 	} else {
 		server.count("atrinik_connections_total", 1, "result", "rejected")
 	}
-	finish() // Before the goodbye, which can take a while.
+	finish() // Before what can take a while: a player who comes back must not wait, nor lose the character again.
+	if end == endUnsure && connection.isClosed() {
+		end = endClosed
+	}
 	server.count("atrinik_connections_ended_total", 1, "way", connection.way.name(), "reason", end.reason)
 	if end.goodbye != 0 && connection.send(&playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Goodbye{
 		Goodbye: &playv1alpha1.Goodbye{Reason: end.goodbye}}}) == nil {
@@ -185,6 +193,17 @@ func (connection *connection) serve() {
 		defer giveUp.Stop()
 		connection.way.finish(connection.ctx)
 	}
+}
+
+// isClosed says whether the browser has closed the connection. Nobody may know
+// yet, because that can arrive after something else that comes of it.
+func (connection *connection) isClosed() bool {
+	select {
+	case <-connection.closed.Done():
+	case <-connection.server.stopping:
+	case <-time.After(time.Second):
+	}
+	return connection.closed.Err() != nil
 }
 
 func (connection *connection) admit() *ending {
@@ -308,7 +327,10 @@ func (connection *connection) readFailed(err error) *ending {
 	case errors.Is(err, errBad):
 		return endBadMessage
 	case errors.Is(err, errClosed):
+		connection.isGone()
 		return endClosed
+	case errors.Is(err, errUnsure):
+		return endUnsure
 	default:
 		return endBroken
 	}
@@ -603,7 +625,7 @@ func (connection *connection) send(message *playv1alpha1.ServerMessage) *ending 
 			server.limited("slow-browser")
 			return endSlow
 		}
-		return endBroken
+		return endUnsure
 	}
 	server.sent.packets.Add(1)
 	server.sent.bytes.Add(uint64(len(data)))

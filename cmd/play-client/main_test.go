@@ -22,6 +22,24 @@ import (
 	"github.com/quic-go/quic-go/http3"
 )
 
+// listenOnBoth opens a TCP and a UDP port with the same number. A free one of
+// TCP can be taken for UDP, and Windows keeps whole ranges of them for itself.
+func listenOnBoth(t *testing.T) (net.Listener, net.PacketConn) {
+	t.Helper()
+	for range 100 {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if packets, err := net.ListenPacket("udp", listener.Addr().String()); err == nil {
+			return listener, packets
+		}
+		defer listener.Close() // Only later, so that the next one is another.
+	}
+	t.Fatal("no port is free for both")
+	return nil, nil
+}
+
 // The real accounts, the real server and the real client together.
 func TestLogInCutTheLineAndComeBack(t *testing.T) {
 	t.Parallel()
@@ -39,20 +57,13 @@ func TestLogInCutTheLineAndComeBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener, packets := listenOnBoth(t)
 	var log bytes.Buffer
 	logger, err := observability.NewLogger(&log, "json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	address := listener.Addr().String()
-	packets, err := net.ListenPacket("udp", address)
-	if err != nil {
-		t.Fatal(err)
-	}
 	own, err := certificate.NewOwn()
 	if err != nil {
 		t.Fatal(err)
