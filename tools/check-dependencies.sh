@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export LC_ALL=C # The same order on every computer.
 
 repository=$(git rev-parse --show-toplevel)
 cd "${repository}"
