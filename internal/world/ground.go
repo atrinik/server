@@ -603,7 +603,9 @@ func (surveyor *surveyor) judge(own fields) verdict {
 	case "exit":
 		found.exit = true
 		found.automatic = flag("works_when_walked_on") || number("actions_per_second") > 0
-		found.hidden = slices.ContainsFunc(rules.HiddenExits, matches)
+		// Nobody sees what no rule shows, whatever the reason.
+		found.hidden = slices.ContainsFunc(rules.HiddenExits, matches) ||
+			!slices.ContainsFunc(rules.Show, func(show twpiece.Show) bool { return matches(show.When) })
 	}
 	return found
 }
@@ -655,6 +657,9 @@ func checkRules(rules *twpiece.Rules) error {
 	conditions := slices.Concat(rules.Ground, rules.Opaque, rules.Passages, rules.HiddenExits)
 	for _, body := range rules.Bodies {
 		conditions = append(conditions, body.When)
+	}
+	for _, show := range rules.Show {
+		conditions = append(conditions, show.When)
 	}
 	for _, condition := range conditions {
 		for path, values := range condition {

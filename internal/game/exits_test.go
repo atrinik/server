@@ -109,6 +109,16 @@ func TestSecretExitsStayUntold(t *testing.T) {
 	}
 }
 
+func TestAnExitInARoomShowsOnlyOnceItIsFound(t *testing.T) {
+	t.Parallel()
+	grid := newGame(t).gridOf("overworld")
+	exit := &world.Spot{Plane: "overworld", Level: -1, X: 64, Y: 1658}
+	eye := sight.Center(-1, 66, 1658)
+	if grid.showsExit(eye, exit, nil) || !grid.showsExit(eye, exit, []int{0}) {
+		t.Error("the room does not count")
+	}
+}
+
 // TestExitsOfAWorld looks around from many places near every exit of a world,
 // and compares what is told with the pack itself, read here once more. It
 // takes the world that ATRINIK_TEST_PACK names, or else the town.

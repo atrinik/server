@@ -102,7 +102,7 @@ func (update *Update) size() int {
 		bytes += 16 + 18*len(chunk.Names)
 	}
 	if update.Sight != nil {
-		bytes += 32 + 16*len(update.Sight.Tiles) + 32*(len(update.Sight.Others)+len(update.Sight.Moved)) + 4*len(update.Sight.Gone)
+		bytes += 32 + 20*len(update.Sight.Tiles) + 32*(len(update.Sight.Others)+len(update.Sight.Moved)) + 4*len(update.Sight.Gone)
 	}
 	if update.Arrived != nil || update.Place != nil {
 		bytes += 256
