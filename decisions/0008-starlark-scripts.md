@@ -25,7 +25,7 @@ All 138 Python files below `maps` in `atrinik/content` 2884685d0, sorted by what
 
 | Becomes | Files | Which |
 | --- | --- | --- |
-| Data | 43 | Plain talk, guards with a random line, magic mouths, places that count for a quest, things found once, passphrases, levers, exits with conditions, what happens when a boss dies |
+| Data | 43 | Plain talk, guards with a random line, magic mouths, places that count for a quest, things found once, passphrases, levers, exits with conditions, a portal that fades away, what happens when a boss dies |
 | Go | 52 | Shops, bank, post, auctions, temples, guilds, houses, jail, commands for operators, and the libraries for them |
 | **Starlark** | **5** | See below |
 | Dropped | 38 | 17 tests, 21 tools, jokes and trials, such as the Python console |
@@ -41,9 +41,9 @@ The five, as facts for whoever writes them anew:
 
 | Where | What happens |
 | --- | --- |
-| Underground City: four torches | When the last of them is lit, a gate opens with a sound. For 3.5 seconds the torches flicker and cannot be used, then they are out. Meanwhile a creature walks off to close the gate |
+| Underground City: four torches | All four burn. When the last of them is put out, a gate opens with a sound. For 3.5 seconds the torches flicker and cannot be used, then all burn again. Meanwhile a creature walks off to close the gate |
 | Dark Cave: geysers | Now and then, at one to three random places. If the ground there is fire, flames spread outwards from it |
-| Temple of Loki: a ladder | When pushed, it moves one tile in about that direction, a little at random. If something is in the way, it goes back to where it began |
+| Temple of Loki: a ladder | Whoever tries to climb it sees it jump one tile away, in about the direction they face. Only when a wall is in its way does it go back to where it began, and that time it can be climbed |
 | Everlink: a magic wall's destroyer | Destroys each loose thing it passes over with a chance of one in ten, and those nearby are told |
 | Greyton: the gardener of a house | Now and then picks up what lies around and puts it all in one place |
 
@@ -68,7 +68,9 @@ first one whose conditions hold, do these things. S9 builds that.
 
 When three scripts do the same thing, it becomes an effect in Go that data can use. A script
 never decides whether somebody may do something. It can only make things happen
-afterwards. "You may only take mushrooms for the quest" is a condition, so it is data.
+afterwards. "You may only take mushrooms for the quest" is a condition, so it is data. The ladder
+has two cases in the data: with room behind it, climbing is refused and the script moves it;
+without, the script puts it back and climbing is allowed.
 
 ## How a script runs
 
@@ -99,25 +101,36 @@ def strike(event, left):
 
 **In the tick.** Scripts run one after the other on the game loop, after walking and
 creatures and before players are told what changed. Nothing else changes the world
-meanwhile. The server looks at the trigger's conditions again before it starts one that had to
-wait.
+meanwhile. If a tick is full, a script waits for the next one, and the server looks at the
+trigger's conditions again before it starts. For later runs, below, it does not.
 
 **What it is given.** The event, with the player who caused it, if any, and functions to look
 at the world. It sees the world as it was when the run began, also after it has asked for a
 change.
 
 **All or nothing.** Functions that change something only write it on a list. When the script has
-ended without an error, the server checks the whole list and then carries it out. Only
-taking, moving and making something can be impossible. These are checked first,
-all takings from one place together. If one is impossible, or the script fails, nothing of the
-list happens. The changes go through the same Go code as those of data, so they are also saved
+ended without an error, the server checks the whole list and then carries it out.
+
+- Taking, moving and making something can be impossible. These are checked first, all takings
+  from one place together. If one is impossible, or the script fails, nothing of the list happens.
+- Every other change simply has no effect if its thing is gone, locked or out of reach. That is no
+  error.
+- What a change sets off, such as another trigger, comes in the next tick and is a run of its
+  own.
+
+The changes go through the same Go code as those of data, so they are also saved
 the same way.
 
 **Over time.** A script never waits. It asks for a later run with `after`: a function of the
 same file, and values for it (numbers, yes or no, short texts, things). The server
 keeps this as plain data. At most 32 later runs wait for each trigger, for up to an hour.
-Each run is all or nothing for itself. If one in a series fails, the later ones are dropped, what
-the trigger remembers is forgotten, and the things it names go back to how the world has them.
+
+- Each run is all or nothing for itself. A run that takes something cannot ask for a later one,
+  so nobody pays now for something that never comes.
+- If the series ends early, the later runs are dropped, what the trigger remembers is forgotten,
+  and the things it names go back to how the world has them. It does not matter why it ends: a
+  run fails, the operator switches the script off, or a limit is reached.
+- `event.player` is empty once that player has left the world, and a `tell` then reaches nobody.
 
 **What is remembered.**
 
@@ -127,22 +140,23 @@ the trigger remembers is forgotten, and the things it names go back to how the w
 | `remember` and `recall` | With the trigger, at most 32 numbers, yes or no, or short texts | The server restarts |
 | Later runs | With the trigger | The server restarts |
 
-That fits 0007, which starts the area anew after a restart. What a player must not lose
-therefore belongs in the quest, the guide says so, and the review looks for it. If a script needs to remember something about a player that is no quest, it gets
-`event.player.remember`, saved with the character under the script's name. None of the five
-needs it, so it is not built until one does.
+That fits 0007, which starts the area anew after a restart. What a player must not lose therefore
+belongs in the quest, the guide says so, and the review looks for it. If a script needs to
+remember something about a player that is no quest, it gets `event.player.remember`, saved with
+the character under the script's name. None of the five needs it, so it is not built until one
+does.
 
-**Between scripts** there are no calls. Files can share functions that only calculate, with
-`load`. What a script does can set off another trigger, in the next tick. After eight in a
-row the chain is stopped and logged, so two scripts cannot keep each other going without
-`after`.
+**Between scripts** there are no calls. Files can share functions with `load`, but not in a
+circle. Outside its functions a file has only fixed values, so nothing runs when it is read. What
+a script does can set off another trigger, in the next tick. The ninth in a row counts as failed
+and is logged, so two scripts cannot keep each other going without `after`.
 
 ## Keeping the game safe
 
 The library is [`go.starlark.net`](https://github.com/google/starlark-go). By itself it gives
 a script no files, network, clock or chance. Its own README says what it cannot do: there is
 no way to bound memory, and only a separate process is a reliable defence against somebody
-who means harm. I tried 16 small programs against its step limit of 10,000 (version
+who means harm. I tried 20 small programs against its step limit of 10,000 (version
 43101ead1d42, 2026-12-21, Ryzen 9 9950X3D, one run each):
 
 | Program | Library alone | Checked language |
@@ -152,25 +166,33 @@ who means harm. I tried 16 small programs against its step limit of 10,000 (vers
 | A pair of itself, 28 times, as a key | 2.1 s | Refused |
 | The same pair, 26 times, as text | 2.9 s, 2.8 GB | Refused |
 | `max(range(1000000000))` | 9.5 s | Refused |
-| Slowest and largest of all 16 | 9.5 s, 2.8 GB | 0.03 ms, less than 1 MB |
+| Slowest and largest of all 20 | 9.5 s, 2.8 GB | 0.09 ms, less than 1 MB |
 
 `Thread.Cancel` does not help, because it only works between two steps, and one step can
-take seconds. So the server accepts a smaller language, in which no single step is large:
+take seconds. So the server accepts a smaller language, in which the cost of a step has a bound:
 
-- Only whole numbers up to 2^53, short texts, yes or no, lists, pairs, dictionaries and things.
-  No fractions: times are in milliseconds, distances in hundredths of a tile.
+- Only whole numbers up to 2^53, texts of at most 256 bytes, yes or no, lists, pairs,
+  dictionaries and things. No fractions: times are in milliseconds, distances in hundredths of a
+  tile.
 - `+`, `-`, `*`, `//` and `%` work with numbers only. Texts are never put together. What players
   read is written in the data, with places for names and numbers, and the script names it.
-- Only numbers, texts, yes or no and things can be compared or be keys.
-- `range` goes to 10,000. Of the built-in functions and methods only a short list exists.
-  What goes through a list counts as many steps as the list is long.
+- Only numbers, texts, yes or no and things can be compared, printed, remembered, or given to
+  functions of the game. Only texts and things can be keys, because the library becomes slow with
+  certain numbers as keys.
+- `range` goes to 10,000. Of the built-in functions and methods only a short list exists. What
+  goes through a list counts as many steps as the list is long.
 - Not allowed: `while`, functions that call themselves, slices, and passing on arguments with
   `*`.
 
-The server checks this when it reads the file. It replaces each operator by a function of its own
-in the parsed script before the library compiles it, so errors still have the right line.
-The trial of this has about 350 lines. In 45 seconds it ran 400,000 random programs, of which 32,600
-reached the step limit. The slowest took 0.6 ms, the largest used 2.7 MB.
+The server checks this when it reads the file. It replaces each operator, each access with `[ ]`
+and each method by a function of its own in the parsed script before the library compiles it, so
+errors still have the right line. The trial of this has about 470 lines. In 45 seconds it ran
+276,000 random programs, of which 15,900 reached the step limit. The slowest took 0.7 ms, the
+largest used 1.7 MB.
+
+My first trial had four gaps: printing, `get`, numbers as keys, and values outside functions. The
+review of this document and a second look found them. So L1 starts from the list of everything the
+language has and allows single parts of it, never the other way round.
 
 | Measured with the trial | |
 | --- | --- |
@@ -185,30 +207,35 @@ reached the step limit. The slowest took 0.6 ms, the largest used 2.7 MB.
 | Limit | Value |
 | --- | --- |
 | One run | 10,000 steps, 100 changes |
-| All runs of a tick | 50,000 steps. Normally below 0.4 ms. The rest wait for the next tick, in order |
-| Waiting runs | 1,000. Then what would start one more is refused, as if it were busy |
+| All runs of a tick | 50,000 steps and 500 changes. The rest wait for the next tick, in order |
+| Functions of the game | Each costs steps for the work it causes, measured when it is added. `walk` shares the limit for finding ways with the creatures of 0007 |
+| Time for all scripts of a tick, changes included | Below 1 ms in 99 of 100 ticks. If L5 measures more, the limits go down |
+| Waiting runs | 1,000. Then what would start a new script is refused, as if it were busy. Later runs are never refused |
 | A file | 16 KiB |
 
-**When a script fails**, the run is dropped as described. The log gets the script, line and reason,
-at most once a minute for each script. The player sees nothing special. A mistake in a Go
-function that a script calls is caught as well. An operator can switch off one script
-with a setting until a fix is released.
+**When a script fails**, the run is dropped as described. The log gets the script, line and
+reason, at most once a minute for each script. The player sees nothing special. A mistake in a Go
+function is caught as well while the script writes its list. While the list is carried out, it
+stops the server, as [ADR 0001](0001-architecture.md) says of any mistake that could leave
+something half done. An operator can switch off one script with a setting until a fix is
+released.
 
-**What remains.** These rules stop mistakes. I found no way around them, but that is no proof. Against
-harm on purpose there is the review of each script. If scripts should ever run without one,
-from builders inside the game or worlds from strangers, they need a process of their own. The way
-a run works allows that: it gets facts and gives back a list.
+**What remains.** These rules stop mistakes. I found no way around them, but that is no proof.
+Against harm on purpose there is the review of each script. If scripts should ever run without
+one, from builders inside the game or worlds from strangers, they need a process of their own.
+The way a run works allows that: it gets facts and gives back a list.
 
 ## What players can learn
 
-- **Scripts do not send anything.** They ask for changes, and players hear of these by the
-  same rules of sight as of all others. What a script makes, moves or removes out of sight is not
+- **Scripts do not send anything.** They ask for changes, and players hear of these by the same
+  rules of sight as of all others. What a script makes, moves or removes out of sight is not
   told.
-- A text goes to the player of the event (`tell`) or to those who see a place
-  (`tell_near`). There is no way to address others.
-- What a script finds **near** something is limited to what the event's player could see, and to
-  things that are not secret. Without a player, it is limited to things in sight of that place.
-  Players are never in the result.
+- A text goes to the player of the event (`tell`) or to those who see a place (`tell_near`).
+  There is no way to address others. A player's name in a text is shown only to those who see
+  that player; others read "someone".
+- What a script finds with `near` something is limited to what the event's player could see, and
+  to things that are not secret. Without a player, it is limited to things in sight of that
+  place. Players are never in the result.
 - No function gives login names, a list of who is online, or facts about another player.
 - To send a player into a hidden room counts as finding it, as 0006 says for entering one.
 - Things that the trigger names may be hidden, or a secret door could not be opened. `scripts
@@ -249,35 +276,35 @@ for data and scripts.
 - An old one is removed only when no script uses it, after a release that warns of it.
 - `atrinik/content` pins the release of the server that it checks with, as it pins Tilewright.
 - `go.starlark.net` has no version numbers either. It is pinned to a commit, and an update runs the
-  16 programs and the random ones again.
+  20 programs and the random ones again.
 
 ## Writing a script
 
 - **Where.** `starlark/<area>/<name>.star` in `atrinik/content`, with an MIT licence file and a
-  short guide. The build puts each file as text into the world, as a definition of the
-  type `script`, and with it into the Tilewright pack. That needs no change to Tilewright. Script and world
-  always fit each other that way. The compiled form is not stored, because it belongs to one version of
-  the library.
+  short guide. The build puts each file as text into the world, as a definition of the type
+  `script`, and with it into the Tilewright pack. That needs no change to Tilewright. Script and
+  world always fit each other that way. The compiled form is not stored, because it belongs to
+  one version of the library.
 - **Names are written out**, never calculated: `thing("bell")`, not `thing(x)`. So the check
   finds each thing, text, sound, item and quest that does not exist.
 - **Three commands** of the server program:
 
 | Command | What it does |
 | --- | --- |
-| `atrinik-server scripts check FOLDER` | Language, names, functions, limits. Errors as `file:line:column` |
+| `atrinik-server scripts check FOLDER WORLD` | Language, functions and limits, and with the world also names. Errors as `file:line:column` |
 | `atrinik-server scripts test FOLDER` | Runs `<name>_test.star` beside each script in a tiny world: this happens, that much time passes, these changes are expected. The clock and chance are the test's |
 | `atrinik-server -scripts FOLDER` | A private server that takes the scripts from the folder and reads them again after a change. Only on the own computer |
 
-- `print` shows its text in a test and in the log of such a server, and does nothing
-  otherwise.
-- **Help in the editor.** The server program writes a page with all functions. Files ending in `.star`
-  are coloured by common editors. Whether a language server such as
+- `print` shows one number, text or thing in a test and in the log of such a server. Otherwise it
+  does nothing. It is our own; the library's would first turn a whole list into text.
+- **Help in the editor.** The server program writes a page with all functions. Files ending in
+  `.star` are coloured by common editors. Whether a language server such as
   [starpls](https://github.com/withered-magic/starpls) can complete our functions is tried in L3.
-- **Pull requests** in `atrinik/content` run `check` and `test`. A script without a test
-  is refused.
-- **Provenance.** Old Python is GPL. Whoever has read one of the five does not write
-  its new script; the table above has the facts. This follows 0002 and the rule for
-  Classic's files in 0007.
+- **Pull requests** in `atrinik/content` run `check` and `test`. A script without a test is
+  refused.
+- **Provenance.** Old Python is GPL. Whoever has read one of the five does not write its new
+  script; the table above has the facts. This follows 0002 and the rule for Classic's files in
+  0007.
 
 ## Other ways
 
@@ -293,10 +320,10 @@ for data and scripts.
 
 **What would make us drop Starlark again:**
 
-- At the end of step 4 there are fewer than ten scripts, and none was made for something new. Then
-  the five become effects in Go.
-- Somebody finds a program that gets past the limits, and closing the gap makes the checked language much
-  larger.
+- At the end of step 4 there are fewer than ten scripts, and none was made for something new.
+  Then the five become effects in Go.
+- Somebody finds a program that gets past the limits, and closing the gap makes the checked
+  language much larger.
 - The library is no longer looked after.
 
 This stays cheap because a script is only one kind of effect: triggers, data and saved
@@ -317,16 +344,16 @@ Small PRs as in 0007, after its rows C5 and S9. W8 and T1 do not wait for them.
 
 | | Repository | What | After | Try it |
 | --- | --- | --- | --- | --- |
-| **L1** | `server` | The checked language, its limits, `scripts check` | S9 | The 16 programs and the random ones stay within the limits. A wrong name is reported with its line |
-| L2 | `server` | Scripts as an effect of triggers, the first functions, later runs, memory, switching one off, `scripts test`, `-scripts` | L1 | The bell on a private server. A script that fails halfway changes nothing |
+| **L1** | `server` | The checked language, its limits, `scripts check` for the language | S9 | The 20 programs and the random ones stay within the limits. A forbidden operator is reported with its line |
+| L2 | `server` | Scripts as an effect of triggers, the first functions, later runs, memory, switching one off, `scripts check` for functions and names, `scripts test`, `-scripts` | L1 | The bell on a private server. A script that fails halfway changes nothing. A wrong name is reported with its line |
 | L3 | `content` | The folder with licence and guide, scripts in the pack, both checks for pull requests | L2 | A pull request with a broken script turns red and names the line |
-| L4 | `content` | The four torches, with tests | L3 | **Light the last torch, and the gate opens** |
+| L4 | `content` | The four torches, with tests | L3 | **Put out the last torch, and the gate opens** |
 | L5 | `server` | 500 players, with a script at work in every tick | L4 | 99 of 100 ticks stay below 10 ms |
 
 The other four follow with their areas in step 4, each with the functions it needs.
 
-**Metrics:** runs, failures, refused runs, steps in a tick, runs that waited, time for all scripts of
-a tick. Names of scripts are only in the log.
+**Metrics:** runs, failures, refused runs, steps in a tick, runs that waited, time for all
+scripts of a tick. Names of scripts are only in the log.
 
 ## Smaller open points
 

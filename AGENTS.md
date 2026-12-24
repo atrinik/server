@@ -14,7 +14,7 @@
   generated packages; never duplicate schemas or hand-edit generated code.
 - `atrinik/content-toolkit` owns authored parsing/catalogs/compilation. Load
   only bounded versioned artifacts; do not parse classic source formats or
-  execute source scripts here. Content/media keep their individual licenses.
+  execute source scripts here, except checked Starlark (below). Content/media keep their individual licenses.
 - Client/editor/renderer own presentation and authoring. The operator's
   deployment owns runtime state, locks and supervision (the `atrinik/atrinik`
   workspace wrapper that used to compose checkouts is retired). Do not
