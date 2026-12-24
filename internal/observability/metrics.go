@@ -117,7 +117,7 @@ var (
 func DefaultRegistry() *Registry {
 	descriptors := []Descriptor{
 		{Name: "atrinik_connections_total", Help: "Accepted connections", Unit: "connections", Kind: Counter, Labels: map[string][]string{"result": {"accepted", "rejected"}}},
-		{Name: "atrinik_connections_ended_total", Help: "Why accepted and refused connections ended", Unit: "connections", Kind: Counter, Labels: map[string][]string{"way": {"websocket"}, "reason": {"broken", "closed", "silence", "slow", "taken-over", "shutting-down", "server-full", "login-timeout", "bad-message", "too-many-messages", "internal-error"}}},
+		{Name: "atrinik_connections_ended_total", Help: "Why accepted and refused connections ended", Unit: "connections", Kind: Counter, Labels: map[string][]string{"way": {"websocket", "webtransport"}, "reason": {"broken", "closed", "silence", "slow", "taken-over", "shutting-down", "server-full", "login-timeout", "bad-message", "too-many-messages", "internal-error"}}},
 		{Name: "atrinik_logins_total", Help: "Logins with a password and returns with a token", Unit: "attempts", Kind: Counter, Labels: map[string][]string{"kind": {"password", "token"}, "result": {"accepted", "denied", "over-limit", "error"}}},
 		{Name: "atrinik_limits_reached_total", Help: "Limits that refused something", Unit: "refusals", Kind: Counter, Labels: map[string][]string{"limit": {"sockets", "connections", "connections-per-address", "waiting-per-address", "failed-logins-per-name", "failed-logins-per-address", "password-checks", "messages", "steps", "message-size", "bytes", "slow-browser", "piece-requests", "proxy-only", "page-downloads"}}},
 		{Name: "atrinik_packets_total", Help: "Validated protocol packets", Unit: "packets", Kind: Counter, Labels: map[string][]string{"direction": {"in", "out"}, "result": {"accepted", "rejected"}}},
@@ -131,6 +131,7 @@ func DefaultRegistry() *Registry {
 		{Name: "atrinik_pieces_listed_total", Help: "Pieces of the world that players were told of", Unit: "pieces", Kind: Counter},
 		{Name: "atrinik_piece_requests_total", Help: "Requests for pieces of the world", Unit: "requests", Kind: Counter, Labels: map[string][]string{"result": {"accepted", "not-found", "over-limit", "rejected"}}},
 		{Name: "atrinik_piece_bytes_total", Help: "Bytes of pieces that were sent", Unit: "bytes", Kind: Counter},
+		{Name: "atrinik_position_datagrams_dropped_total", Help: "Messages with positions left out because the network took no more", Unit: "messages", Kind: Counter},
 		{Name: "atrinik_queue_drops_total", Help: "Rejected bounded queue submissions", Unit: "commands", Kind: Counter, Labels: map[string][]string{"queue": {"simulation", "storage", "telemetry"}}},
 		{Name: "atrinik_map_loads_total", Help: "Map load outcomes", Unit: "maps", Kind: Counter, Labels: map[string][]string{"result": {"accepted", "rejected"}}},
 		{Name: "atrinik_saves_total", Help: "Persistence outcomes", Unit: "transactions", Kind: Counter, Labels: map[string][]string{"result": {"committed", "rolled-back"}}},

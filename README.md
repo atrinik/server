@@ -104,13 +104,25 @@ It says where you are, and fetches the pieces of the world around you. Then type
 Meanwhile the client says which other players come into sight, walk past, stop and go. Start it
 twice, with two accounts, to see that.
 
+Like a browser it takes WebTransport if that works. `-way websocket` or `-way webtransport` choose one,
+and after each walk it says how long the server's answers took.
+
 The client is for trying things only and is not part of a release.
 
 ## Connections
 
 The messages are those of
 [`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.34.0/spec/play.md) in
-`atrinik/protocol`, over a WebSocket at `/v1/play`.
+`atrinik/protocol`, over WebTransport or a WebSocket at `/v1/play`.
+
+- **WebTransport** is HTTP/3 over UDP, on the port with the same number. Positions and steps go as datagrams, so a
+  lost packet holds nothing up. Everything else goes over the one stream that the browser opens right after it has
+  connected, with each message's length in front.
+  `/v1/info` has `webtransport` if it is offered; if the server made the certificate itself, with the
+  SHA-256 `certificate_sha256` of the one in use and of the next one. The server makes such a certificate only
+  without `-certificate`, for this computer alone, and replaces it every 5 days. Browsers accept 14 days at most.
+- **A WebSocket** carries the same messages for browsers that UDP does not reach. Behind a proxy it is the only way.
+  `-webtransport=false` turns the other one off.
 
 - **Only this computer can connect** unless the server has a certificate, or the address of a
   web proxy that has one. Passwords never cross a network unprotected.

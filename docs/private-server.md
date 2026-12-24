@@ -11,7 +11,7 @@ is for one computer with Linux; the server also runs on Windows. For a first try
 | A computer that stays on, and that the internet can reach | It runs the server |
 | A name for it, such as `play.example.org` | Certificates are for names. The name's DNS record must lead to that computer |
 | A certificate for the name | Browsers and this server refuse to send passwords without one |
-| Port 443 open to that computer for **TCP and UDP** | In the firewall and, at home, as port forwarding in the router. Everything uses TCP today. UDP is for WebTransport, which comes next; without it players keep using TCP |
+| Port 443 open to that computer for **TCP and UDP** | In the firewall and, at home, as port forwarding in the router. The page uses TCP. The game uses UDP if it gets through (WebTransport), which stays smooth on a bad line, and TCP otherwise |
 
 Some internet providers share one address between customers (CGNAT). Then nobody can reach a
 server at home over IPv4, and it has to run somewhere else.
@@ -102,6 +102,12 @@ This also works while the server runs.
 - `-allow-origin` is what players see in the address bar, without anything after the name. With
   a port other than 443 it has that port, too: `https://play.example.org:8443`.
 - `-art-release` is the content release of the world and the art.
+- UDP needs no setting: it uses the port with the same number. If something else has that port, the server does not start; `-webtransport=false`
+  does without.
+
+At the start Linux may say `failed to sufficiently increase receive buffer size`. That does no harm with a few
+friends. To give the server more room, put `net.core.rmem_max=7500000` and
+`net.core.wmem_max=7500000` into `/etc/sysctl.d/atrinik.conf` and run `sudo sysctl --system`.
 
 Ports below 1024 need a permission on Linux. As a service, `/etc/systemd/system/atrinik.service`:
 
@@ -157,7 +163,7 @@ The proxy must
 - pass on `Host` unchanged, or the page and the pieces of the world are refused (403);
 - write the player's address into `X-Forwarded-For` itself. One that passes on what the browser wrote there lets
   players get around the limits;
-- pass on WebSockets.
+- pass on WebSockets. The game only uses those behind a proxy, so UDP need not be open.
 
 Caddy does all of that by itself:
 
@@ -190,6 +196,7 @@ location / {
 | The page shows, but logging in fails at once | `server=` in the link is not `wss://`, the page's name and `/v1/play` |
 | "Client sent an HTTP request to an HTTPS server" | The link has a port, but starts with `http://` instead of `https://` |
 | The proxy answers 502 | `-proxy` is not the address the proxy connects from; the log says `proxy.stranger` |
+| It works, but stutters now and then | UDP may be blocked, so that a lost packet holds up all that follow. Open port 443 for UDP too, in the firewall and the router |
 | Everything is refused with 400 behind a proxy | It does not send `X-Forwarded-For`; the log says `proxy.no-address` |
 
 `./atrinik-server config` with the same settings shows what is in force.

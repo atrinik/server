@@ -3,6 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
 	"strings"
@@ -10,10 +13,13 @@ import (
 	"time"
 
 	"github.com/atrinik/server/internal/accounts"
+	"github.com/atrinik/server/internal/certificate"
 	"github.com/atrinik/server/internal/game"
 	"github.com/atrinik/server/internal/observability"
 	"github.com/atrinik/server/internal/playserver"
 	"github.com/atrinik/server/internal/world"
+	"github.com/quic-go/quic-go"
+	"github.com/quic-go/quic-go/http3"
 )
 
 // The real accounts, the real server and the real client together.
@@ -43,10 +49,19 @@ func TestLogInCutTheLineAndComeBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	address := listener.Addr().String()
+	packets, err := net.ListenPacket("udp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own, err := certificate.NewOwn()
+	if err != nil {
+		t.Fatal(err)
+	}
 	running := game.New(game.Options{World: town})
 	go running.Run(t.Context())
 	server := playserver.New(playserver.Options{
 		Accounts: store, World: town, Game: running, Logger: logger, Metrics: observability.DefaultRegistry(), Origins: []string{"http://" + address},
+		WebTransport: &playserver.WebTransport{Certificate: own.Get, Fingerprints: own.Fingerprints},
 		Limits: playserver.Limits{
 			Connections: 10, ConnectionsPerAddress: 10, WaitingPerAddress: 10, FailedLoginsPerName: 5, FailedLoginsPerSource: 20,
 			MessageBytes: 4096, MessagesPerSecond: 20, MessageBurst: 40, StepsPerSecond: 40, StepBurst: 80, Login: 10 * time.Second, Silence: 10 * time.Second,
@@ -55,12 +70,18 @@ func TestLogInCutTheLineAndComeBack(t *testing.T) {
 		},
 	})
 	served := make(chan error, 1)
-	go func() { served <- server.Serve(listener) }()
+	go func() { served <- server.Serve(listener, packets) }()
 
 	try := func(input string, arguments ...string) (string, error) {
 		var output bytes.Buffer
 		err := run(append([]string{"-server", "ws://" + address + playserver.Path}, arguments...), strings.NewReader(input), &output, &output)
 		return output.String(), err
+	}
+	for _, way := range []string{overSocket, overTransport} {
+		output, err := try("a long password\ncut\nback\nback\nquit\n", "-name", "Someone", "-way", way)
+		if err != nil || strings.Count(output, "Back again") != 2 {
+			t.Fatal(way, output, err)
+		}
 	}
 	output, err := try("a long password\ncut\nback\nback\nquit\n", "-name", "Someone")
 	if err != nil || strings.Count(output, "Back again") != 2 ||
@@ -77,11 +98,22 @@ func TestLogInCutTheLineAndComeBack(t *testing.T) {
 		t.Fatal(output, err)
 	}
 	// Also over a slow line. After an exit to another plane a browser knows the
-	// tiles there only later, so that is left out.
+	// tiles there only later, so corrections there do not count.
 	slow := delay(t, address, 60*time.Millisecond)
 	late, err := try("a long password\ngo 36 1657\ngo 36 1651\ngo 36 1657\nquit\n", "-name", "slow", "-server", "ws://"+slow+playserver.Path, "-origin", "http://"+address)
 	for _, output := range []string{output, late} {
-		if clean := strings.Count(output, "corrected 0 of them"); err != nil || clean < 3 || clean != strings.Count(output, "corrected ") {
+		clean, corrected := 0, 0
+		for line := range strings.Lines(output) {
+			// A step can be on its way while an exit leads to another plane.
+			if strings.Contains(line, "corrected ") && !strings.Contains(line, "An exit took you along") {
+				if strings.Contains(line, "corrected 0 of them") {
+					clean++
+				} else {
+					corrected++
+				}
+			}
+		}
+		if err != nil || clean < 3 || corrected > 0 {
 			t.Fatal(output, err)
 		}
 	}
@@ -117,6 +149,34 @@ func TestLogInCutTheLineAndComeBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := <-served; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTrustOnlyTheAnnouncedCertificate(t *testing.T) {
+	t.Parallel()
+	own, err := certificate.NewOwn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := quic.ListenAddr("127.0.0.2:0", &tls.Config{GetCertificate: own.Get, NextProtos: []string{http3.NextProtoH3}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	address := listener.Addr().String()
+	announced := own.Fingerprints()
+	known := []string{hex.EncodeToString(announced[1][:]), hex.EncodeToString(announced[0][:])}
+	trusted, err := trustOnly(t.Context(), address, known)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := quic.DialAddr(t.Context(), address, trusted, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.CloseWithError(0, "")
+	if _, err := trustOnly(t.Context(), address, known[:1]); !errors.Is(err, errOtherCertificate) {
 		t.Fatal(err)
 	}
 }

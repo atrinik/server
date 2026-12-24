@@ -22,7 +22,6 @@ import (
 	playv1alpha1 "github.com/atrinik/protocol/gen/go/atrinik/play/v1alpha1"
 	"github.com/atrinik/protocol/play"
 	"github.com/atrinik/server/internal/passwordinput"
-	"github.com/coder/websocket"
 	"github.com/seraphinastudios/tilewright-world/go/twpiece"
 	"golang.org/x/sync/errgroup"
 )
@@ -41,12 +40,13 @@ func run(arguments []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	flags.SetOutput(stderr)
 	server := flags.String("server", "ws://127.0.0.1:13327/v1/play", "server address")
 	origin := flags.String("origin", "", "page to claim to be (default: the server's own address)")
+	way := flags.String("way", "", "websocket or webtransport (default: WebTransport if it works, as browsers do)")
 	name := flags.String("name", "", "account name")
 	if err := flags.Parse(arguments); err != nil {
 		return err
 	}
-	if *name == "" || flags.NArg() != 0 {
-		return errors.New("usage: play-client -name NAME [-server ADDRESS] [-origin PAGE]")
+	if *name == "" || flags.NArg() != 0 || *way != "" && *way != overSocket && *way != overTransport {
+		return errors.New("usage: play-client -name NAME [-server ADDRESS] [-origin PAGE] [-way websocket|webtransport]")
 	}
 	address, err := url.Parse(*server)
 	if err != nil || (address.Scheme != "wss" && address.Scheme != "ws") {
@@ -68,7 +68,7 @@ func run(arguments []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	pieces := *address
 	pieces.Scheme = "http" + strings.TrimPrefix(address.Scheme, "ws")
 	pieces.Path, pieces.RawQuery = "/v1/pieces/", ""
-	client := &client{address: address.String(), pieces: pieces.String(), origin: *origin, output: stdout, kept: make(map[twpiece.Name]*twpiece.Piece)}
+	client := &client{way: *way, address: address.String(), pieces: pieces.String(), origin: *origin, output: stdout, kept: make(map[twpiece.Name]*twpiece.Piece)}
 	defer client.cut()
 	if err := client.enter(&playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Login{
 		Login: &playv1alpha1.Login{Name: *name, Password: password}}}); err != nil {
@@ -139,11 +139,11 @@ func (locked *lockedWriter) Write(data []byte) (int, error) {
 }
 
 type client struct {
-	address, pieces, origin string
-	output                  io.Writer
-	token                   []byte
-	socket                  *websocket.Conn
-	ended                   chan struct{}
+	way, address, pieces, origin string
+	output                       io.Writer
+	token                        []byte
+	line                         line
+	ended                        chan struct{}
 
 	// kept is what the browser's cache would hold.
 	kept map[twpiece.Name]*twpiece.Piece
@@ -260,10 +260,10 @@ func (client *client) get(ctx context.Context, browser *http.Client, name twpiec
 
 // cut ends the connection without a word, as a lost network does.
 func (client *client) cut() {
-	if client.socket != nil {
-		_ = client.socket.CloseNow()
+	if client.line != nil {
+		client.line.cut()
 		<-client.ended
-		client.socket = nil
+		client.line = nil
 	}
 }
 
@@ -272,37 +272,33 @@ func (client *client) enter(way *playv1alpha1.ClientMessage) error {
 	client.cut()
 	ctx, cancel := context.WithTimeout(context.Background(), patience)
 	defer cancel()
-	socket, response, err := websocket.Dial(ctx, client.address, &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {client.origin}}})
+	line, err := client.connect(ctx)
 	if err != nil {
-		if response != nil && response.StatusCode == http.StatusForbidden {
-			return errors.New("the server does not let this page connect; see its -allow-origin")
-		}
-		return errors.New("the server cannot be reached")
+		return err
 	}
-	socket.SetReadLimit(play.MaximumServerMessageBytes)
 	entered, hasWorld := false, false
 	client.forget()
 	defer func() {
 		if !entered {
-			_ = socket.CloseNow()
+			line.cut()
 		}
 	}()
-	if err := write(ctx, socket, &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Hello{Hello: &playv1alpha1.ClientHello{
+	if err := write(ctx, line, &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Hello{Hello: &playv1alpha1.ClientHello{
 		Features: []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING}}}}); err != nil {
 		return err
 	}
 	for !entered {
-		message, err := read(ctx, socket)
+		message, err := read(ctx, line)
 		if err != nil {
 			return err
 		}
 		switch kind := message.GetMessage().(type) {
 		case *playv1alpha1.ServerMessage_Hello:
 			hasWorld = slices.Contains(kind.Hello.GetFeatures(), playv1alpha1.Feature_FEATURE_WORLD)
-			err = write(ctx, socket, way)
+			err = write(ctx, line, way)
 		case *playv1alpha1.ServerMessage_LoggedIn:
 			client.token = kind.LoggedIn.GetToken()
-			err = write(ctx, socket, &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_TokenReceived{TokenReceived: &playv1alpha1.TokenReceived{}}})
+			err = write(ctx, line, &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_TokenReceived{TokenReceived: &playv1alpha1.TokenReceived{}}})
 			entered = err == nil && !hasWorld
 		case *playv1alpha1.ServerMessage_Sight:
 			client.hear(message)
@@ -314,25 +310,25 @@ func (client *client) enter(way *playv1alpha1.ClientMessage) error {
 			return fmt.Errorf("refused: %s", kind.LoginRefused.GetReason())
 		default:
 			client.hear(message)
-			err = answer(ctx, socket, message)
+			err = answer(ctx, line, message)
 		}
 		if err != nil {
 			return err
 		}
 	}
-	client.socket, client.ended = socket, make(chan struct{})
-	go client.stay(socket, client.ended)
+	client.line, client.ended = line, make(chan struct{})
+	go client.stay(line, client.ended)
 	return nil
 }
 
 // stay takes in what the server says until the connection ends.
-func (client *client) stay(socket *websocket.Conn, ended chan struct{}) {
+func (client *client) stay(line line, ended chan struct{}) {
 	defer close(ended)
 	for {
-		message, err := read(context.Background(), socket)
+		message, err := read(context.Background(), line)
 		if err == nil {
 			client.hear(message)
-			err = answer(context.Background(), socket, message)
+			err = answer(context.Background(), line, message)
 		}
 		if err != nil {
 			if goodbye := new(goodbyeError); errors.As(err, &goodbye) {
@@ -349,34 +345,34 @@ func (goodbye *goodbyeError) Error() string {
 	return fmt.Sprintf("the server said goodbye: %s", goodbye.reason)
 }
 
-func answer(ctx context.Context, socket *websocket.Conn, message *playv1alpha1.ServerMessage) error {
+func answer(ctx context.Context, line line, message *playv1alpha1.ServerMessage) error {
 	switch kind := message.GetMessage().(type) {
 	case *playv1alpha1.ServerMessage_AliveCheck:
-		return write(ctx, socket, &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Alive{Alive: &playv1alpha1.Alive{Number: kind.AliveCheck.GetNumber()}}})
+		return write(ctx, line, &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Alive{Alive: &playv1alpha1.Alive{Number: kind.AliveCheck.GetNumber()}}})
 	case *playv1alpha1.ServerMessage_Goodbye:
 		return &goodbyeError{kind.Goodbye.GetReason()}
 	}
 	return nil
 }
 
-func write(ctx context.Context, socket *websocket.Conn, message *playv1alpha1.ClientMessage) error {
+func write(ctx context.Context, line line, message *playv1alpha1.ClientMessage) error {
 	data, err := play.EncodeClient(message, play.MinimumClientMessageBytes)
 	if err != nil {
 		return err
 	}
-	if err := socket.Write(ctx, websocket.MessageBinary, data); err != nil {
-		return errors.New("the connection broke")
+	if err := line.write(ctx, data, play.IsLatestFromClient(message)); err != nil {
+		return errBroke
 	}
 	return nil
 }
 
-func read(ctx context.Context, socket *websocket.Conn) (*playv1alpha1.ServerMessage, error) {
-	kind, data, err := socket.Read(ctx)
-	if err != nil {
-		return nil, errors.New("the connection broke")
+func read(ctx context.Context, line line) (*playv1alpha1.ServerMessage, error) {
+	data, err := line.read(ctx)
+	if errors.Is(err, play.ErrMalformed) {
+		return nil, err
 	}
-	if kind != websocket.MessageBinary {
-		return nil, play.ErrMalformed
+	if err != nil {
+		return nil, errBroke
 	}
 	return play.DecodeServer(data)
 }

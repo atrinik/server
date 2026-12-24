@@ -3,9 +3,9 @@
 Status: design for step 2 of the
 [server roadmap](https://github.com/atrinik/classic/issues/684), 2026-12-23.
 Built so far: the messages in `atrinik/protocol`, and in this repository login and connection,
-the pieces of the world, walking with doors, barriers and exits, other players in sight, what a
-[private server](../docs/private-server.md) needs except WebTransport, and the measurement with
-500 simulated players.
+the pieces of the world, walking with doors, barriers and exits, other players in sight,
+what a [private server](../docs/private-server.md) needs, the server's part of WebTransport, and
+the measurement with 500 simulated players.
 
 At the end of step 2, two people walk through Brynknot together in their browsers,
 on a private server. This document says how the browser talks to the server, how the
@@ -162,6 +162,31 @@ newest it has for that thing, ordered ones included, and one for a thing it does
 
 The browser tries WebTransport first and changes to WebSocket if there is no answer
 within 3 seconds. It remembers that for the rest of the visit.
+
+Settled when it was built:
+
+- The browser opens the one stream, in both directions, and sends its hello on it at once. The server cuts a
+  connection that has none 5 seconds after the handshake.
+- A message of one kind in the place of the other ends the connection. One that is not known is ignored, as on a WebSocket.
+- After a goodbye the server ends its side of the stream, and the page closes the connection.
+- `/v1/info` has `"webtransport": {"certificate_sha256": [...]}`: the certificate in use and the next one, in hexadecimal digits.
+  The list is missing with an ordinary certificate, and all of it if there is no WebTransport. A page asks again before
+  each connection, because the server may have been started anew.
+- For `localhost`, Chrome uses only `::1` for WebTransport and Firefox only `127.0.0.1`. So a server for its own
+  computer has the UDP port at both.
+
+Compared on one computer, with 25 ms ± 3 ms of delay in each direction. Two players walked for 55 seconds in each
+case. "Late" is an answer to a step that came more than 100 ms after the fastest one:
+
+| Packets lost each way | Late over WebSocket | Late over WebTransport | Slowest: WebSocket, WebTransport |
+| --- | --- | --- | --- |
+| none | 0 of 1,986 | 0 of 1,980 | 0.11 s, 0.11 s |
+| 1 % | 2.0 % | 0.3 % | 0.24 s, 0.20 s |
+| 2 % | 22 % | 0.7 % | 0.44 s, 0.20 s |
+| 5 % | 39 % | 2.3 % | 0.56 s, 0.28 s |
+
+The two players on a WebSocket differed much: with 2 %, 5 % of the one's answers were late and 41 % of the other's. After a long
+pause the steps that waited arrive together, and answers stay late until the player stands still.
 
 ### What hosting needs
 

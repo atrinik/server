@@ -90,10 +90,15 @@ func testWorld(t *testing.T) *world.World {
 
 type harness struct {
 	*testing.T
-	server  *Server
-	address string
-	log     *lockedBuffer
-	fake    *fakeAccounts
+	server     *Server
+	address    string
+	udpAddress string // of WebTransport
+	way        string
+	relay      *relay // for WebTransport, if there is one
+	window     uint64 // of its streams, if not the usual one
+	deaf       bool   // it never reads its stream
+	log        *lockedBuffer
+	fake       *fakeAccounts
 }
 
 func testLimits() Limits {
@@ -126,7 +131,7 @@ func startOn(t *testing.T, listener net.Listener, change func(*Limits)) *harness
 
 func startWith(t *testing.T, listener net.Listener, change func(*Options)) *harness {
 	t.Helper()
-	harness := &harness{T: t, log: &lockedBuffer{}, fake: &fakeAccounts{}}
+	harness := &harness{T: t, way: overSocket, log: &lockedBuffer{}, fake: &fakeAccounts{}}
 	logger, err := observability.NewLogger(harness.log, "json")
 	if err != nil {
 		t.Fatal(err)
@@ -135,10 +140,20 @@ func startWith(t *testing.T, listener net.Listener, change func(*Options)) *harn
 	go running.Run(t.Context())
 	options := Options{Accounts: harness.fake, World: testWorld(t), Game: running, ArtRelease: "v1.2.3", Limits: testLimits(), Origins: []string{testOrigin}, Logger: logger, Metrics: observability.DefaultRegistry()}
 	change(&options)
+	packets := offerWebTransport(t, listener, &options)
+	if packets != nil {
+		harness.udpAddress = packets.LocalAddr().String()
+	}
 	harness.server = New(options)
 	harness.address = listener.Addr().String()
 	served := make(chan error, 1)
-	go func() { served <- harness.server.Serve(listener) }()
+	go func() {
+		if packets == nil {
+			served <- harness.server.Serve(listener)
+			return
+		}
+		served <- harness.server.Serve(listener, packets)
+	}()
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), longTime)
 		defer cancel()
@@ -186,7 +201,9 @@ func (harness *harness) waitFor(what string, condition func() bool) {
 
 type browser struct {
 	*harness
-	socket *websocket.Conn
+	// One of these.
+	socket    *websocket.Conn
+	transport *transportClient
 }
 
 func (harness *harness) dial(origin string) (*websocket.Conn, *http.Response, error) {
@@ -201,12 +218,12 @@ func (harness *harness) dial(origin string) (*websocket.Conn, *http.Response, er
 
 func (harness *harness) connect() *browser {
 	harness.Helper()
-	socket, _, err := harness.dial(testOrigin)
+	browser, _, err := harness.dialAny(testOrigin)
 	if err != nil {
 		harness.Fatal(err)
 	}
-	harness.Cleanup(func() { _ = socket.CloseNow() })
-	return &browser{harness, socket}
+	harness.Cleanup(browser.cut)
+	return browser
 }
 
 func (harness *harness) greeted() *browser {
@@ -220,6 +237,9 @@ func (harness *harness) greeted() *browser {
 }
 
 func (browser *browser) sendBytes(kind websocket.MessageType, data []byte) error {
+	if browser.transport != nil {
+		return browser.transport.sendBytes(data)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), longTime)
 	defer cancel()
 	return browser.socket.Write(ctx, kind, data)
@@ -237,6 +257,9 @@ func (browser *browser) send(message *playv1alpha1.ClientMessage) {
 }
 
 func (browser *browser) read() (*playv1alpha1.ServerMessage, error) {
+	if browser.transport != nil {
+		return browser.transport.read()
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), longTime)
 	defer cancel()
 	_, data, err := browser.socket.Read(ctx)
@@ -255,10 +278,22 @@ func (browser *browser) next() *playv1alpha1.ServerMessage {
 			browser.Fatal(err)
 		}
 		if check := message.GetAliveCheck(); check != nil {
-			browser.send(alive(check.GetNumber()))
+			// After a goodbye, which may be the next message, nobody listens.
+			data, _ := play.EncodeClient(alive(check.GetNumber()), play.MinimumClientMessageBytes)
+			_ = browser.sendBytes(websocket.MessageBinary, data)
 			continue
 		}
 		return message
+	}
+}
+
+// ordered leaves out positions, which can come between any two messages.
+func (browser *browser) ordered() *playv1alpha1.ServerMessage {
+	browser.Helper()
+	for {
+		if message := browser.next(); message.GetPositions() == nil {
+			return message
+		}
 	}
 }
 
@@ -293,7 +328,7 @@ func (browser *browser) goodbye(reason playv1alpha1.Goodbye_Reason) {
 	if message.GetGoodbye() == nil || message.GetGoodbye().GetReason() != reason {
 		browser.Fatalf("want goodbye with %v, got %T with %v", reason, message.GetMessage(), message.GetGoodbye().GetReason())
 	}
-	if _, err := browser.read(); websocket.CloseStatus(err) != websocket.StatusNormalClosure {
+	if _, err := browser.read(); websocket.CloseStatus(err) != websocket.StatusNormalClosure && !errors.Is(err, io.EOF) {
 		browser.Fatal("not closed in order:", err)
 	}
 }
@@ -318,9 +353,10 @@ func alive(number uint32) *playv1alpha1.ClientMessage {
 	return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Alive{Alive: &playv1alpha1.Alive{Number: number}}}
 }
 
-func TestLoginCutAndComeBack(t *testing.T) {
-	t.Parallel()
-	harness := start(t, nil)
+func TestLoginCutAndComeBack(t *testing.T) { bothWays(t, testLoginCutAndComeBack) }
+
+func testLoginCutAndComeBack(t *testing.T, way string) {
+	harness := start(t, nil).over(way)
 	first := harness.connect()
 	first.send(hello(0, 7, 7, 9_999)) // Unknown features are no problem.
 	limits := first.next().GetHello().GetLimits()
@@ -329,7 +365,8 @@ func TestLoginCutAndComeBack(t *testing.T) {
 	}
 	token := first.login(" ONE ")
 	first.send(received())
-	_ = first.socket.CloseNow()
+	first.arrived(3)
+	first.cut()
 	harness.waitFor("the server notices the cut", func() bool { _, connected := harness.server.sessions.Count(); return connected == 0 })
 
 	second := harness.greeted()
@@ -361,12 +398,13 @@ func TestLoginCutAndComeBack(t *testing.T) {
 	third.goodbye(playv1alpha1.Goodbye_REASON_TAKEN_OVER)
 }
 
-func TestComingBackTooLate(t *testing.T) {
-	t.Parallel()
-	harness := start(t, func(limits *Limits) { limits.Resume = time.Second })
+func TestComingBackTooLate(t *testing.T) { bothWays(t, testComingBackTooLate) }
+
+func testComingBackTooLate(t *testing.T, way string) {
+	harness := start(t, func(limits *Limits) { limits.Resume = time.Second }).over(way)
 	browser := harness.greeted()
 	token := browser.login("one")
-	_ = browser.socket.CloseNow()
+	browser.cut()
 	harness.waitFor("the character leaves", func() bool { present, _ := harness.server.sessions.Count(); return present == 0 })
 	browser = harness.greeted()
 	browser.send(resume(token))
@@ -374,9 +412,10 @@ func TestComingBackTooLate(t *testing.T) {
 	browser.login("one")
 }
 
-func TestLoginElsewhereTakesOver(t *testing.T) {
-	t.Parallel()
-	harness := start(t, nil)
+func TestLoginElsewhereTakesOver(t *testing.T) { bothWays(t, testLoginElsewhereTakesOver) }
+
+func testLoginElsewhereTakesOver(t *testing.T, way string) {
+	harness := start(t, nil).over(way)
 	first := harness.greeted()
 	token := first.login("one")
 	other := harness.greeted()
@@ -396,9 +435,12 @@ func TestLoginElsewhereTakesOver(t *testing.T) {
 }
 
 func TestManyLoginsWithOneAccountAtOnce(t *testing.T) {
-	t.Parallel()
+	bothWays(t, testManyLoginsWithOneAccountAtOnce)
+}
+
+func testManyLoginsWithOneAccountAtOnce(t *testing.T, way string) {
 	// Attempts count as failed until they are checked.
-	harness := start(t, func(limits *Limits) { limits.FailedLoginsPerName, limits.FailedLoginsPerSource = 100, 100 })
+	harness := start(t, func(limits *Limits) { limits.FailedLoginsPerName, limits.FailedLoginsPerSource = 100, 100 }).over(way)
 	var browsers []*browser
 	for range 24 {
 		browsers = append(browsers, harness.greeted())
@@ -432,14 +474,15 @@ func TestManyLoginsWithOneAccountAtOnce(t *testing.T) {
 		t.Fatal(present, connected)
 	}
 	for _, browser := range browsers {
-		_ = browser.socket.CloseNow()
+		browser.cut()
 	}
 	wait.Wait()
 }
 
-func TestWrongPasswords(t *testing.T) {
-	t.Parallel()
-	harness := start(t, nil)
+func TestWrongPasswords(t *testing.T) { bothWays(t, testWrongPasswords) }
+
+func testWrongPasswords(t *testing.T, way string) {
+	harness := start(t, nil).over(way)
 	first, second := harness.greeted(), harness.greeted()
 	// Names that exist and names that do not get the same answers.
 	for _, name := range []string{"one", "nobody"} {
@@ -465,8 +508,11 @@ func TestWrongPasswords(t *testing.T) {
 }
 
 func TestFailedLoginsFromOneAddressAtOnce(t *testing.T) {
-	t.Parallel()
-	harness := start(t, nil)
+	bothWays(t, testFailedLoginsFromOneAddressAtOnce)
+}
+
+func testFailedLoginsFromOneAddressAtOnce(t *testing.T, way string) {
+	harness := start(t, nil).over(way)
 	begun := time.Now()
 	var denied, limited atomic.Int64
 	var wait sync.WaitGroup
@@ -513,9 +559,10 @@ func TestTroubleWithAccountsIsNoWrongPassword(t *testing.T) {
 	browser.login("one")
 }
 
-func TestBadMessages(t *testing.T) {
-	t.Parallel()
-	harness := start(t, nil)
+func TestBadMessages(t *testing.T) { bothWays(t, testBadMessages) }
+
+func testBadMessages(t *testing.T, way string) {
+	harness := start(t, nil).over(way)
 	bystander := harness.greeted()
 	bystander.login("three")
 	encode := func(message *playv1alpha1.ClientMessage) []byte {
@@ -554,6 +601,9 @@ func TestBadMessages(t *testing.T) {
 		"token received twice":        {"received", encode(received()), false},
 	} {
 		t.Run(name, func(t *testing.T) {
+			if test.text && way == overTransport {
+				t.Skip("there is no text")
+			}
 			own := *harness
 			own.T = t
 			browser := own.connect()
@@ -638,8 +688,9 @@ func TestFloods(t *testing.T) {
 	})
 }
 
-func TestTooManyConnections(t *testing.T) {
-	t.Parallel()
+func TestTooManyConnections(t *testing.T) { bothWays(t, testTooManyConnections) }
+
+func testTooManyConnections(t *testing.T, way string) {
 	for name, test := range map[string]struct {
 		change func(*Limits)
 		login  bool
@@ -651,7 +702,7 @@ func TestTooManyConnections(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			harness := start(t, test.change)
+			harness := start(t, test.change).over(way)
 			var browsers []*browser
 			for index := range 3 {
 				browser := harness.greeted()
@@ -665,7 +716,7 @@ func TestTooManyConnections(t *testing.T) {
 				t.Fatal("not counted")
 			}
 			if test.login {
-				_ = browsers[0].socket.CloseNow()
+				browsers[0].cut()
 				harness.waitFor("there is room", func() bool { return harness.server.connections.Count() == 2 })
 			} else {
 				browsers[0].login("one") // It no longer waits.
@@ -705,15 +756,16 @@ func isTimeout(err error) bool {
 	return errors.As(err, &timeout) && timeout.Timeout()
 }
 
-func TestTimes(t *testing.T) {
-	t.Parallel()
+func TestTimes(t *testing.T) { bothWays(t, testTimes) }
+
+func testTimes(t *testing.T, way string) {
 	t.Run("no hello", func(t *testing.T) {
 		t.Parallel()
-		start(t, func(limits *Limits) { limits.Login = time.Second }).connect().goodbye(playv1alpha1.Goodbye_REASON_LOGIN_TIMEOUT)
+		start(t, func(limits *Limits) { limits.Login = time.Second }).over(way).connect().goodbye(playv1alpha1.Goodbye_REASON_LOGIN_TIMEOUT)
 	})
 	t.Run("no login", func(t *testing.T) {
 		t.Parallel()
-		harness := start(t, func(limits *Limits) { limits.Login = time.Second })
+		harness := start(t, func(limits *Limits) { limits.Login = time.Second }).over(way)
 		browser, player := harness.greeted(), harness.greeted()
 		player.login("one")
 		browser.goodbye(playv1alpha1.Goodbye_REASON_LOGIN_TIMEOUT)
@@ -721,7 +773,7 @@ func TestTimes(t *testing.T) {
 	})
 	t.Run("silence", func(t *testing.T) {
 		t.Parallel()
-		harness := start(t, func(limits *Limits) { limits.Silence, limits.AliveEvery = time.Second, 200*time.Millisecond })
+		harness := start(t, func(limits *Limits) { limits.Silence, limits.AliveEvery = time.Second, 200*time.Millisecond }).over(way)
 		quiet, answering := harness.greeted(), harness.greeted()
 		quiet.login("one")
 		answering.login("two")
@@ -756,13 +808,14 @@ func TestTimes(t *testing.T) {
 	})
 }
 
-func TestOnlyKnownPagesMayConnect(t *testing.T) {
-	t.Parallel()
-	harness := start(t, nil)
+func TestOnlyKnownPagesMayConnect(t *testing.T) { bothWays(t, testOnlyKnownPagesMayConnect) }
+
+func testOnlyKnownPagesMayConnect(t *testing.T, way string) {
+	harness := start(t, nil).over(way)
 	for _, origin := range []string{"", "null", "http://other.example", "https://page.example", "http://page.example:81", "http://page.example.evil.example", "http://" + harness.address} {
-		socket, response, err := harness.dial(origin)
+		browser, response, err := harness.dialAny(origin)
 		if err == nil {
-			_ = socket.CloseNow()
+			browser.cut()
 			t.Fatalf("%q may connect", origin)
 		}
 		if response == nil || response.StatusCode != http.StatusForbidden {
@@ -791,11 +844,30 @@ func TestRefusesToListenForOthers(t *testing.T) {
 	if err := New(Options{Limits: testLimits(), Metrics: observability.DefaultRegistry()}).Serve(listener); err == nil {
 		t.Fatal("listens without encryption for other computers")
 	}
+	// Not even with WebTransport, which is always encrypted: anybody could
+	// have made its certificate.
+	own, err := ownCertificate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	here := listen(t, "127.0.0.1:0")
+	defer here.Close()
+	packets, err := net.ListenPacket("udp", "0.0.0.0:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer packets.Close()
+	for _, webTransport := range []*WebTransport{nil, {Certificate: own.Get, Fingerprints: own.Fingerprints}} {
+		if err := New(Options{Limits: testLimits(), WebTransport: webTransport, Metrics: observability.DefaultRegistry()}).Serve(here, packets); err == nil {
+			t.Fatal("listens for other computers")
+		}
+	}
 }
 
-func TestShutdown(t *testing.T) {
-	t.Parallel()
-	harness := start(t, nil)
+func TestShutdown(t *testing.T) { bothWays(t, testShutdown) }
+
+func testShutdown(t *testing.T, way string) {
+	harness := start(t, nil).over(way)
 	playing, waiting, checking := harness.greeted(), harness.greeted(), harness.greeted()
 	playing.login("one")
 	checking.send(login("slow", testPassword)) // Its password check never ends by itself.
@@ -805,7 +877,7 @@ func TestShutdown(t *testing.T) {
 	if err := harness.server.StopAdmission(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := harness.dial(testOrigin); err == nil {
+	if _, _, err := harness.dialAny(testOrigin); err == nil {
 		t.Fatal("still open")
 	}
 	drained := make(chan error, 1)
@@ -817,9 +889,10 @@ func TestShutdown(t *testing.T) {
 	}
 }
 
-func TestSecretsStayInside(t *testing.T) {
-	t.Parallel()
-	harness := start(t, nil)
+func TestSecretsStayInside(t *testing.T) { bothWays(t, testSecretsStayInside) }
+
+func testSecretsStayInside(t *testing.T, way string) {
+	harness := start(t, nil).over(way)
 	first := harness.greeted()
 	token := first.login("one")
 	second := harness.greeted()
@@ -856,12 +929,13 @@ func TestChurn(t *testing.T) {
 			wait.Go(func() {
 				var token []byte
 				for round := range 25 {
-					socket, _, err := harness.dial(testOrigin)
+					harness := *harness
+					harness.way = []string{overSocket, overTransport}[(worker+round/2)%2]
+					browser, _, err := harness.dialAny(testOrigin)
 					if err != nil {
 						t.Error(err)
 						return
 					}
-					browser := &browser{harness, socket}
 					way := login([]string{"one", "two", "three", "nobody"}[(worker+round)%4], testPassword)
 					if token != nil && round%2 == 1 {
 						way = resume(token)
@@ -876,9 +950,9 @@ func TestChurn(t *testing.T) {
 						}
 					}
 					if round%3 == 0 {
-						_ = socket.Close(websocket.StatusNormalClosure, "")
+						browser.close()
 					}
-					_ = socket.CloseNow()
+					browser.cut()
 				}
 			})
 		}

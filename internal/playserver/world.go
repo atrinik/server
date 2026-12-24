@@ -52,9 +52,30 @@ func (server *Server) serveInfo(response http.ResponseWriter, request *http.Requ
 	}
 	response.Header().Set("Content-Type", "application/json")
 	response.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(response).Encode(struct {
-		ArtRelease string `json:"art_release,omitempty"`
-	}{server.options.ArtRelease})
+	info := info{ArtRelease: server.options.ArtRelease}
+	if offered := server.options.WebTransport; offered != nil {
+		info.WebTransport = &webTransportInfo{}
+		if offered.Fingerprints != nil {
+			for _, fingerprint := range offered.Fingerprints() {
+				info.WebTransport.CertificateSHA256 = append(info.WebTransport.CertificateSHA256, hex.EncodeToString(fingerprint[:]))
+			}
+		}
+	}
+	_ = json.NewEncoder(response).Encode(info)
+}
+
+// info is the answer at InfoPath.
+type info struct {
+	ArtRelease string `json:"art_release,omitempty"`
+	// WebTransport is there if the server offers it, at Path of its own address
+	// with https. A WebSocket is always offered.
+	WebTransport *webTransportInfo `json:"webtransport,omitempty"`
+}
+
+type webTransportInfo struct {
+	// CertificateSHA256 are the fingerprints that the page must give to the
+	// browser, in hex. Without them the browser trusts the certificate anyway.
+	CertificateSHA256 []string `json:"certificate_sha256,omitempty"`
 }
 
 // countRequest counts a request for a piece or a file of the page. It returns

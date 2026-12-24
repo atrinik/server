@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/netip"
 	"os"
 	"os/signal"
 	"syscall"
@@ -85,6 +86,7 @@ func parseConfig(arguments []string, stderr io.Writer) (config.Config, error) {
 		settings.Hosting.Proxies = append(settings.Hosting.Proxies, address)
 		return nil
 	})
+	flags.BoolVar(&settings.Hosting.WebTransport, "webtransport", settings.Hosting.WebTransport, "offer WebTransport, on the UDP port with the same number; never behind a proxy")
 	flags.StringVar(&settings.Hosting.Page, "page", "", "`folder` with the built web client, to serve it from here")
 	flags.Func("allow-origin", "`page` that may connect, such as https://play.example.org; repeat for more (default: this computer at the listener's port)", func(origin string) error {
 		play.AllowedOrigins = append(play.AllowedOrigins, origin)
@@ -249,6 +251,17 @@ func serve(ctx context.Context, arguments []string, stdout, stderr io.Writer) (f
 		}
 		getCertificate = files.Get
 	}
+	var webTransport *playserver.WebTransport
+	if hosting.OffersWebTransport() {
+		webTransport = &playserver.WebTransport{Certificate: getCertificate}
+		if files == nil {
+			own, err := certificate.NewOwn()
+			if err != nil {
+				return errors.New("no certificate could be made for WebTransport")
+			}
+			webTransport = &playserver.WebTransport{Certificate: own.Get, Fingerprints: own.Fingerprints}
+		}
+	}
 	places, err := world.Load(ctx, settings.World.Pack)
 	if err != nil {
 		return err
@@ -265,7 +278,7 @@ func serve(ctx context.Context, arguments []string, stdout, stderr io.Writer) (f
 	}})
 	server := playserver.New(playserver.Options{
 		Accounts: store, World: places, Game: world, ArtRelease: settings.World.ArtRelease, Origins: settings.Origins(), Logger: logger, Metrics: runtime.Metrics(),
-		Certificate: getCertificate, Proxies: hosting.ProxyAddresses(), Page: hosting.Page,
+		Certificate: getCertificate, WebTransport: webTransport, Proxies: hosting.ProxyAddresses(), Page: hosting.Page,
 		Limits: playserver.Limits{
 			Connections: play.MaxConnections, ConnectionsPerAddress: play.MaxPerAddress, WaitingPerAddress: play.MaxWaitingPerAddress,
 			FailedLoginsPerName: play.FailedLoginsPerName, FailedLoginsPerSource: play.FailedLoginsPerAddress,
@@ -300,7 +313,16 @@ func serve(ctx context.Context, arguments []string, stdout, stderr io.Writer) (f
 	if err != nil {
 		return errors.Join(errors.New("the listen address cannot be used"), store.Close())
 	}
+	var packets []net.PacketConn
+	if webTransport != nil {
+		if packets, err = listenPackets(listener.Addr()); err != nil {
+			return errors.Join(errors.New("the UDP port of the listen address cannot be used; without it, set -webtransport=false"), listener.Close(), store.Close())
+		}
+	}
 	if err := runtime.Start(ctx); err != nil {
+		for _, packets := range packets {
+			_ = packets.Close()
+		}
 		return errors.Join(err, listener.Close(), store.Close())
 	}
 	go func() {
@@ -315,7 +337,7 @@ func serve(ctx context.Context, arguments []string, stdout, stderr io.Writer) (f
 			"what the proxy and this server say to each other, passwords included, is not encrypted; the way between them must be private")
 	}
 	served := make(chan error, 1)
-	go func() { served <- server.Serve(listener) }()
+	go func() { served <- server.Serve(listener, packets...) }()
 	logger.Event(ctx, slog.LevelInfo, "lifecycle", "server.listening", "players can log in and walk around")
 	runtime.SetReady("players can walk around and see each other")
 	select {
@@ -325,4 +347,32 @@ func serve(ctx context.Context, arguments []string, stdout, stderr io.Writer) (f
 	shutdownContext, stop := context.WithTimeout(context.Background(), settings.ShutdownTimeout)
 	defer stop()
 	return errors.Join(failure, runtime.Shutdown(shutdownContext))
+}
+
+// listenPackets opens the UDP port with the same number. For this computer
+// alone it opens it for IPv4 and IPv6: of the two addresses of "localhost",
+// Chrome uses only ::1 for WebTransport and Firefox only 127.0.0.1.
+func listenPackets(address net.Addr) ([]net.PacketConn, error) {
+	first, err := net.ListenPacket("udp", address.String())
+	if err != nil {
+		return nil, err
+	}
+	all := []net.PacketConn{first}
+	listening, err := netip.ParseAddrPort(address.String())
+	if err != nil {
+		return all, nil
+	}
+	other := netip.IPv6Loopback()
+	switch listening.Addr() {
+	case netip.AddrFrom4([4]byte{127, 0, 0, 1}):
+	case netip.IPv6Loopback():
+		other = netip.AddrFrom4([4]byte{127, 0, 0, 1})
+	default:
+		return all, nil
+	}
+	// Without it, browsers that want this one use a WebSocket.
+	if second, err := net.ListenPacket("udp", netip.AddrPortFrom(other, listening.Port()).String()); err == nil {
+		all = append(all, second)
+	}
+	return all, nil
 }
