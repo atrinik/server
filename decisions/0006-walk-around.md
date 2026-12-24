@@ -89,7 +89,29 @@ checks and encoding, on one processor core:
 A tick may take 50 ms; the longest at 1000 players took 42 ms. Sending itself is not
 included.
 
-@@RESULTS@@
+**The finished server**, measured 2026-12-24 with `cmd/play-load`: the converted world, 500 players
+over WebSocket for 20 seconds a run, on a desktop computer that also ran the players. Each number is the lowest and
+the highest of all runs:
+
+| 500 players | Before row 10: p50 | p99 | Longest | Now: p50 | p99 | Longest |
+| --- | --- | --- | --- | --- | --- | --- |
+| Walking freely | 7.2 to 7.5 ms | 10.8 to 12.1 ms | 12.1 to 14.1 ms | 3.7 to 4.0 ms | 5.8 to 8.6 ms | 6.0 to 12.6 ms |
+| Walking on one spot | 30.5 to 31.0 ms | 39.7 to 43.2 ms | 42.1 to 50.8 ms | 5.8 to 6.1 ms | 7.4 to 15.3 ms | 8.0 to 20.2 ms |
+
+Before: 6 runs each. Now: 10 and 12 runs, one of each for a whole minute. So 99 of 100 ticks take
+at most 10 ms with 500 people walking in the world, and no tick came near 50 ms in a crowd.
+
+- One more run on one spot is left out: p99 44.8 ms, longest 52.6 ms. The PC was compiling and
+  testing meanwhile. Compiling beside another run on purpose gave p99 32.5 ms and
+  longest 49.1 ms. The server needs a processor core that nothing else takes from it.
+- 500 people who come back in the same tick make that tick take about 22 ms (before: 43 ms).
+- **1000 players are too many for one spot.** Walking freely, 99 of 100 ticks took up to 15 ms. On one
+  spot p50 was 42 ms and the longest 80 ms, with 60 of 198 ticks over 50 ms. Everybody is told about
+  everybody, so the work grows with the square of the crowd. Making that safe needs another
+  design, such as telling each player only of the nearest 200.
+- In a crowd of 500 each player is sent 186 kB/s; walking freely, 5 kB/s.
+- Not done yet: the run of 30 minutes under "What is measured". Memory stayed between 135 and 254 MB
+  for a minute. `go run ./cmd/play-load -pack world.twpack -time 30m` is that run.
 
 **Other numbers the design rests on**
 
