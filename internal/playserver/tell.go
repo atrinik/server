@@ -12,6 +12,7 @@ import (
 // tell passes on what the player is told.
 func (connection *connection) tell() *ending {
 	updates, err := connection.visit.Take()
+	connection.server.dropped.Add(uint64(connection.visit.TakeDropped()))
 	for index := range updates {
 		if end := connection.sendUpdate(&updates[index]); end != nil {
 			return end
@@ -93,15 +94,27 @@ func messages(update *game.Update) []*playv1alpha1.ServerMessage {
 }
 
 func others(others []game.Other) []*playv1alpha1.Moved {
+	// In a crowd these are most of the work, so they are made all at once.
 	moved := make([]*playv1alpha1.Moved, len(others))
-	for index, other := range others {
-		moved[index] = &playv1alpha1.Moved{Id: other.ID, Position: position(other.Position), Facing: uint32(other.Facing)}
+	all := make([]struct {
+		moved    playv1alpha1.Moved
+		position playv1alpha1.Position
+	}, len(others))
+	for index := range others {
+		other, one := &others[index], &all[index]
+		one.position.Level, one.position.X, one.position.Y = other.Position.Level, other.Position.X, other.Position.Y
+		one.moved.Id, one.moved.Position, one.moved.Facing = other.ID, &one.position, uint32(other.Facing)
+		moved[index] = &one.moved
 	}
 	return moved
 }
 
 func position(position world.Position) *playv1alpha1.Position {
 	return &playv1alpha1.Position{Level: position.Level, X: position.X, Y: position.Y}
+}
+
+func point(point game.Point) *playv1alpha1.Position {
+	return &playv1alpha1.Position{Level: point.Level, X: point.X, Y: point.Y}
 }
 
 func self(self *game.Self) *playv1alpha1.Self {
@@ -120,7 +133,7 @@ func sight(tick uint32, sight *game.Sight) *playv1alpha1.Sight {
 		// Players pass through each other, so no body is named. They have no
 		// names of their own yet, and the one for logging in is nobody's business.
 		message.Things = append(message.Things, &playv1alpha1.Thing{
-			Id: other.ID, Kind: playv1alpha1.Thing_KIND_PLAYER, Position: position(other.Position), Facing: uint32(other.Facing)})
+			Id: other.ID, Kind: playv1alpha1.Thing_KIND_PLAYER, Position: point(other.Position), Facing: uint32(other.Facing)})
 	}
 	message.Moved = append(message.Moved, others(sight.Moved)...)
 	for _, state := range sight.Tiles {

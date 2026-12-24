@@ -21,17 +21,20 @@ const (
 	apartTicks = 5 * ticksPerSecond
 )
 
-// Other is somebody else, or where they are now.
+// Other is somebody else, or where they are now. In a crowd there are very
+// many of these, so they are small and point to nothing.
 type Other struct {
 	ID       uint32
-	Position world.Position
+	Position Point
 	Facing   uint8
 }
+
+// Point is a position on the plane that the player is on.
+type Point struct{ Level, X, Y int32 }
 
 // other is what a player was told of somebody.
 type other struct {
 	character *character
-	id        uint32
 	seen      uint32 // the last tick in which they were in sight
 	// newest is what was said last. It is loose if only as a position, which
 	// may get lost.
@@ -57,9 +60,28 @@ func (game *Game) gather() {
 	for index, character := range game.characters {
 		character.index = index
 		character.inSight = character.inSight[:0]
+		game.noteTile(character)
 		at := areaOf(character)
 		game.areas[at] = append(game.areas[at], character)
 	}
+}
+
+// noteTile keeps what seeing and pushing need to know about the tile somebody
+// is on, because they ask for every pair.
+func (game *Game) noteTile(character *character) {
+	at := character.at.Tile()
+	cell := game.options.World.Level(character.plane, character.level).Cell(at.X, at.Y)
+	character.inWall, character.inRoom = cell.Opaque, cell.Hidden
+}
+
+// mayKnow says whether somebody may learn that two is where they are: not if
+// that is a hidden room that one has not found.
+func (game *Game) mayKnow(one, two *character) bool {
+	if !two.inRoom {
+		return true
+	}
+	at := two.at.Tile()
+	return game.options.World.IsKnown(two.plane, two.level, at.X, at.Y, one.found)
 }
 
 // near calls visit for everybody around who comes later in the list, so that
@@ -100,10 +122,10 @@ func (game *Game) push(one *character) {
 			return
 		}
 		x, y := float64(two.at.X-one.at.X), float64(two.at.Y-one.at.Y)
-		away := math.Hypot(x, y)
-		if away >= reach || !game.mayPush(one, two) {
+		if x*x+y*y >= reach*reach || !game.mayPush(one, two) {
 			return
 		}
+		away := math.Hypot(x, y)
 		if away == 0 {
 			// On one spot everybody goes another way. It must depend on nothing
 			// but who is there, or it would show how many players there are.
@@ -123,11 +145,7 @@ func (game *Game) push(one *character) {
 // pushed by somebody unseen would show that a secret passage or room is there.
 // No wall is thin enough to stand this close on both sides of it.
 func (game *Game) mayPush(one, two *character) bool {
-	grid := &sightGrid{game: game, plane: one.plane}
-	places, from, to := game.options.World, one.at.Tile(), two.at.Tile()
-	return !grid.isInWall(one) && !grid.isInWall(two) &&
-		places.IsKnown(one.plane, two.level, to.X, to.Y, one.found) &&
-		places.IsKnown(one.plane, one.level, from.X, from.Y, two.found)
+	return !one.inWall && !two.inWall && game.mayKnow(one, two) && game.mayKnow(two, one)
 }
 
 // plainGround is the ground for those who are pushed: a secret passage is as
@@ -136,7 +154,7 @@ type plainGround struct{ ground }
 
 func (plain *plainGround) WalkTile(x, y int64) walk.Tile {
 	tile := plain.ground.WalkTile(x, y)
-	tile.Solid = tile.Solid || plain.level.Cell(x, y).Opaque
+	tile.Solid = tile.Solid || plain.cells.Cell(plain.level, x, y).Opaque
 	return tile
 }
 
@@ -152,7 +170,7 @@ func (game *Game) standApart(character *character) {
 	}
 	character.apart++
 	level := game.options.World.Level(character.plane, character.level)
-	after, _ := game.pusher.Step(&plainGround{ground{game, level}}, character.at, int32(math.Round(x/most*127)), int32(math.Round(y/most*127)))
+	after, _ := game.pusher.Step(&plainGround{ground{game: game, level: level}}, character.at, int32(math.Round(x/most*127)), int32(math.Round(y/most*127)))
 	from, to := character.at.Tile(), after.Tile()
 	if from != to {
 		if abs(level.Cell(to.X, to.Y).Height-level.Cell(from.X, from.Y).Height) > MaximumStep {
@@ -166,6 +184,7 @@ func (game *Game) standApart(character *character) {
 	}
 	if after.X != character.at.X || after.Y != character.at.Y {
 		character.at, character.moved = after, true
+		game.noteTile(character)
 	}
 }
 
@@ -174,76 +193,131 @@ func abs(value int32) int32 { return max(value, -value) }
 // look finds out who sees whom. Two people see each other, or neither does,
 // except that nobody learns of a hidden room by seeing somebody in it.
 func (game *Game) look(one *character) {
-	grid := &sightGrid{game: game, plane: one.plane}
-	if grid.isInWall(one) {
+	if one.inWall {
 		return
 	}
-	places := game.options.World
-	from := one.at.Tile()
+	grid := game.gridOf(one.plane)
 	game.near(one, func(two *character) {
-		if one.visit == nil && two.visit == nil || abs(one.level-two.level) > sightLevels {
+		if one.visit == nil && two.visit == nil || abs(one.level-two.level) > sightLevels || two.inWall {
 			return
 		}
 		x, y := one.at.X-two.at.X, one.at.Y-two.at.Y
-		if x*x+y*y > (sightTiles*walk.UnitsPerTile)*(sightTiles*walk.UnitsPerTile) || grid.isInWall(two) ||
-			!sight.Clear(grid, sight.Point{Layer: one.level, X: one.at.X, Y: one.at.Y}, sight.Point{Layer: two.level, X: two.at.X, Y: two.at.Y}) {
+		if x*x+y*y > (sightTiles*walk.UnitsPerTile)*(sightTiles*walk.UnitsPerTile) || !grid.isFree(one, two) {
 			return
 		}
-		to := two.at.Tile()
-		if one.visit != nil && places.IsKnown(one.plane, two.level, to.X, to.Y, one.found) {
+		if one.visit != nil && game.mayKnow(one, two) {
 			one.inSight = append(one.inSight, two)
 		}
-		if two.visit != nil && places.IsKnown(one.plane, one.level, from.X, from.Y, two.found) {
+		if two.visit != nil && game.mayKnow(two, one) {
 			two.inSight = append(two.inSight, one)
 		}
 	})
 }
 
-// isInWall says whether somebody is in a secret passage. They see nobody and
-// nobody sees them, because that would show where the passage is.
-func (grid *sightGrid) isInWall(character *character) bool {
-	at := character.at.Tile()
-	return grid.cell(character.level, at.X, at.Y).Opaque
+// isFree says whether nothing is between two people.
+func (grid *sightGrid) isFree(one, two *character) bool {
+	if from, to := one.at.Tile(), two.at.Tile(); one.level == two.level &&
+		grid.lookup.IsClear(grid.at(one.level), min(from.X, to.X), min(from.Y, to.Y), max(from.X, to.X), max(from.Y, to.Y)) {
+		return true
+	}
+	return !grid.isStopped(one, two) &&
+		sight.Clear(grid, sight.Point{Layer: one.level, X: one.at.X, Y: one.at.Y}, sight.Point{Layer: two.level, X: two.at.X, Y: two.at.Y})
+}
+
+// isStopped looks at a few places on the line between two people. Most lines
+// lead through a wall, and this finds it sooner than following them. False
+// says nothing.
+func (grid *sightGrid) isStopped(one, two *character) bool {
+	const parts, tile = 8, 8 * walk.UnitsPerTile
+	levels := two.level - one.level
+	if abs(levels) > 1 {
+		return false
+	}
+	from, to := one.at.Tile(), two.at.Tile()
+	for _, part := range [...]int64{4, 2, 6, 1, 3, 5, 7} {
+		// In eighths of a unit, this is exact.
+		x, y := one.at.X*parts+(two.at.X-one.at.X)*part, one.at.Y*parts+(two.at.Y-one.at.Y)*part
+		if x%tile == 0 || y%tile == 0 {
+			continue // It is between two tiles, and may pass through either.
+		}
+		at := walk.TileXY{X: x >> 13, Y: y >> 13}
+		level := one.level
+		if levels != 0 && part == parts/2 {
+			// Here the line changes its level, and must not meet a floor.
+			if grid.cell(max(one.level, two.level), at.X, at.Y).Ground {
+				return true
+			}
+			continue
+		}
+		if part > parts/2 {
+			level = two.level
+		}
+		// The tiles that the two are on never count.
+		if grid.cell(level, at.X, at.Y).Opaque && (level != one.level || at != from) && (level != two.level || at != to) {
+			return true
+		}
+	}
+	return false
 }
 
 // tellOthers tells who came into sight, moved, and went out of sight.
 func (game *Game) tellOthers(character *character, update *Update) {
 	view := &character.view
+	// known has for everybody in the world, by index, which of view.others
+	// they are, counted from 1.
+	known := slices.Grow(game.known[:0], len(game.characters))[:len(game.characters)]
+	clear(known)
+	game.known = known
+	for index := range view.others {
+		// Whoever has left the world has an index that is not theirs any more.
+		if one := view.others[index].character; one.index < len(known) && game.characters[one.index] == one {
+			known[one.index] = int32(index + 1)
+		}
+	}
 	for _, one := range character.inSight {
-		if known := view.others[one]; known != nil {
-			known.seen = game.tick
+		if index := known[one.index]; index != 0 {
+			view.others[index-1].seen = game.tick
 			continue
 		}
 		if update.Sight != nil && len(update.Sight.Others) >= game.mostOthers {
 			continue // The rest follows in the next tick.
 		}
 		view.lastID++
-		now := Other{view.lastID, one.position(), one.facing}
-		known := &other{character: one, id: view.lastID, seen: game.tick, newest: now}
-		view.others[one] = known
-		view.inOrder = append(view.inOrder, known)
+		now := one.as(view.lastID)
+		view.others = append(view.others, other{character: one, seen: game.tick, newest: now})
 		update.sight().Others = append(update.sight().Others, now)
 	}
-	view.inOrder = slices.DeleteFunc(view.inOrder, func(known *other) bool {
-		if known.seen != game.tick {
-			if game.tick-known.seen <= lingerTicks || update.Sight != nil && len(update.Sight.Gone) >= game.mostOthers {
-				return false
-			}
-			update.sight().Gone = append(update.sight().Gone, known.id)
-			delete(view.others, known.character)
-			return true
-		}
+	moved, stay := game.moved[:0], 0
+	for index := range view.others {
+		known := &view.others[index]
 		one := known.character
-		now := Other{known.id, one.position(), one.facing}
-		inOrder := one.jumped || one.hasStopped()
-		switch {
-		case inOrder && (known.isLoose || now != known.newest) && (update.Sight == nil || len(update.Sight.Moved) < game.mostOthers):
+		if known.seen != game.tick {
+			if game.tick-known.seen > lingerTicks && (update.Sight == nil || len(update.Sight.Gone) < game.mostOthers) {
+				update.sight().Gone = append(update.sight().Gone, known.newest.ID)
+				continue
+			}
+		} else if now, inOrder := one.as(known.newest.ID), one.jumped || one.hasStopped(); inOrder && (known.isLoose || now != known.newest) &&
+			(update.Sight == nil || len(update.Sight.Moved) < game.mostOthers) {
 			known.newest, known.isLoose = now, false
 			update.sight().Moved = append(update.sight().Moved, now)
-		case now != known.newest:
+		} else if now != known.newest {
 			known.newest, known.isLoose = now, true
-			update.Moved = append(update.Moved, now)
+			moved = append(moved, now)
 		}
-		return false
-	})
+		if stay != index {
+			view.others[stay] = *known
+		}
+		stay++
+	}
+	clear(view.others[stay:])
+	view.others = view.others[:stay]
+	game.moved = moved
+	if len(moved) > 0 {
+		update.Moved = slices.Clone(moved)
+	}
+}
+
+// as says where the character is, under a number.
+func (character *character) as(id uint32) Other {
+	return Other{id, Point{character.level, int32(character.at.X), int32(character.at.Y)}, character.facing}
 }

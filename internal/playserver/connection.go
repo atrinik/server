@@ -243,7 +243,7 @@ func (connection *connection) readOne() (*playv1alpha1.ClientMessage, *ending) {
 	if err != nil {
 		return nil, connection.readFailed(err)
 	}
-	server.count("atrinik_packet_bytes_total", len(data), "direction", "in")
+	server.received.bytes.Add(uint64(len(data)))
 	message, err := play.DecodeClient(data, int(maximum))
 	isUsed, isAllowed := true, false
 	if message.GetSteps() != nil {
@@ -264,7 +264,8 @@ func (connection *connection) readOne() (*playv1alpha1.ClientMessage, *ending) {
 		}
 		return nil, endBadMessage
 	}
-	server.count("atrinik_packets_total", 1, "direction", "in", "result", "accepted")
+	server.received.packets.Add(1)
+	server.received.add(receivedKind(message), len(data))
 	connection.heard.Store(int64(time.Since(connection.started)))
 	if !isUsed {
 		return nil, nil
@@ -552,8 +553,9 @@ func (connection *connection) send(message *playv1alpha1.ServerMessage) *ending 
 		}
 		return endBroken
 	}
-	server.count("atrinik_packets_total", 1, "direction", "out", "result", "accepted")
-	server.count("atrinik_packet_bytes_total", len(data), "direction", "out")
+	server.sent.packets.Add(1)
+	server.sent.bytes.Add(uint64(len(data)))
+	server.sent.add(sentKind(message), len(data))
 	return nil
 }
 

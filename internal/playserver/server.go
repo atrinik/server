@@ -137,6 +137,9 @@ type Server struct {
 	// These are written to the log once.
 	stranger, silentProxy sync.Once
 
+	sent, received traffic
+	dropped        observability.Count
+
 	mu      sync.Mutex
 	stopped bool
 	running sync.WaitGroup
@@ -162,6 +165,9 @@ func New(options Options) *Server {
 		stopping:      make(chan struct{}),
 	}
 	server.base, server.abandon = context.WithCancel(context.Background())
+	server.sent = newTraffic(options.Metrics, "out", "sent", observability.SentKinds)
+	server.received = newTraffic(options.Metrics, "in", "received", observability.ReceivedKinds)
+	server.dropped, _ = options.Metrics.Count("atrinik_positions_dropped_total", nil)
 	var protocols http.Protocols
 	protocols.SetHTTP1(true)
 	server.http = &http.Server{
