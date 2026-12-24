@@ -41,8 +41,8 @@ walk:
 
 | What | Where (`overworld`) |
 | --- | --- |
-| Creatures for beginners | 47 rats, 18 frogs and 14 snakes, all level 1, on the first level of the sewers. A sewer plate is 7 tiles from the start |
-| The next step up | Slimes and oozes, level 1, on the second level down |
+| Creatures for beginners | 47 rats, 18 frogs and 14 snakes on the first level of the sewers, whose difficulty is 3. A sewer plate is 7 tiles from the start |
+| The next step up | 37 slimes and oozes in the south of the second level, difficulty 7 |
 | The quest's creatures | Three evil treants and three quickwoods, level 5, around 82,1643. The treant at 82,1646 has the stick. They attack only when attacked |
 | Melanye, who gives the quest | In the tavern, 30,1627 |
 | Goods | Conbran Strongfist, the smith, 22,1667 |
@@ -51,10 +51,14 @@ walk:
 | Priest and safe place | Conuld Burch at the altar of Elathiel, 49,1638 |
 
 A path search over this world, with doors that need no key open, found the whole way for a
-round body: 27 tiles from the start to Melanye, 64 to the treants and 64 back. The town also
-has the other end of everything: guards of level 60, a level 72 monster, and three oty of
-level 50 in the sewers, only one level below the start. A new player can meet those by
-accident, so the tuning row moves them or closes their way.
+round body: 27 tiles from the start to Melanye, 64 to the treants and 64 back. **Levels.**
+Most creatures in the sewers have no fixed level. The world gives a colour from green (easy)
+to purple (deadly), which means a random level that has this colour for the difficulty of
+the place. The table of colours is not in the content, so C3 adds it.
+
+**Dangers.** Three oty of level 50 stand on the first level of the sewers, and the rest of
+the second level, with its ghouls, has difficulty 60. A new player can walk into both, so
+the tuning row moves them or closes their way.
 
 **Why Melanye's stick.** One quest, one part, and yet every piece of a quest: talking with
 choices, a creature to beat, an item that only those on the quest find, bringing it back, a
@@ -62,18 +66,19 @@ reward. No script is involved. The other quests that start in Brynknot lead far 
 creatures of a much higher level.
 
 **Then the Deserted Island.** New characters of Classic start there, and its quest teaches
-how to play in five parts. It has no fighting and no trade, and three Python scripts that
-must become data: finding the lake, the mushroom cave, and filling, sawing and picking.
-Those are the first general **triggers**, so the island comes last. In Classic the boat then
-goes on to Incuna. Until step 4 has Incuna, it goes to the harbour of Brynknot, where Sam
-Goodberry already stands.
+how to play in five parts. It has no fighting and no trade, and five Python scripts that
+must become data: finding the lake, the mushroom cave (two), filling the barrel and sawing
+branches. Those are the first general **triggers**, so the island comes last. In Classic the
+boat then goes on to Incuna. Until step 4 has Incuna, it goes to the harbour of Brynknot,
+where Sam Goodberry already stands.
 
 ## Characters
 
 - **An account** is made with an invite code, a name and a password. `atrinik-server invite
   add` makes a code, for a number of accounts and days; the server stores only its hash. A
   wrong code is refused before the name is looked at, so only those with a code can find out
-  which login names exist.
+  which login names exist. Registering has the limits of failed logins, also when it
+  succeeds, because each new password costs work.
 - **An account has up to 16 characters**, as in Classic. After login the browser shows them
   with name, look, level and place, and the player picks one or makes a new one.
 - **A character** has a name and a look. Looks are Classic's: human, half-elf, dwarf and
@@ -81,18 +86,43 @@ Goodberry already stands.
   clothes.
 - **A character's name** is unique without regard to case, and is separate from the login
   name. It has 4 to 20 letters, digits, spaces, hyphens and apostrophes, which is Classic's
-  rule, so old names fit. A list of words in the settings can be refused. Characters from
-  step 2 have their login name; they get a new one at the next login.
+  rule, so old names fit. A list of words in the settings can be refused. These are plain
+  ASCII letters. A name starts and ends with a letter or digit and has no two spaces in a
+  row, so that none looks like another. Characters from step 2 have their login name; they
+  get a new one at the next login.
 - **What others see:** look, name, and how healthy someone is. Worn items do not change the
   look.
-- A new character starts on the island once that is built, before that at the altar in
-  Brynknot.
+- A new character starts on the island once that is built, before that where step 2 starts,
+  at 36,1651 in Brynknot.
+
+### Login, list, enter
+
+Several characters change what 0006 and `spec/play.md` say about login, where the token
+belongs to a character:
+
+1. `Login` opens the **account**. The server answers with the list of characters. `Arrived`
+   comes only after one has been entered.
+2. The token belongs to the account's one session, together with the character that is in
+   the world, or none. `Resume` leads back into the world with that character, or to the
+   list.
+3. An account has one session, and one character in the world. `Login` ends the earlier
+   token and connection of the whole account. If its character is still in the world,
+   entering it goes on where it stands. Entering another one first makes that one leave.
+4. A message to leave leads back to the list. Leaving takes 30 seconds if something has
+   attacked the character in the last 10; the player sees the time and can stop it.
+5. This feature is required. An older page gets `REASON_FEATURE_MISSING` and asks the player
+   to reload. All later features are optional.
+
+**Somebody whose connection breaks in a fight** stays in the world for the 30 seconds of
+0006, can be hit and can die, and does not strike. So neither closing the page nor leaving
+is a way out of a fight.
 
 ## Items
 
 An item is a **definition** from the world, a count, and only **what differs** from the
 definition: quality, condition, whether it is identified, curse, artifact, fuel, a name
-given by a player. Equal items form one stack.
+given by a player. Equal items form one stack. An item that is not identified never joins
+another, because a pair that does not stack would show that they differ.
 
 **Groups.** Every item belongs to one, by what it is used as. A magical sword is a weapon.
 
@@ -119,11 +149,14 @@ and spells are not items, as they are in Classic. They have lists of their own.
   except a technical one of 1,000 stacks.
 - A new character has one bag slot for each group. Quests can unlock more.
 - A bag makes the carried items of its group lighter. Ordinary bags fit any group; quivers
-  and pouches fit one and help more. A second bag lightens what is left. The numbers come
-  from the world, where bags of holding already count their contents as 85 to 30 %.
+  and pouches fit one and help more. A second bag lightens what is left. For bags of holding
+  the world has the numbers: they count their contents as 85 to 30 %. Quivers and pouches
+  have none, so C3 gives them some, shown to the owner.
 - Worn items keep their full weight, and so do the bags themselves.
 - Over the limit a character gets slower, down to half its speed at twice the limit. Beyond
-  that nothing can be picked up. Taking off a bag is always allowed.
+  that, or with 1,000 stacks, nothing can be picked up or bought. Rewards, gifts in a talk,
+  quest items and money always go in, so that a quest can always end. Taking off a bag is
+  always allowed.
 
 **What one can do:** pick up, drop, wear, take off, put a bag into a slot, use (eat, drink,
 read, light), and look at the details. Reach is 1.5 tiles, with nothing in between.
@@ -133,7 +166,8 @@ read, light), and look at the details. Reach is 1.5 tiles, with nothing in betwe
 - Chests stay as in Classic: they open in a window and can be locked or trapped. What is
   inside is made from the world's treasure lists.
 - The value of an item that is not identified is not told, nor its magic or curse. Its name
-  says only what everyone sees.
+  says only what everyone sees. Merchants buy such an item at the price of its plain
+  definition.
 
 ## Creatures
 
@@ -148,11 +182,15 @@ creature carries its loot from the beginning, by the treasure lists.
 3. Notice a player within their range and in line of sight. A rat notices at 3 tiles, a
    guard at 6. Some act only when attacked.
 4. Go to the target, stay in reach, strike.
-5. Give up when the target is out of sight for 5 seconds or they are 20 tiles from their
-   place. They walk back and heal.
+5. Give up when the target is out of sight for 5 seconds, they are 20 tiles from their
+   place, or they are hurt and find no way for 5 seconds. They walk back, take no damage
+   meanwhile, and heal; the shares of damage start anew.
 
-**How they walk.** By the same movement rule as players. If the straight way is clear, they
-take it. Otherwise `go/nav` finds one. It is for short ways on one level, so in step 3 no
+**How they walk.** By the same movement rule as players, at the speed that the world gives:
+twice the base number when calm, four times when after somebody. A rat then makes 1.7 tiles
+a second and a player 6.8, so one can always run. Doors open only for those whom the world
+lets open them; for others a closed door is a wall. If the straight way is clear, they take
+it. Otherwise `go/nav` finds one. It is for short ways on one level, so in step 3 no
 creature follows over stairs. That is a way to escape, and it is meant to be one.
 
 Measured in the sewers on 2026-12-24 with 14,400 searches between spawn points up to 12
@@ -167,7 +205,8 @@ A goal that cannot be reached is what costs: with a limit of 131,072, one such s
 town took about 100 ms. So a search looks at 4,000 places at most, all searches of a tick
 together at 8,000, and the rest wait for the next tick. A creature searches again only when
 its target has moved a tile or it is stuck, and at most twice a second. A search that gave
-up still leads nearer, and the next one goes on from there.
+up still leads nearer. If the next one leads no further, the creature has found no way. All searches
+of a tick have to stay below 2 ms; if S1 measures more, the limits go down.
 
 **Bodies.** Creatures and players walk through each other, as players do. Then nobody can be
 shut in by a crowd in a narrow sewer, and the browser never foresees a step that a moving
@@ -200,9 +239,9 @@ Everything counts in whole thousandths, and chance comes from a random source wi
 seed. So a fight can be replayed exactly in a test.
 
 **Tuning.** One row compares with Classic. It is measured from outside, by playing a local
-Classic server: seconds to beat a rat, a slime and the treant at levels 1, 3 and 5; health
-lost; and experience for each. The new rules are adjusted until they are within a fifth. No
-Classic code is read for that.
+Classic server: seconds to beat a rat, a slime and the treant, each of a fixed level, with a
+character of level 1, 3 and 5; health lost; and experience for each. The new rules are
+adjusted until they are within a fifth. No Classic code is read for that.
 
 **Experience** goes to the skill that was used and to the character, as in Classic. The
 table of levels is Classic's, up to 115, because old characters must keep their level. Where
@@ -227,12 +266,16 @@ player. Health and mana come back by themselves.
 What people say is data. The interface files of `atrinik/content` become **dialogue**
 definitions: what is said, the answers, when each is offered, and what it does. The server
 works through them and sends the finished text with the answers that this player may give
-now. The browser sends the number of the answer.
+now. The browser sends the number of the text and of the answer, so that a second click
+never answers the next text.
 
-- The 83 files use few different things: answers, conditions on quests, items, factions and
-  gender, and effects such as giving, taking, starting and completing a quest, or sending
-  somewhere. Each becomes a named condition or effect in Go. There is no expression
-  language, and none is needed.
+- The 83 files mostly use the same few things: answers, conditions on quests, items,
+  factions and gender, and effects such as giving, taking, starting and completing a quest,
+  or sending somewhere. Each becomes a named condition or effect in Go, not an expression
+  language.
+- Some use more: code inside "Lost Memories", about 35 talks that wait for a typed word, and
+  single effects such as casting. Step 3 needs none of these. C1 lists them for step 4, and
+  the message for an answer keeps room for a typed one.
 - What only Python said today (merchants, bartenders, bank, temple, smith) becomes a
   **service**.
 - One can talk within 3 tiles in line of sight. Walking away closes the window.
@@ -251,17 +294,18 @@ One window for all of them. A character in the world has a list of **offers**, a
 Merchants also say which groups of items they buy, and at what part of the value. The window
 then shows what they would take from the player's inventory.
 
-Every list has a number. Accepting an offer names this number, the offer, and how many. If
-the price or the stock has changed since, nothing is bought and the new list is sent. A
-purchase happens completely or not at all. A bank or an auction adds its own parts to this
-window in step 4, without a second way to pay.
+Every list has a number, and so has every text in a talk. Accepting an offer names this
+number, the offer, and how many. If the price or the stock has changed since, nothing is
+bought and the new list is sent. A purchase happens completely or not at all. A bank or an
+auction adds its own parts to this window in step 4, without a second way to pay.
 
 **The walk-in shops go.** The world has 149 goods for sale on floors, in 11 chunks of the
 map. In Brynknot 41 lie in a sealed room beside the smith that one enters and leaves only
-over its two mats. The converter puts such goods into the offers of the merchant and leaves
-out mats and goods. A list by hand says which merchant gets which shop. It also shows shops
-without one, which the owner gives to someone. The empty rooms are changed later in the
-editor.
+over its two mats. Elsewhere another 225 floor tiles name a treasure list from which their
+goods are made. The converter puts the goods into the offers of the merchant, the treasure
+lists as a stock that is made anew from time to time, and leaves out mats and goods. A list
+by hand says which merchant gets which shop. It also shows shops without one, which the
+owner gives to someone. The empty rooms are changed later in the editor.
 
 ### Quests
 
@@ -272,6 +316,8 @@ quests.
 
 - A quest item is found only by those who need it and don't have it yet. Everyone with a
   share in the fight finds their own, so nobody waits for the next treant.
+- Quest items cannot be sold, given away or taken by others. Dropped, they vanish, and can
+  be found again.
 - Reward and end of a part happen in the same tick and are saved together, so a reward
   cannot be had twice.
 
@@ -286,9 +332,19 @@ corpses, dropped items, opened chests and doors. After a restart the area is as 
 characters.
 
 1. Every 10 seconds the game copies all characters that changed, **all as of the same
-   tick**. It also does this after a purchase, a quest part, a new level and a goodbye.
+   tick**. A purchase, a quest part, a new level and a goodbye ask for an earlier copy, but
+   there is at most one a second.
 2. A writer of its own puts that copy into one transaction. The game does not wait for it.
-3. An orderly stop writes everything before the program ends.
+   Each copy holds all that is not saved yet, and at
+   most one waits, so a newer one simply takes its place. A character counts as saved only
+   when the transaction is through. Copying must not cost the
+   tick much, so what did not change, such as most of the items, is shared with the last
+   copy.
+3. **A character that has left stays in memory until its last state is saved.** Who enters
+   it again gets it from there, never an older one from the database. Otherwise somebody
+   could drop a sword for a friend, leave, and come back with the sword while the disk is
+   slow.
+4. An orderly stop writes everything before the program ends.
 
 After a crash everybody is back at the same earlier moment, at most 10 seconds ago. That is
 why the copy has one tick for all: if one player drops a sword and another takes it, either
@@ -333,13 +389,13 @@ Characters made on test servers before the switch are not promised to survive it
 
 ## Messages
 
-All are additions to `atrinik.play.v1alpha1`. Each group is a feature, so that a page which
-does not know one still walks around.
+All are additions to `atrinik.play.v1alpha1`. Each group is a feature. Only the first is
+required, so a page that does not know the others still walks around.
 
 | Feature | From the browser | From the server |
 | --- | --- | --- |
-| Characters | Register, make a character, enter with one | The list of characters, looks to choose from, refusals |
-| Items | Pick up, drop, wear, take off, bag into a slot, use, ask for details, open and close | What the character carries and wears, then only changes; details; contents of an open chest or corpse |
+| Characters | Register, make a character, enter with one, leave | The list of characters, looks to choose from, refusals |
+| Items | Pick up, drop, wear, take off, bag into a slot, use, also on something in the world, ask for details, open and close | What the character carries and wears, then only changes; details; contents of an open chest or corpse |
 | Fighting | Target, attack on or off, shoot, cast | The own state (health, mana, experience, levels, money, weight, effects); health of others; what happened in a fight |
 | Talking | Talk to, answer, close | Text and answers; the journal |
 | Trade | Accept an offer, sell, close | Offers and what the merchant takes |
@@ -349,8 +405,11 @@ does not know one still walks around.
 - Items and creatures are named by the numbers of this connection, as before.
 - The speed of a character can change while it plays. The message says from which step on,
   so that the browser foresees with the right one.
-- Limits: 1,000 stacks, 64 offers in a list, 16 answers, 4 KiB for a text. Requests share
-  the 20 messages a second that 0006 allows.
+- What a character carries, what is in a chest and what a merchant offers or takes come in
+  as many messages as needed, each at most 64 KiB, with a mark on the last. The largest
+  imported inventory and the largest shop have to fit.
+- Limits: 1,000 stacks to pick up more, 16 answers, 4 KiB for a text. Requests share the 20
+  messages a second that 0006 allows.
 
 ## What a player can learn
 
@@ -358,18 +417,19 @@ Someone with a changed client can see everything the server has sent.
 
 | They could learn | They cannot learn |
 | --- | --- |
-| Of a creature in sight: look, name, health in percent, whether it is easy or deadly for them | Its exact health, level, protections, what it carries, whom it is after |
-| Of a player in sight: look, name, health in percent | Login name, level, money, items, quests |
+| Of a creature in sight: look, name, health in steps of 5 %, whether it is easy or deadly for them. From that and their own hits, roughly its health | Its level, protections, what it carries, whom it is after |
+| Of a player in sight: look, name, health in steps of 5 % | Login name, level, money, items, quests |
 | How much they hit for, and what hits them | How much others hit for |
 | That there is a corpse, and whether it opens for them | What is in it before it is open, and who else may open it |
 | The answers they can give now | Answers that are hidden from them, and why |
 | Quests they have started | That there are others |
-| That an item is not identified | Its magic, curse or value |
+| That an item is not identified, and the price of its plain kind | Its magic, curse or real value |
 | That a chest is there | That it is locked or trapped before they try it |
 | | Where creatures appear, how often, and with what chance |
 
-As before, a refusal never says that something exists that the player cannot see. The random
-source is never told, and its seed is new at each start.
+As before, a refusal never says that something exists that the player cannot see. The one
+exception is making a character: a name that is taken is refused, at most five times a
+minute. The random source is never told, and its seed is new at each start.
 
 ## What goes where
 
@@ -377,7 +437,7 @@ source is never told, and its seed is new at each start.
 | --- | --- |
 | `tilewright-world` | Nothing new. `go/nav` and its JavaScript twin are used from v0.42.0. Ways over stairs and for large crowds wait until something needs them |
 | `atrinik/protocol` | The messages |
-| `atrinik/content` | The converter writes dialogue, quests, services, bags, groups and levels as definitions. It adds the values of spells, which Classic keeps in its program and not in its content |
+| `atrinik/content` | The converter writes dialogue, quests, services, bags, groups and levels as definitions. It adds what Classic keeps in its program and not in its content: the values of spells, the table of levels and the colours of creatures |
 | `atrinik/server` | Everything that is decided |
 | `atrinik/web-client` | The windows. Those for inventory, talking and fighting exist for Classic; they move behind the interface that both protocols share. The trade window is new |
 | `atrinik/playtester` | The new protocol and the pack, in its own design |
@@ -397,39 +457,45 @@ Each line is one small PR and ends in something to try. A line can start when th
 
 | | Repository | What | After | Try it |
 | --- | --- | --- | --- | --- |
-| **S1** | `server` | Definitions are read; creatures appear, wander, notice, follow and give up | | Rats run after you in the sewers, in today's browser client |
-| **P1** | `protocol` | Characters: register, list, make, enter, refusals | | The command of step 2 writes and reads them |
+| **S1** | `server` | Definitions are read; creatures appear, wander, notice, follow and give up. Until C3 is there, a creature without a fixed level has the difficulty of the place | | Rats run after the command-line client in the sewers |
+| **P1** | `protocol` | Characters: register, list, make, enter, leave, refusals; the changed login. It also sets aside numbers for the other rows, so that they do not collide | | The command of step 2 writes and reads them |
 | **C1** | `content` | Dialogue and quests become definitions | | A command prints Melanye's talk and quest; the report lists what is left |
 | **C2** | `content` | The list of all that a Classic character holds. A document only | | Read it |
+| C3 | `content` | Groups, bags, levels, colours, values of spells | | The report shows every item in a group |
+| W1 | `web-client` | Creatures are drawn with their pictures and walk | S1, `web-client` 56 | **Rats run after you in the browser** |
 | S2 | `server` | Invite codes, several characters, names, looks; saving place and hidden rooms; backup | P1, C2 | Make a character with the command-line client, restart the server, stand where you were |
 | P2 | `protocol` | Items | P1 | As P1 |
 | P3 | `protocol` | Fighting and spells, the own state, change of speed | P1 | As P1 |
-| C3 | `content` | Groups, bags, levels, values of spells | | The report shows every item in a group |
-| C4 | `content` | Services and offers; walk-in shops are taken apart | C1 | A command prints what the smith offers |
-| W1 | `web-client` | Register, choose and make a character; names above heads | S2 | **A friend joins with a code** |
-| S3 | `server` | Items: on the ground, carried, worn, bags, weight, chests; saved | S2, P2, C3 | The command-line client carries something over a restart |
-| W2 | `web-client` | Inventory with groups, bags and weight | S3 | Pick up, wear, drop |
-| S4 | `server` | Fighting, experience, loot, death and weakness | S1, S3, P3 | The command-line client beats a rat, and a rat beats it |
-| W3 | `web-client` | Target, health, fights, corpses | W2, S4 | **Two people fight in the sewers together** |
 | P4 | `protocol` | Talking, journal, trade | P1 | As P1 |
+| W2 | `web-client` | Register, choose and make a character; names above heads | S2, step 2's row 8 | **A friend joins with a code** |
+| C4 | `content` | Services and offers; walk-in shops are taken apart | C1, C3 | A command prints what the smith offers |
+| S3 | `server` | Items: on the ground, carried, worn, bags, weight, chests; saved | S2, P2, C3 | The command-line client carries something over a restart |
+| W3 | `web-client` | Inventory with groups, bags and weight | W2, S3 | Pick up, wear, drop |
+| S4 | `server` | Fighting, experience, loot, death and weakness | S1, S3, P3 | The command-line client beats a rat, and a rat beats it |
+| W4 | `web-client` | Target, health, fights, corpses | W1, W3, S4 | **Two people fight in the sewers together** |
 | S5 | `server` | Dialogue and quests | S4, P4, C1 | Melanye's quest from beginning to end, by command line |
-| W4 | `web-client` | Talking and journal | W3, S5 | **The quest in the browser** |
+| W5 | `web-client` | Talking and journal | W4, S5 | **The quest in the browser** |
 | S6 | `server` | Trade and services | S5, C4 | Buy a sword, sell a rat's loot |
-| W5 | `web-client` | The trade window | W4, S6 | The same in the browser, and the priest |
+| W6 | `web-client` | The trade window | W5, S6 | The same in the browser, and the priest |
 | S7 | `server` | Bows, thrown weapons and the three spells | S6 | Learn magic bullet and shoot a rat |
-| W6 | `web-client` | Spells, shots, quick slots | W5, S7 | The same in the browser |
-| S8 | `server` | Tuning against Classic, the level 50 creatures in the sewers, and 500 players among creatures | S7 | A table of fights in both games. **A new character plays Brynknot from beginning to end** |
+| W7 | `web-client` | Spells, shots, quick slots | W6, S7 | The same in the browser |
+| S8 | `server` | Tuning against Classic, the way to the dangers in the sewers, and 500 players among creatures | W7, step 2's row 10 | A table of fights in both games. **A new character plays Brynknot from beginning to end** |
 | C5 | `content` | The island's scripts become triggers in the data | C1 | The report lists none of them any more |
-| S9 | `server` | Triggers: reach a place, use an item on something, pick up. New characters start on the island | S8, C5 | **From waking up on the boat to Melanye's thanks** |
-| T1 | `playtester` | The new protocol; its own design first | S8 | The playtester does the same alone |
+| S9 | `server` | Triggers: reach a place, use an item on something, pick up. New characters start on the island | S8, C5 | The island's quest by command line |
+| W8 | `web-client` | Use an item on something in the world | S9 | **From waking up on the boat to Melanye's thanks** |
+| T1 | `playtester` | The new protocol; its own design first | S8 | The playtester does the same alone, the island as soon as it is there |
 
-**The first PRs are S1, P1, C1 and C2.** They do not wait for each other and touch four
-different places. S1 needs no new message: creatures already have a kind in `Sight`.
+**The first PRs are S1, P1, C1 and C2.** They do not wait for each other. S1 needs no new
+message, because creatures already have a kind in `Sight`; W1 follows it at once. C1 and C2
+share a repository but no file. C1 and C3 both change the converter and share its list of
+definitions, so the later one takes in the earlier. P2 to P4 change the same files; they can
+be written at the same time and are merged one after the other.
 
-The longest chain is P1, S2, S3, S4, S5, S6, S7, S8, S9. The `server` rows follow each other
-because they change the same game loop. Rules that need no world (items and weight, a fight,
-quests, offers) get packages of their own, so they can be written and tested ahead of their
-row.
+Of step 2, rows 8 (a private server for others) and 10 (simulated players) are needed where
+the table says so; row 9 is not. The longest chain is P1, S2 to S8, S9, W8, with the
+browser's rows beside it. The `server` rows follow each other because they change the same
+game loop. Rules that need no world (items and weight, a fight, quests, offers) get packages
+of their own, so they can be written and tested ahead of their row.
 
 ## What is measured
 
@@ -459,7 +525,10 @@ Each has a default, so none stops the work.
 
 | Point | Default until decided |
 | --- | --- |
-| Do creatures block the way? | No. Judged in S1 by walking through the sewers |
+| Do creatures block the way? | No. Judged in W1 by walking through the sewers |
+| Do creatures in the dark stay unseen? (from 0006) | No. The server does not count light, so whatever is in line of sight is told, and the browser draws it dark |
+| Are creatures too slow, so that everyone shoots them from afar? | Classic's speed. Judged in S8 |
+| May one account play two characters at once, as in Classic? | No, one |
 | How weak is weakened? | A fifth less health and damage. Judged in S8 |
 | What does the priest cost? | Free up to level 5, then more with each level. Judged in S8 |
 | How long a new player saves up for the first spell, which costs 40 to 60 silver | About an hour. Judged in S8 |
