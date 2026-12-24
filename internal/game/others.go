@@ -27,6 +27,8 @@ type Other struct {
 	ID       uint32
 	Position Point
 	Facing   uint8
+	// Look is what a creature looks like, for World.Look. It is 0 for a player.
+	Look uint16
 }
 
 // Point is a position on the plane that the player is on.
@@ -54,16 +56,31 @@ func areaOf(character *character) area {
 	return area{character.plane, at.X >> 5, at.Y >> 5}
 }
 
-// gather finds out who is near whom.
+// gather finds out which players are near whom.
 func (game *Game) gather() {
 	clear(game.areas)
-	for index, character := range game.characters {
-		character.index = index
+	game.everybody = game.everybody[:0]
+	for _, character := range game.characters {
 		character.inSight = character.inSight[:0]
-		game.noteTile(character)
-		at := areaOf(character)
-		game.areas[at] = append(game.areas[at], character)
+		game.add(character)
 	}
+}
+
+// join adds the creatures, which move after the players.
+func (game *Game) join() {
+	for _, den := range game.awake {
+		if den.who != nil {
+			game.add(den.who)
+		}
+	}
+}
+
+func (game *Game) add(character *character) {
+	character.index = len(game.everybody)
+	game.everybody = append(game.everybody, character)
+	game.noteTile(character)
+	at := areaOf(character)
+	game.areas[at] = append(game.areas[at], character)
 }
 
 // noteTile keeps what seeing and pushing need to know about the tile somebody
@@ -118,7 +135,8 @@ func (game *Game) push(one *character) {
 	const reach = apart * walk.UnitsPerTile
 	together := 0
 	game.near(one, func(two *character) {
-		if !two.isStanding() || one.level != two.level {
+		// Creatures only make room for each other.
+		if !two.isStanding() || one.level != two.level || (one.creature == nil) != (two.creature == nil) {
 			return
 		}
 		x, y := float64(two.at.X-one.at.X), float64(two.at.Y-one.at.Y)
@@ -145,6 +163,9 @@ func (game *Game) push(one *character) {
 // pushed by somebody unseen would show that a secret passage or room is there.
 // No wall is thin enough to stand this close on both sides of it.
 func (game *Game) mayPush(one, two *character) bool {
+	if one.creature != nil {
+		return one.inRoom == two.inRoom // They are never in a passage.
+	}
 	return !one.inWall && !two.inWall && game.mayKnow(one, two) && game.mayKnow(two, one)
 }
 
@@ -170,7 +191,12 @@ func (game *Game) standApart(character *character) {
 	}
 	character.apart++
 	level := game.options.World.Level(character.plane, character.level)
-	after, _ := game.pusher.Step(&plainGround{ground{game: game, level: level}}, character.at, int32(math.Round(x/most*127)), int32(math.Round(y/most*127)))
+	var floor walk.Ground = &plainGround{ground{game: game, level: level}}
+	if character.creature != nil {
+		own := character.creature.den.ground(game)
+		floor = &own
+	}
+	after, _ := game.pusher.Step(floor, character.at, int32(math.Round(x/most*127)), int32(math.Round(y/most*127)))
 	from, to := character.at.Tile(), after.Tile()
 	if from != to {
 		if abs(level.Cell(to.X, to.Y).Height-level.Cell(from.X, from.Y).Height) > MaximumStep {
@@ -178,7 +204,7 @@ func (game *Game) standApart(character *character) {
 		}
 		// A room can also be found from the corner of a tree beside it.
 		rooms := game.options.World.RoomsAt(world.Position{Plane: character.plane, Level: character.level, X: int32(after.X), Y: int32(after.Y)})
-		if slices.ContainsFunc(rooms, func(room int) bool { return !slices.Contains(character.found, room) }) {
+		if character.creature == nil && slices.ContainsFunc(rooms, func(room int) bool { return !slices.Contains(character.found, room) }) {
 			return
 		}
 	}
@@ -207,6 +233,9 @@ func (game *Game) look(one *character) {
 		}
 		if one.visit != nil && game.mayKnow(one, two) {
 			one.inSight = append(one.inSight, two)
+			if two.creature != nil {
+				two.creature.watched = game.tick
+			}
 		}
 		if two.visit != nil && game.mayKnow(two, one) {
 			two.inSight = append(two.inSight, one)
@@ -265,12 +294,12 @@ func (game *Game) tellOthers(character *character, update *Update) {
 	view := &character.view
 	// known has for everybody in the world, by index, which of view.others
 	// they are, counted from 1.
-	known := slices.Grow(game.known[:0], len(game.characters))[:len(game.characters)]
+	known := slices.Grow(game.known[:0], len(game.everybody))[:len(game.everybody)]
 	clear(known)
 	game.known = known
 	for index := range view.others {
 		// Whoever has left the world has an index that is not theirs any more.
-		if one := view.others[index].character; one.index < len(known) && game.characters[one.index] == one {
+		if one := view.others[index].character; one.index < len(known) && game.everybody[one.index] == one {
 			known[one.index] = int32(index + 1)
 		}
 	}
@@ -319,5 +348,5 @@ func (game *Game) tellOthers(character *character, update *Update) {
 
 // as says where the character is, under a number.
 func (character *character) as(id uint32) Other {
-	return Other{id, Point{character.level, int32(character.at.X), int32(character.at.Y)}, character.facing}
+	return Other{id, Point{character.level, int32(character.at.X), int32(character.at.Y)}, character.facing, character.look}
 }

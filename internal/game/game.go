@@ -11,6 +11,7 @@ import (
 
 	"github.com/atrinik/server/internal/session"
 	"github.com/atrinik/server/internal/world"
+	"github.com/seraphinastudios/tilewright-world/go/nav"
 	"github.com/seraphinastudios/tilewright-world/go/walk"
 )
 
@@ -34,12 +35,26 @@ const (
 // Options are what a game needs.
 type Options struct {
 	World *world.World
-	// Ticked is called after each tick with the time its two parts took. It
-	// must not wait.
-	Ticked func(walking, telling time.Duration)
+	// Seed is where chance comes from. It must be another one at each start,
+	// and nobody may learn it.
+	Seed [2]uint64
+	// Ticked is called after each tick. It must not wait.
+	Ticked func(Ticked)
 	// Panicked is called from a deferred function while a mistake is being
 	// contained.
 	Panicked func()
+}
+
+// Ticked says how long the parts of a tick took, and what creatures did in it.
+type Ticked struct {
+	Walking, Creatures, Telling time.Duration
+	// Effort has the time for finding ways, which is not part of Creatures.
+	Effort
+}
+
+// All is how long the whole tick took.
+func (ticked *Ticked) All() time.Duration {
+	return ticked.Walking + ticked.Creatures + ticked.Paths + ticked.Telling
 }
 
 // Game is the world and everybody in it.
@@ -52,8 +67,12 @@ type Game struct {
 	arrivals []func()
 
 	// Only the loop uses the rest.
-	tick       uint32
+	tick uint32
+	// characters are those of players.
 	characters []*character
+	// everybody has the players of this tick, and after them the creatures
+	// that are awake.
+	everybody []*character
 	// doors has the tick in which each open door closes.
 	doors        map[*world.Spot]uint32
 	doorsChanged bool
@@ -61,8 +80,18 @@ type Game struct {
 	mostTiles int
 	// mostOthers is how many come, stop or go in one update, each.
 	mostOthers int
-	// areas has everybody by where they are, in this tick.
+	// areas has everybody by where they are, in this tick, players first.
 	areas map[area][]*character
+
+	// dens has the places of creatures by area, and awake those where
+	// somebody is near, by number.
+	dens    map[area][]*den
+	awake   []*den
+	gaits   map[float64]*gait
+	effort  Effort
+	scratch nav.Scratch
+	grid    *sightGrid // of the last creature that looked
+	wants   []*character
 
 	// known and moved are room to work for tellOthers.
 	known []int32
@@ -79,7 +108,10 @@ func New(options Options) *Game {
 	if err != nil {
 		panic(err)
 	}
-	return &Game{options: options, walker: walker, pusher: pusher, mostOthers: 200, areas: make(map[area][]*character), doors: make(map[*world.Spot]uint32), mostTiles: 512}
+	game := &Game{options: options, walker: walker, pusher: pusher, mostOthers: 200, areas: make(map[area][]*character), doors: make(map[*world.Spot]uint32), mostTiles: 512,
+		dens: make(map[area][]*den), gaits: make(map[float64]*gait)}
+	game.populate(options.World.Spawns())
+	return game
 }
 
 // Run is the loop. It ends with ctx.
@@ -124,14 +156,18 @@ func (game *Game) Tick() {
 		game.contain(character, game.walk)
 	}
 	game.gather()
-	for _, character := range game.characters {
+	walked := time.Now()
+	game.live()
+	game.join()
+	lived := time.Now()
+	for _, character := range game.everybody {
 		game.contain(character, game.push)
 	}
-	for _, character := range game.characters {
+	for _, character := range game.everybody {
 		game.contain(character, game.standApart)
 	}
 	game.closeDoors()
-	walked := time.Now()
+	stood := time.Now()
 	for _, character := range game.characters {
 		game.contain(character, game.look)
 	}
@@ -150,7 +186,8 @@ func (game *Game) Tick() {
 	}
 	game.characters = slices.DeleteFunc(game.characters, func(character *character) bool { return character.broken })
 	if game.options.Ticked != nil {
-		game.options.Ticked(walked.Sub(start), time.Since(walked))
+		game.options.Ticked(Ticked{Walking: walked.Sub(start) + stood.Sub(lived), Creatures: lived.Sub(walked) - game.effort.Paths,
+			Telling: time.Since(stood), Effort: game.effort})
 	}
 }
 
@@ -227,6 +264,9 @@ func (game *Game) Leave(visit *Visit) {
 // Remove takes a character out of the world.
 func (game *Game) Remove(id session.Character) {
 	game.later(func() {
-		game.characters = slices.DeleteFunc(game.characters, func(character *character) bool { return character.id == id })
+		if one := game.find(id); one != nil {
+			one.hasLeft = true
+			game.characters = slices.DeleteFunc(game.characters, func(character *character) bool { return character == one })
+		}
 	})
 }

@@ -8,6 +8,7 @@ import (
 	"github.com/atrinik/protocol/play"
 	"github.com/atrinik/server/internal/game"
 	"github.com/atrinik/server/internal/world"
+	"google.golang.org/protobuf/proto"
 )
 
 // The largest update that the game makes fits into messages.
@@ -26,7 +27,7 @@ func TestLargestUpdate(t *testing.T) {
 		Sight: &game.Sight{Own: &game.Own{ID: 1, New: true, Position: far, Facing: 255}, Others: many, Moved: many, Gone: gone, Tiles: make([]game.TileState, 512)},
 	}
 	moved, selves := 0, 0
-	for _, message := range messages(&update) {
+	for _, message := range messages(&update, nil) {
 		if _, err := play.EncodeServer(message); err != nil {
 			t.Fatal(err)
 		}
@@ -58,5 +59,30 @@ func TestOthersHaveNoName(t *testing.T) {
 			t.Fatal(things)
 		}
 		return
+	}
+}
+
+// A creature has the name and picture that the world gives it, and nothing
+// that says how it is.
+func TestCreaturesHaveNames(t *testing.T) {
+	t.Parallel()
+	places, err := world.Load(t.Context(), "../world/testdata/creatures.twpack")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for index := range places.Spawns() {
+		for _, creature := range places.Spawns()[index].Creatures {
+			look := places.Look(creature.Look)
+			update := game.Update{Sight: &game.Sight{Others: []game.Other{{ID: 3, Facing: 64, Look: creature.Look, Position: game.Point{X: 5, Y: 6}}, {ID: 4}}}}
+			things := messages(&update, places)[0].GetSight().GetThings()
+			want := &playv1alpha1.Thing{Id: 3, Kind: playv1alpha1.Thing_KIND_CREATURE, Name: look.Name, Image: look.Image, Animation: look.Animation,
+				Facing: 64, Position: things[0].GetPosition()}
+			if look.Name == "" || !proto.Equal(things[0], want) || things[0].GetPosition().GetX() != 5 || things[1].GetKind() != playv1alpha1.Thing_KIND_PLAYER || things[1].GetName() != "" {
+				t.Fatal(things)
+			}
+		}
+	}
+	if len(places.Spawns()) == 0 {
+		t.Fatal("no creatures")
 	}
 }

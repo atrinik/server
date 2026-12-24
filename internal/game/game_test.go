@@ -763,7 +763,7 @@ func TestRunKeepsItsPace(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	ticks, done := 0, make(chan struct{})
 	game := newGame(t)
-	game.options.Ticked = func(time.Duration, time.Duration) { ticks++ }
+	game.options.Ticked = func(Ticked) { ticks++ }
 	start := time.Now()
 	go func() { defer close(done); game.Run(ctx) }()
 	time.Sleep(600 * time.Millisecond)

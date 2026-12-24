@@ -143,7 +143,11 @@ func DefaultRegistry() *Registry {
 		{Name: "atrinik_queue_depth", Help: "Current bounded queue depth", Unit: "commands", Kind: Gauge, Labels: map[string][]string{"queue": {"simulation", "storage", "telemetry"}}},
 		{Name: "atrinik_queue_bytes", Help: "Current bounded queue bytes", Unit: "bytes", Kind: Gauge, Labels: map[string][]string{"queue": {"simulation", "storage", "telemetry"}}},
 		{Name: "atrinik_memory_pool_bytes", Help: "Current bounded memory pool bytes", Unit: "bytes", Kind: Gauge, Labels: map[string][]string{"pool": {"packet", "object", "content"}}},
-		{Name: "atrinik_tick_seconds", Help: "How long a tick of the game and its parts took", Unit: "seconds", Kind: Histogram, Labels: map[string][]string{"part": {"walking", "telling", "all"}}, Buckets: []float64{0.0001, 0.00025, 0.001, 0.005, 0.01, 0.025, 0.05, 0.1}},
+		{Name: "atrinik_creatures_awake", Help: "Creatures near players, by whether they are after somebody", Unit: "creatures", Kind: Gauge, Labels: map[string][]string{"kind": {"calm", "hunting"}}},
+		{Name: "atrinik_path_searches_total", Help: "Searches for the way of a creature", Unit: "searches", Kind: Counter},
+		{Name: "atrinik_path_places_total", Help: "Places that searches for a way looked at", Unit: "places", Kind: Counter},
+		{Name: "atrinik_path_searches_waited_total", Help: "Times that a search was left for the next tick", Unit: "searches", Kind: Counter},
+		{Name: "atrinik_tick_seconds", Help: "How long a tick of the game and its parts took", Unit: "seconds", Kind: Histogram, Labels: map[string][]string{"part": {"walking", "creatures", "paths", "telling", "all"}}, Buckets: []float64{0.0001, 0.00025, 0.001, 0.005, 0.01, 0.025, 0.05, 0.1}},
 		{Name: "atrinik_operation_seconds", Help: "Bounded operation duration", Unit: "seconds", Kind: Histogram, Labels: map[string][]string{"operation": {"packet", "map-load", "save", "content-handler", "password-check"}}, Buckets: []float64{0.001, 0.01, 0.1, 1, 5}},
 	}
 	registry, err := NewRegistry(descriptors)

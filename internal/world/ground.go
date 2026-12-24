@@ -257,6 +257,9 @@ type surveyor struct {
 	definitions map[string]*definition
 	zones       map[levelZone]uint16
 	placeIndex  map[Place]uint16
+	lookIndex   map[Look]uint16
+	// factions says which of them attack players.
+	factions map[string]bool
 }
 
 type levelZone struct{ plane, zone string }
@@ -363,9 +366,19 @@ func (surveyor *surveyor) surveyChunk(at twpiece.Position, chunk *twpack.Chunk, 
 	spots := make(map[uint16]*Spot)
 	for index := range chunk.Objects {
 		object := &chunk.Objects[index]
-		verdict, err := surveyor.judgeObject(object)
+		judged, err := surveyor.judgeObject(object)
 		if err != nil {
 			return nil, err
+		}
+		verdict := judged.verdict
+		if judged.fields.text("kind") == "spawn_point" {
+			zone := defaultZone
+			if cell := chunk.Zones[object.Tile]; cell != 0 {
+				zone = palette[cell-1]
+			}
+			if err := surveyor.addSpawn(at, object, judged.fields, levelZone{at.Plane, zone}); err != nil {
+				return nil, err
+			}
 		}
 		area.cells[object.Tile].add(verdict)
 		if verdict.door == NoDoor && !verdict.barred && !verdict.exit && !verdict.passage {
@@ -519,23 +532,21 @@ func (surveyor *surveyor) definition(id string) (*definition, error) {
 	return made, nil
 }
 
-func (surveyor *surveyor) judgeObject(object *twpack.Object) (verdict, error) {
+// judgeObject returns the definition of an object with what the object changes.
+func (surveyor *surveyor) judgeObject(object *twpack.Object) (*definition, error) {
 	id, err := surveyor.text(object.Proto)
 	if err != nil {
-		return verdict{}, err
+		return nil, err
 	}
-	definition, err := surveyor.definition(id)
+	base, err := surveyor.definition(id)
 	if err != nil || len(object.Fields) == 0 {
-		if err != nil {
-			return verdict{}, err
-		}
-		return definition.verdict, nil
+		return base, err
 	}
-	own := definition.fields.clone()
+	own := base.fields.clone()
 	for _, field := range object.Fields {
 		name, err := surveyor.text(field.Name)
 		if err != nil {
-			return verdict{}, err
+			return nil, err
 		}
 		var value any
 		switch field.Kind {
@@ -547,16 +558,16 @@ func (surveyor *surveyor) judgeObject(object *twpack.Object) (verdict, error) {
 			value = field.Number
 		case twpack.FieldString:
 			if value, err = surveyor.text(field.String); err != nil {
-				return verdict{}, err
+				return nil, err
 			}
 		case twpack.FieldJSON:
 			if err := json.Unmarshal([]byte(field.JSON), &value); err != nil {
-				return verdict{}, err
+				return nil, err
 			}
 		}
 		own.set(name, value)
 	}
-	return surveyor.judge(own), nil
+	return &definition{fields: own, verdict: surveyor.judge(own)}, nil
 }
 
 // judge follows the rules for pieces where they say something, so that server
@@ -565,9 +576,6 @@ func (surveyor *surveyor) judgeObject(object *twpack.Object) (verdict, error) {
 func (surveyor *surveyor) judge(own fields) verdict {
 	rules := surveyor.rules
 	matches := func(condition twpiece.Condition) bool { return own.match(condition, rules.Defaults) }
-	flag := func(name string) bool { return own[name] == true }
-	number := func(name string) float64 { value, _ := own[name].(float64); return value }
-	text := func(name string) string { value, _ := own[name].(string); return value }
 
 	var found verdict
 	found.ground = slices.ContainsFunc(rules.Ground, matches)
@@ -582,19 +590,19 @@ func (surveyor *surveyor) judge(own fields) verdict {
 			break
 		}
 	}
-	switch text("kind") {
+	switch own.text("kind") {
 	case "door":
 		found.door = Touched
-		found.barred = text("key") != ""
-		found.staysOpen = time.Duration(number("door.stays_open_seconds") * float64(time.Second))
+		found.barred = own.text("key") != ""
+		found.staysOpen = time.Duration(own.number("door.stays_open_seconds") * float64(time.Second))
 	case "gate":
 		found.door = Moved
-		found.open = !flag("blocks_movement")
+		found.open = !own.flag("blocks_movement")
 	case "inventory_check":
-		found.barred = flag("inventory_check.blocks_passage") && flag("inventory_check.must_have_item")
+		found.barred = own.flag("inventory_check.blocks_passage") && own.flag("inventory_check.must_have_item")
 	case "exit":
 		found.exit = true
-		found.automatic = flag("works_when_walked_on") || number("actions_per_second") > 0
+		found.automatic = own.flag("works_when_walked_on") || own.number("actions_per_second") > 0
 		found.hidden = slices.ContainsFunc(rules.HiddenExits, matches)
 	}
 	return found
@@ -603,6 +611,18 @@ func (surveyor *surveyor) judge(own fields) verdict {
 // fields has the value of every field by its path. A group changes only the
 // fields it holds.
 type fields map[string]any
+
+func (own fields) flag(name string) bool { return own[name] == true }
+
+func (own fields) number(name string) float64 {
+	value, _ := own[name].(float64)
+	return value
+}
+
+func (own fields) text(name string) string {
+	value, _ := own[name].(string)
+	return value
+}
 
 func (own fields) clone() fields {
 	copied := make(fields, len(own)+4)

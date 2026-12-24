@@ -1,0 +1,208 @@
+package world
+
+import (
+	"encoding/json"
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/atrinik/protocol/play"
+	"github.com/seraphinastudios/tilewright-world/go/twpack"
+	"github.com/seraphinastudios/tilewright-world/go/twpiece"
+)
+
+// Spawn is a place where creatures appear, one at a time.
+type Spawn struct {
+	At Position
+	// Every is the time from one try to the next, or 0 if only a lever or the
+	// like makes one. A try succeeds once in OneIn times.
+	Every time.Duration
+	OneIn int
+	// FirstIsCertain: the first try always succeeds.
+	FirstIsCertain bool
+	// Creatures are those that may appear, by their weight.
+	Creatures []Creature
+}
+
+// Creature is what the world says about one, as far as the server uses it.
+type Creature struct {
+	Weight int
+	// Look is for World.Look.
+	Look uint16
+	// Level is that of its place if the world gives it a colour instead of a
+	// level. The table of colours is not in the world yet.
+	Level int
+	// Speed is in tiles a second while it is calm. After somebody it is twice
+	// as fast.
+	Speed float64
+	// Notices is how many tiles away it notices a player, or 0 if it leaves
+	// players alone.
+	Notices int
+	// Wanders: it walks around its place, at most so many tiles away. Where
+	// both are 0 the world names no limit.
+	Wanders          bool
+	WanderX, WanderY int
+	// StandsStill: it never leaves its place.
+	StandsStill bool
+	OpensDoors  bool
+}
+
+// Look is what a creature looks like, by the names in the art.
+type Look struct{ Name, Image, Animation string }
+
+// Spawns are all places where creatures appear, always in the same order. The
+// caller must not change them.
+func (world *World) Spawns() []Spawn { return world.spawns }
+
+// Look returns what creatures of a kind look like. 0 is nothing.
+func (world *World) Look(number uint16) Look { return world.looks[number] }
+
+// addSpawn reads a spawn point. Left out are creatures that nobody can see,
+// scenery that only counts as one, and those of more than one tile.
+func (surveyor *surveyor) addSpawn(at twpiece.Position, object *twpack.Object, own fields, zone levelZone) error {
+	spawn := Spawn{
+		At: Position{Plane: at.Plane, Level: at.Layer,
+			X: middle(at.CX*ChunkTiles + int64(object.Tile)%ChunkTiles), Y: middle(at.CY*ChunkTiles + int64(object.Tile)/ChunkTiles)},
+		OneIn: max(int(own.number("spawn.chance_one_in")), 1), FirstIsCertain: own.flag("spawn.first_try_is_certain"),
+	}
+	if tries := own.number("spawn.tries_per_second"); tries > 0 {
+		// A longer time means the same as never.
+		spawn.Every = time.Duration(min(1/tries, 1e6) * float64(time.Second))
+	}
+	for index := range object.Inventory {
+		inside, err := surveyor.judgeObject(&object.Inventory[index])
+		if err != nil {
+			return err
+		}
+		own := inside.fields
+		if own.text("kind") != "spawned_monster" || !own.flag("monster.is_creature") || own.flag("is_invisible") || own.flag("is_hidden_from_players") ||
+			own.number("part.shape") != 0 {
+			continue
+		}
+		creature, err := surveyor.creature(own, zone)
+		if err != nil {
+			return err
+		}
+		spawn.Creatures = append(spawn.Creatures, creature)
+	}
+	if len(spawn.Creatures) > 0 {
+		surveyor.world.spawns = append(surveyor.world.spawns, spawn)
+	}
+	return nil
+}
+
+func (surveyor *surveyor) creature(own fields, zone levelZone) (Creature, error) {
+	has := func(behavior string) bool {
+		list, _ := own["monster.behavior"].([]any)
+		return slices.Contains(list, any(behavior))
+	}
+	made := Creature{
+		Weight: max(int(own.number("spawn.weight")), 1),
+		Level:  max(int(own.number("level")), 1),
+		// The world counts actions, and an action is a step of a tile. A calm
+		// creature acts at twice the number that it gives.
+		Speed:       2 * own.number("monster.base_actions_per_second"),
+		StandsStill: own.flag("monster.stands_still"),
+		// The other patterns lead along a way, which is not built yet.
+		Wanders: own.flag("monster.wanders") && own.text("monster.movement_pattern") == "" || own.text("monster.movement_pattern") == "random",
+		WanderX: int(own.number("monster.wander_distance_x")), WanderY: int(own.number("monster.wander_distance_y")),
+		OpensDoors: has("opens_doors"),
+	}
+	if color := own.text("spawn.level_color"); color != "" && color != "none" {
+		difficulty, err := surveyor.difficulty(zone)
+		if err != nil {
+			return Creature{}, err
+		}
+		made.Level = max(made.Level, difficulty)
+	}
+	hates, err := surveyor.hatesPlayers(own.text("faction.name"))
+	if err != nil {
+		return Creature{}, err
+	}
+	if hates && !own.flag("monster.attacks_only_when_provoked") && !own.flag("monster.never_attacks") {
+		made.Notices = max(int(own.number("monster.sight_range")), 0)
+	}
+	look := Look{Name: own.text("name"), Image: own.text("image"), Animation: own.text("animation")}
+	if !own.flag("is_animated") {
+		look.Animation = ""
+	}
+	made.Look, err = surveyor.look(look)
+	return made, err
+}
+
+func (surveyor *surveyor) look(look Look) (uint16, error) {
+	if number, known := surveyor.lookIndex[look]; known {
+		return number, nil
+	}
+	if max(len(look.Name), len(look.Image), len(look.Animation)) > play.MaximumTextBytes {
+		return 0, errors.New("the name or picture of a creature is longer than browsers can be told")
+	}
+	number := len(surveyor.world.looks)
+	if number > 1<<16-1 {
+		return 0, errors.New("there are too many kinds of creatures")
+	}
+	surveyor.world.looks = append(surveyor.world.looks, look)
+	surveyor.lookIndex[look] = uint16(number)
+	return uint16(number), nil
+}
+
+// difficulty is that of a zone, or of the innermost one around it that has one.
+func (surveyor *surveyor) difficulty(zone levelZone) (int, error) {
+	for id := zone.zone; id != ""; {
+		row, found, err := surveyor.pack.Zone(surveyor.ctx, zone.plane, id)
+		if err != nil || !found {
+			return 0, errors.Join(errors.New("a zone is missing"), err)
+		}
+		var document struct {
+			Properties struct {
+				Difficulty int `json:"difficulty"`
+			} `json:"properties"`
+		}
+		if err := json.Unmarshal([]byte(row.Document), &document); err != nil {
+			return 0, err
+		}
+		if document.Properties.Difficulty > 0 {
+			return document.Properties.Difficulty, nil
+		}
+		id = row.Parent
+	}
+	return 1, nil
+}
+
+// hatesPlayers says whether a faction attacks players of whom it knows nothing,
+// which is everybody as long as no reputation is counted. A faction also hates
+// whomever one above it hates.
+func (surveyor *surveyor) hatesPlayers(faction string) (bool, error) {
+	if faction == "" {
+		return false, nil
+	}
+	if hates, known := surveyor.factions[faction]; known {
+		return hates, nil
+	}
+	surveyor.factions[faction] = false // Should one be above itself, this ends.
+	row, found, err := surveyor.pack.Definition(surveyor.ctx, "faction", faction)
+	if err != nil || !found {
+		return false, errors.Join(errors.New("a faction is missing"), err)
+	}
+	var document struct {
+		Fields struct {
+			HostileUpTo *float64 `json:"hostile_up_to_reputation"`
+			Parents     []struct {
+				Faction string `json:"faction"`
+			} `json:"parents"`
+		} `json:"fields"`
+	}
+	if err := json.Unmarshal([]byte(row.Document), &document); err != nil {
+		return false, err
+	}
+	hates := document.Fields.HostileUpTo != nil && *document.Fields.HostileUpTo >= 0
+	for _, parent := range document.Fields.Parents {
+		above, err := surveyor.hatesPlayers(parent.Faction)
+		if err != nil {
+			return false, err
+		}
+		hates = hates || above
+	}
+	surveyor.factions[faction] = hates
+	return hates, nil
+}

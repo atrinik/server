@@ -4,6 +4,9 @@
     tilewright compile DIRECTORY/town DIRECTORY/pack
     cp DIRECTORY/pack/*.twpack internal/world/testdata/town.twpack
 
+With `creatures` after the directory it writes the same world with creatures in
+it, for `creatures.twpack`.
+
 `tilewright` is the command of a tilewright-world release; 0.41.0 wrote the
 pack. Players start at tile 36,1651 of `overworld`, as rules.json says.
 Everything lies in chunk 1,51 and its neighbours:
@@ -144,6 +147,53 @@ PORTALS = {
 NAMES = {"grass": "g", "stone": "s", "water": "w"}
 
 
+# What the definitions of creatures have in common, and what is different.
+CREATURE = {"layer": "living", "kind": "spawned_monster", "is_animated": True, "direction": "south", "level": 1,
+            "can_move_on": ["ground"], "monster": {"is_creature": True, "base_actions_per_second": 0.424, "sight_range": 3},
+            "faction": {"name": "beasts"}, **FIXED}
+CREATURES = {
+    "rat": {"name": "big rat", "image": "rat.111", "animation": "rat"},
+    "wasp": {"name": "giant wasp", "image": "wasp.111", "animation": "wasp",
+             "monster": {"is_creature": True, "base_actions_per_second": 0.8, "sight_range": 4, "wanders": True, "wander_distance_x": 4,
+                         "wander_distance_y": 2, "attacks_only_when_provoked": True}},
+    "guard": {"name": "guard", "image": "guard.111", "animation": "guard", "is_animated": False, "level": 60,
+              "monster": {"is_creature": True, "base_actions_per_second": 0.48, "sight_range": 6, "stands_still": True,
+                          "behavior": ["opens_doors", "uses_exits"]}, "faction": {"name": "guards"}},
+    # Nobody may ever hear of these.
+    "ghost": {"name": "secret ghost", "image": "secret_ghost.111", "is_invisible": True},
+    "leaf": {"name": "secret leaf", "image": "secret_leaf.111", "monster": {"is_creature": False}},
+    "dragon": {"name": "secret dragon", "image": "secret_dragon.111", "part": {"shape": 3, "number": 0}},
+}
+FACTIONS = {
+    "beasts": {"hostile_up_to_reputation": 1000, "parents": []},
+    "pack": {"hostile_up_to_reputation": -500, "parents": [{"faction": "beasts"}]},
+    "town": {"parents": []},
+    "guards": {"hostile_up_to_reputation": -500, "parents": [{"faction": "town"}]},
+}
+SPAWN = {"tries_per_second": 0.05, "chance_one_in": 8, "first_try_is_certain": True}
+
+
+def spawn(x, y, *creatures, **fields):
+    """A spawn point at a tile of chunk 1,51, with definitions and what each changes."""
+    return {"at": [x - CX * SIZE, y - CY * SIZE], "proto": "spawn_point", "fields": {"spawn": SPAWN | fields},
+            "inventory": [{"proto": proto, "fields": changes} for proto, changes in creatures]}
+
+
+SPAWNS = {
+    0: [
+        spawn(40, 1651, ("rat", {})),
+        spawn(50, 1651, ("wasp", {"spawn": {"level_color": "red"}}), ("rat", {"spawn": {"weight": 3}, "faction": {"name": "pack"}})),
+        spawn(44, 1636, ("guard", {})),
+        spawn(33, 1633, ("ghost", {}), ("leaf", {}), ("dragon", {})),
+        spawn(35, 1633, ("rat", {"monster": {"never_attacks": True}}), tries_per_second=0.0),
+    ],
+    -1: [
+        spawn(57, 1657, ("rat", {"spawn": {"level_color": "green"}}), chance_one_in=0, first_try_is_certain=False),
+        spawn(62, 1658, ("rat", {"level": 5, "spawn": {"level_color": "green"}})),
+    ],
+}
+
+
 def write(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
@@ -164,6 +214,8 @@ def chunks(root, plane, level, picture, cx=CX, zone=None, more=()):
                     portal = {"portal": PORTALS[sign]} if sign in PORTALS else {}
                     objects.append({"at": [x, y], "proto": proto, **portal})
             rows.append(row)
+        if part == 0 and "creatures" in sys.argv[2:] and plane == "overworld" and cx == CX:
+            objects += SPAWNS.get(level, [])
         if part == 0:
             objects += [{"at": [index, SIZE - 1], "proto": proto} for index, proto in enumerate(more)]
         used = sorted({name for row in rows for name in row} - {"."})
@@ -180,6 +232,11 @@ def chunks(root, plane, level, picture, cx=CX, zone=None, more=()):
 
 def main():
     root = pathlib.Path(sys.argv[1])
+    alive = "creatures" in sys.argv[2:]
+    if alive:
+        DEFINITIONS["spawn_point"] = {"layer": "sys", "kind": "spawn_point", "is_hidden_from_players": True, **FIXED}
+        for name, values in CREATURES.items():
+            DEFINITIONS[name] = CREATURE | {"spawn": {"weight": 1}} | values
     write(root / "world.jsonc", {
         "format": "tilewright.world/1", "profile": "profile/profile.jsonc", "planes": ["hall", "overworld"],
     })
@@ -188,7 +245,8 @@ def main():
         "projection": {"kind": "isometric", "tile_width": 48, "tile_height": 24},
         "render_layers": ["sys", "floor", "mask", "item", "item2", "wall", "living", "effect"],
         "ground_layers": ["floor", "mask"],
-        "definition_types": {"proto": {"schema": "schema/proto.jsonc"}},
+        "definition_types": {"proto": {"schema": "schema/proto.jsonc"}}
+        | ({"faction": {"schema": "schema/faction.jsonc"}} if alive else {}),
         "object_fields": "schema/object.jsonc", "zone_properties": "schema/zone.jsonc", "layer_height": 50,
     })
     boolean, integer, number, text = ({"type": name} for name in ("boolean", "integer", "number", "string"))
@@ -204,10 +262,33 @@ def main():
         "part": {"type": "object", "fields": {"shape": integer, "number": integer}},
         "inventory_check": {"type": "object", "fields": {"must_have_item": boolean, "blocks_passage": boolean}},
     }
+    objects, difficulty = {"direction": text}, [{}, {}]
+    if alive:
+        faction = {"type": "reference", "target": "faction"}
+        fields |= {
+            "monster": {"type": "object", "fields": {
+                "is_creature": boolean, "base_actions_per_second": number, "sight_range": integer, "wanders": boolean,
+                "wander_distance_x": integer, "wander_distance_y": integer, "attacks_only_when_provoked": boolean,
+                "never_attacks": boolean, "stands_still": boolean, "behavior": {"type": "list", "items": text}}},
+            "can_move_on": {"type": "list", "items": text},
+            "faction": {"type": "object", "fields": {"name": faction}},
+            "spawn": {"type": "object", "fields": {
+                "tries_per_second": number, "chance_one_in": integer, "first_try_is_certain": boolean, "weight": integer,
+                "level_color": text}},
+        }
+        objects = {name: kind for name, kind in fields.items() if name != "base"}
+        difficulty = [{"difficulty": 2}, {"difficulty": 7}]
+        write(root / "profile/schema/faction.jsonc", {"format": "tilewright.schema/1", "fields": {
+            "hostile_up_to_reputation": integer,
+            "parents": {"type": "list", "items": {"type": "object", "fields": {"faction": faction}}}}})
+        for name, values in FACTIONS.items():
+            write(root / f"defs/faction/{name}.jsonc", {
+                "format": "tilewright.def/1", "type": "faction", "id": name, "fields": values,
+            })
     write(root / "profile/schema/proto.jsonc", {"format": "tilewright.schema/1", "fields": fields})
-    write(root / "profile/schema/object.jsonc", {"format": "tilewright.schema/1", "fields": {"direction": text}})
+    write(root / "profile/schema/object.jsonc", {"format": "tilewright.schema/1", "fields": objects})
     write(root / "profile/schema/zone.jsonc", {"format": "tilewright.schema/1", "fields": {
-        "music": text, "light": integer, "sky_above": text, "weather": text,
+        "music": text, "light": integer, "sky_above": text, "weather": text, **({"difficulty": integer} if alive else {}),
     }})
     for name, values in DEFINITIONS.items():
         write(root / f"defs/proto/{name}.jsonc", {
@@ -221,9 +302,9 @@ def main():
     })
     write(root / "planes/overworld/zones.jsonc", {"format": "tilewright.zones/1", "zones": [
         {"id": "island", "name": "Island", "properties": {
-            "music": "calm.ogg", "light": 100, "sky_above": "open", "weather": "rain"}},
+            "music": "calm.ogg", "light": 100, "sky_above": "open", "weather": "rain", **difficulty[0]}},
         {"id": "town", "parent": "island", "name": "Test Town"},
-        {"id": "cellar", "name": "Secret Cellar", "properties": {"sky_above": "closed"}},
+        {"id": "cellar", "name": "Secret Cellar", "properties": {"sky_above": "closed", **difficulty[1]}},
     ]})
     chunks(root, "overworld", 0, MEADOW, more=SECRETS)
     chunks(root, "overworld", 0, FIELD, cx=CX + 5)

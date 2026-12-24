@@ -38,7 +38,7 @@ func (connection *connection) sendUpdate(update *game.Update) *ending {
 	if listed > 0 {
 		connection.server.count("atrinik_pieces_listed_total", listed)
 	}
-	for _, message := range messages(update) {
+	for _, message := range messages(update, connection.server.options.World) {
 		if end := connection.send(message); end != nil {
 			return end
 		}
@@ -52,7 +52,7 @@ const mostMoved = 30
 
 // messages says an update in the words of the protocol. What the player may
 // know has been decided before.
-func messages(update *game.Update) []*playv1alpha1.ServerMessage {
+func messages(update *game.Update, places *world.World) []*playv1alpha1.ServerMessage {
 	var messages []*playv1alpha1.ServerMessage
 	if arrived := update.Arrived; arrived != nil {
 		messages = append(messages, &playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Arrived{Arrived: &playv1alpha1.Arrived{
@@ -78,7 +78,7 @@ func messages(update *game.Update) []*playv1alpha1.ServerMessage {
 		messages = append(messages, &playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Place{Place: &playv1alpha1.Place{Name: place.Name, Music: place.Music}}})
 	}
 	if update.Sight != nil {
-		messages = append(messages, &playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Sight{Sight: sight(update.Tick, update.Sight)}})
+		messages = append(messages, &playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Sight{Sight: sight(update.Tick, update.Sight, places)}})
 	}
 	moved, isFirst := others(update.Moved), true
 	for ; isFirst && update.Self != nil || len(moved) > 0; isFirst = false {
@@ -121,7 +121,7 @@ func self(self *game.Self) *playv1alpha1.Self {
 	return &playv1alpha1.Self{LastStep: self.LastStep, Position: position(self.Position)}
 }
 
-func sight(tick uint32, sight *game.Sight) *playv1alpha1.Sight {
+func sight(tick uint32, sight *game.Sight, places *world.World) *playv1alpha1.Sight {
 	message := &playv1alpha1.Sight{Tick: tick, Gone: sight.Gone}
 	if own := sight.Own; own != nil && own.New {
 		message.Things = []*playv1alpha1.Thing{{
@@ -132,8 +132,13 @@ func sight(tick uint32, sight *game.Sight) *playv1alpha1.Sight {
 	for _, other := range sight.Others {
 		// Players pass through each other, so no body is named. They have no
 		// names of their own yet, and the one for logging in is nobody's business.
-		message.Things = append(message.Things, &playv1alpha1.Thing{
-			Id: other.ID, Kind: playv1alpha1.Thing_KIND_PLAYER, Position: point(other.Position), Facing: uint32(other.Facing)})
+		thing := &playv1alpha1.Thing{
+			Id: other.ID, Kind: playv1alpha1.Thing_KIND_PLAYER, Position: point(other.Position), Facing: uint32(other.Facing)}
+		if other.Look != 0 {
+			look := places.Look(other.Look)
+			thing.Kind, thing.Name, thing.Image, thing.Animation = playv1alpha1.Thing_KIND_CREATURE, look.Name, look.Image, look.Animation
+		}
+		message.Things = append(message.Things, thing)
 	}
 	message.Moved = append(message.Moved, others(sight.Moved)...)
 	for _, state := range sight.Tiles {

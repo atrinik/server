@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/atrinik/server/internal/config"
+	"github.com/atrinik/server/internal/game"
 	"github.com/atrinik/server/internal/observability"
 )
 
@@ -107,10 +108,18 @@ func (application *App) Start(ctx context.Context) error {
 func (application *App) SetReady(what string) { application.health.SetReady(true, what) }
 
 // Ticked records one tick of the game and how long its parts took.
-func (application *App) Ticked(walking, telling time.Duration) {
+func (application *App) Ticked(ticked game.Ticked) {
 	application.health.Tick(time.Now())
-	for part, took := range map[string]time.Duration{"walking": walking, "telling": telling, "all": walking + telling} {
+	for part, took := range map[string]time.Duration{"walking": ticked.Walking, "creatures": ticked.Creatures,
+		"paths": ticked.Paths, "telling": ticked.Telling, "all": ticked.All()} {
 		_ = application.metrics.Observe("atrinik_tick_seconds", took.Seconds(), map[string]string{"part": part})
+	}
+	for kind, count := range map[string]int{"calm": ticked.Awake - ticked.Hunting, "hunting": ticked.Hunting} {
+		_ = application.metrics.SetGauge("atrinik_creatures_awake", uint64(count), map[string]string{"kind": kind})
+	}
+	for name, count := range map[string]int{"atrinik_path_searches_total": ticked.Searches, "atrinik_path_places_total": ticked.Places,
+		"atrinik_path_searches_waited_total": ticked.Waited} {
+		_ = application.metrics.AddCounter(name, uint64(count), nil)
 	}
 }
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -55,8 +56,10 @@ type picture struct {
 	confirmed uint32
 	waiting   []step
 
-	// others are the players in sight, by number.
+	// others are the players and creatures in sight, by number, and names what
+	// to call them.
 	others map[uint32]spot
+	names  map[uint32]string
 	// heard has the newest tick of each. Positions can overtake each other.
 	heard map[uint32]uint32
 	// sights counts the messages about sight since the last arrival. Newer
@@ -82,6 +85,7 @@ func (picture *picture) clear() {
 	picture.chunks, picture.tiles = make(map[tile][]twpiece.Name), make(map[tile]*playv1alpha1.Tile)
 	picture.opened = make(map[tile]bool)
 	picture.others, picture.heard = make(map[uint32]spot), make(map[uint32]uint32)
+	picture.names = make(map[uint32]string)
 	picture.sights, picture.early = 0, nil
 }
 
@@ -123,6 +127,7 @@ func (client *client) hear(message *playv1alpha1.ServerMessage) {
 			client.heard[thing.GetId()] = tick
 			if thing.GetId() != client.arrived.GetOwnId() {
 				client.others[thing.GetId()] = spotOf(thing.GetPosition())
+				client.names[thing.GetId()] = nameOf(thing)
 				client.report(thing.GetId(), "is here:")
 			}
 		}
@@ -130,6 +135,7 @@ func (client *client) hear(message *playv1alpha1.ServerMessage) {
 			if _, isKnown := client.others[id]; isKnown {
 				client.report(id, "goes, last seen at")
 				delete(client.others, id)
+				delete(client.names, id)
 			}
 		}
 		for _, moved := range kind.Sight.GetMoved() {
@@ -171,10 +177,27 @@ func (client *client) hear(message *playv1alpha1.ServerMessage) {
 	}
 }
 
-// report says something about another player.
+// nameOf says what to call a player or creature. The number tells those with
+// the same name apart.
+func nameOf(thing *playv1alpha1.Thing) string {
+	if thing.GetKind() == playv1alpha1.Thing_KIND_PLAYER {
+		return fmt.Sprintf("Player %d", thing.GetId())
+	}
+	return fmt.Sprintf("%s (%d)", cmp.Or(thing.GetName(), "Something"), thing.GetId())
+}
+
+// report says something about another player or a creature.
 func (client *client) report(id uint32, what string) {
 	at := client.others[id]
-	fmt.Fprintf(client.output, "Player %d %s tile %d,%d on level %d.\n", id, what, at.at.Tile().X, at.at.Tile().Y, at.level)
+	fmt.Fprintf(client.output, "%s %s tile %d,%d on level %d%s.\n", client.names[id], what, at.at.Tile().X, at.at.Tile().Y, at.level, client.distance(at))
+}
+
+// distance says how far away somebody is, if they are on the same level.
+func (client *client) distance(from spot) string {
+	if from.level != client.level {
+		return ""
+	}
+	return fmt.Sprintf(", %.1f tiles away", math.Hypot(float64(from.at.X-client.at.X), float64(from.at.Y-client.at.Y))/walk.UnitsPerTile)
 }
 
 // spot is a place of the character.

@@ -8,7 +8,7 @@ require (
 	github.com/ncruces/go-sqlite3 v0.39.0
 	github.com/quic-go/quic-go v0.67.0
 	github.com/quic-go/webtransport-go v0.14.0
-	github.com/seraphinastudios/tilewright-world/go v0.41.0
+	github.com/seraphinastudios/tilewright-world/go v0.42.0
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/trace v1.47.0
 	golang.org/x/crypto v0.62.0

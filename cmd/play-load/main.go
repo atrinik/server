@@ -95,17 +95,26 @@ func (everybody) Authenticate(_ context.Context, name, _ string) (session.Charac
 
 // measured collects what the loop reports.
 type measured struct {
-	mu             sync.Mutex
-	on             bool
-	walking, whole []time.Duration
+	mu                               sync.Mutex
+	on                               bool
+	walking, creatures, paths, whole []time.Duration
+	awake, hunting                   []int
+	searches, places, waited         int
 }
 
-func (measured *measured) ticked(walking, telling time.Duration) {
+func (measured *measured) ticked(ticked game.Ticked) {
 	measured.mu.Lock()
 	defer measured.mu.Unlock()
 	if measured.on {
-		measured.walking = append(measured.walking, walking)
-		measured.whole = append(measured.whole, walking+telling)
+		measured.walking = append(measured.walking, ticked.Walking)
+		measured.creatures = append(measured.creatures, ticked.Creatures)
+		measured.paths = append(measured.paths, ticked.Paths)
+		measured.whole = append(measured.whole, ticked.All())
+		measured.awake = append(measured.awake, ticked.Awake)
+		measured.hunting = append(measured.hunting, ticked.Hunting)
+		measured.searches += ticked.Searches
+		measured.places += ticked.Places
+		measured.waited += ticked.Waited
 	}
 }
 
@@ -228,7 +237,9 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 
 	expected := int(took / game.TickTime)
 	fmt.Fprintf(stdout, "%d players for %s, %d ticks of %d\n", settings.players, took.Round(time.Second), len(ticks.whole), expected)
-	fmt.Fprintf(stdout, "tick:    %s\nwalking: %s\n", summary(ticks.whole), summary(ticks.walking))
+	fmt.Fprintf(stdout, "tick:      %s\nwalking:   %s\ncreatures: %s\npaths:     %s\n", summary(ticks.whole), summary(ticks.walking), summary(ticks.creatures), summary(ticks.paths))
+	fmt.Fprintf(stdout, "creatures awake: %s; after somebody: %s\n", between(ticks.awake), between(ticks.hunting))
+	fmt.Fprintf(stdout, "searches for a way: %d, which looked at %d places; %d times one had to wait for the next tick\n", ticks.searches, ticks.places, ticks.waited)
 	fmt.Fprintf(stdout, "to each player: %.1f kB/s\n", float64(bytes)/took.Seconds()/float64(settings.players)/1000)
 	fmt.Fprintf(stdout, "memory in use, over time: %s MB\n", megabytes(heap))
 	lost := settings.players - int(count(metrics, `atrinik_playing_clients`))
@@ -292,6 +303,14 @@ func summary(took []time.Duration) string {
 	at := func(part int) float64 { return sorted[min(len(sorted)*part/1000, len(sorted)-1)].Seconds() * 1000 }
 	return fmt.Sprintf("half within %.1f ms, 99 of 100 within %.1f ms, 999 of 1000 within %.1f ms, longest %.1f ms; %d over 10 ms, %d over 50 ms",
 		at(500), at(990), at(999), at(1000), over(10*time.Millisecond), over(game.TickTime))
+}
+
+func between(counts []int) string {
+	if len(counts) == 0 {
+		return "none"
+	}
+	sorted := slices.Sorted(slices.Values(counts))
+	return fmt.Sprintf("%d to %d, half the time at least %d", sorted[0], sorted[len(sorted)-1], sorted[len(sorted)/2])
 }
 
 func megabytes(all []uint64) string {

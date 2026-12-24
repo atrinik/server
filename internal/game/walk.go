@@ -36,13 +36,20 @@ type character struct {
 	inWall bool // is in a secret passage
 	inRoom bool // is in a hidden room
 	idle   int  // ticks without a step, or since it stopped
-	index  int  // in Game.characters, in this tick
+	index  int  // in Game.everybody, in this tick
 	visit  *Visit
+	look   uint16 // of a creature, or 0
+	// creature is nil for the character of a player.
+	creature *creature
 
 	id     session.Character
 	seat   uint64
 	broken bool
-	plane  string
+	// hasLeft: the character is not in the world any more.
+	hasLeft bool
+	plane   string
+	// wakes is the area whose creatures the player has woken.
+	wakes area
 
 	// late counts the steps that may still be made, this tick's included.
 	late     int
@@ -246,7 +253,7 @@ func (game *Game) closeDoors() {
 }
 
 func (game *Game) isInTheWay(spot *world.Spot) bool {
-	for _, character := range game.characters {
+	for _, character := range game.everybody {
 		if character.plane == spot.Plane && character.level == spot.Level && character.isAt(spot) {
 			return true
 		}

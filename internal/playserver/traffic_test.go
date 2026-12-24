@@ -49,7 +49,7 @@ func BenchmarkTraffic(b *testing.B) {
 						continue
 					}
 					for index := range updates {
-						for _, message := range messages(&updates[index]) {
+						for _, message := range messages(&updates[index], nil) {
 							data, err := play.EncodeServer(message)
 							if err != nil {
 								b.Fatal(err)

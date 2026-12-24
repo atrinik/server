@@ -100,6 +100,11 @@ func (update *Update) size() int {
 	}
 	if update.Sight != nil {
 		bytes += 32 + 16*len(update.Sight.Tiles) + 32*(len(update.Sight.Others)+len(update.Sight.Moved)) + 4*len(update.Sight.Gone)
+		for _, one := range update.Sight.Others {
+			if one.Look != 0 {
+				bytes += 64 // names
+			}
+		}
 	}
 	if update.Arrived != nil || update.Place != nil {
 		bytes += 256

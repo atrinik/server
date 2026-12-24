@@ -43,8 +43,8 @@ github.com/quic-go/webtransport-go v0.14.0 h1:Tl6ZQNnHyFvlNpa3911c3w87t8ybJXoxw/
 github.com/quic-go/webtransport-go v0.14.0/go.mod h1:ymHbEkErwj+gxFaNf3WzjYjON3yOjTngolgMMNJ5daE=
 github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec h1:W09IVJc94icq4NjY3clb7Lk8O1qJ8BdBEF8z0ibU0rE=
 github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec/go.mod h1:qqbHyh8v60DhA7CoWK5oRCqLrMHRGoxYCSS9EjAz6Eo=
-github.com/seraphinastudios/tilewright-world/go v0.41.0 h1:BgE5F6QqNsd7Qyc2ornGjV0lewEysWhNekjlIriZCes=
-github.com/seraphinastudios/tilewright-world/go v0.41.0/go.mod h1:gAyOTvJJB786+CBTOVBlbK1LXZjgwQYMW4nmIA7TGFY=
+github.com/seraphinastudios/tilewright-world/go v0.42.0 h1:0uQUSAroBWQ13T6CDbDhOE5qTxx9Aeb+iMsL95HHIkA=
+github.com/seraphinastudios/tilewright-world/go v0.42.0/go.mod h1:gAyOTvJJB786+CBTOVBlbK1LXZjgwQYMW4nmIA7TGFY=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
 go.opentelemetry.io/auto/sdk v1.2.1 h1:jXsnJ4Lmnqd11kwkBV2LgLoFMZKizbCi5fNZ/ipaZ64=

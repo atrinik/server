@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -176,6 +177,9 @@ func (client *client) look() error {
 	}
 	fmt.Fprintf(client.output, "Around you are %d chunks with %d different pieces and %d things in them. Fetched %d pieces, %d bytes.\n",
 		len(client.chunks), len(seen), things, fetched, size)
+	for _, id := range slices.Sorted(maps.Keys(client.others)) {
+		client.report(id, "is in sight at")
+	}
 	return nil
 }
 
