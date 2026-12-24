@@ -30,6 +30,7 @@ type Config struct {
 	AdminToken      string        `json:"-"`
 	Play            PlayConfig    `json:"play"`
 	World           WorldConfig   `json:"world"`
+	Hosting         HostingConfig `json:"hosting"`
 }
 
 // WorldConfig names the world and the art that belongs to it.
@@ -43,15 +44,16 @@ type WorldConfig struct {
 
 // RedactedConfig is safe for logs and operator output.
 type RedactedConfig struct {
-	ListenAddress   string      `json:"listen_address"`
-	StateDirectory  string      `json:"state_directory"`
-	LogFormat       string      `json:"log_format"`
-	QueueCapacity   int         `json:"queue_capacity"`
-	CommandsPerTick int         `json:"commands_per_tick"`
-	ShutdownTimeout string      `json:"shutdown_timeout"`
-	AdminToken      string      `json:"admin_token"`
-	Play            PlayConfig  `json:"play"`
-	World           WorldConfig `json:"world"`
+	ListenAddress   string        `json:"listen_address"`
+	StateDirectory  string        `json:"state_directory"`
+	LogFormat       string        `json:"log_format"`
+	QueueCapacity   int           `json:"queue_capacity"`
+	CommandsPerTick int           `json:"commands_per_tick"`
+	ShutdownTimeout string        `json:"shutdown_timeout"`
+	AdminToken      string        `json:"admin_token"`
+	Play            PlayConfig    `json:"play"`
+	World           WorldConfig   `json:"world"`
+	Hosting         HostingConfig `json:"hosting"`
 }
 
 // Default returns conservative development defaults. Operators set the state
@@ -75,8 +77,8 @@ func (configuration Config) Validate() error {
 	if err != nil || host == "" || strings.TrimSpace(host) != host || portErr != nil || portNumber < 1 || portNumber > 65_535 {
 		return errors.New("listen address must contain a host and port")
 	}
-	if !isLoopback(host) {
-		return errors.New("the server has no encryption yet, so it can only listen on this computer, such as 127.0.0.1")
+	if err := configuration.Hosting.validate(configuration.ListenAddress, configuration.Play.AllowedOrigins); err != nil {
+		return err
 	}
 	if configuration.StateDirectory == "" || len(configuration.StateDirectory) > 4_096 || strings.ContainsRune(configuration.StateDirectory, 0) || isPortableAbsolute(configuration.StateDirectory) || hasParentSegment(configuration.StateDirectory) {
 		return errors.New("state directory must be a relative operator-owned path without traversal")
@@ -136,6 +138,6 @@ func (configuration Config) Redacted() RedactedConfig {
 		ListenAddress: configuration.ListenAddress, StateDirectory: configuration.StateDirectory,
 		LogFormat: configuration.LogFormat, QueueCapacity: configuration.QueueCapacity,
 		CommandsPerTick: configuration.CommandsPerTick, ShutdownTimeout: configuration.ShutdownTimeout.String(),
-		AdminToken: redacted, Play: play, World: configuration.World,
+		AdminToken: redacted, Play: play, World: configuration.World, Hosting: configuration.Hosting,
 	}
 }

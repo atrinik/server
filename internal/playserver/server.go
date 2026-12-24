@@ -4,6 +4,7 @@ package playserver
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
 	"log"
@@ -35,6 +36,12 @@ const (
 	spareConnections        = 1024
 	spareAddressConnections = 64
 
+	// Files of the page being sent at once. Slow browsers can take long, and
+	// must leave room for whoever wants to play. A page asks for about 30, and
+	// friends in one home share an address.
+	pageDownloads        = spareConnections / 2
+	addressPageDownloads = 128
+
 	rememberedKeys = 16_384
 
 	// goodbyeTime is how long a browser may take to answer the goodbye.
@@ -43,8 +50,14 @@ const (
 	// lateBytes is how much may still arrive after the goodbye.
 	lateBytes = 1 << 20
 
-	// frameBytes is the most that a WebSocket adds to a message sent whole.
-	frameBytes = 14
+	// frameBytes is the most that a WebSocket adds to a message sent whole, and
+	// recordBytes what encryption adds if its head travels apart.
+	frameBytes  = 14
+	recordBytes = 2 * 32
+
+	// Proxies keep connections for later, usually for up to 2 minutes. One that
+	// ends just when the proxy wants to use it is an error for some player.
+	proxyIdleTime = 3 * time.Minute
 )
 
 // Limits are the operator's settings. The caller has checked them.
@@ -85,6 +98,13 @@ type Options struct {
 	Limits     Limits
 	// Origins are the pages that may connect, as browsers write them.
 	Origins []string
+	// Certificate, if there is one, encrypts all connections.
+	Certificate func(*tls.ClientHelloInfo) (*tls.Certificate, error)
+	// Proxies, if there are any, are the only addresses that may connect. They
+	// encrypt instead, and say who connects through them.
+	Proxies []netip.Addr
+	// Page is the folder with the web client, if this server has it.
+	Page    string
 	Logger  *observability.Logger
 	Metrics *observability.Registry
 }
@@ -106,12 +126,16 @@ type Server struct {
 	failedNames   *limit.Buckets[loginName]
 	failedSources *limit.Buckets[netip.Prefix]
 	pieceRequests *limit.Buckets[netip.Prefix]
+	downloads     *limit.Counter[netip.Prefix] // files of the page
 
 	// base ends when connections must end at once.
 	base    context.Context
 	abandon context.CancelFunc
 	// stopping is closed when connections should say goodbye.
 	stopping chan struct{}
+
+	// These are written to the log once.
+	stranger, silentProxy sync.Once
 
 	mu      sync.Mutex
 	stopped bool
@@ -121,15 +145,20 @@ type Server struct {
 // New creates a server.
 func New(options Options) *Server {
 	limits := options.Limits
+	addressSockets, idleTime := limits.ConnectionsPerAddress+spareAddressConnections, 5*time.Second
+	if len(options.Proxies) > 0 { // Everybody comes from the same address.
+		addressSockets, idleTime = limits.Connections+spareConnections, proxyIdleTime
+	}
 	server := &Server{
 		options:       options,
 		sessions:      session.NewRegistry(limits.Resume, time.Now, options.Game.Remove),
-		sockets:       limit.NewCounter[netip.Prefix](limits.Connections+spareConnections, limits.ConnectionsPerAddress+spareAddressConnections),
+		sockets:       limit.NewCounter[netip.Prefix](limits.Connections+spareConnections, addressSockets),
 		connections:   limit.NewCounter[netip.Prefix](limits.Connections, limits.ConnectionsPerAddress),
 		waiting:       limit.NewCounter[netip.Prefix](limits.Connections, limits.WaitingPerAddress),
 		failedNames:   limit.NewBuckets[loginName](limits.FailedLoginsPerName, time.Minute, rememberedKeys),
 		failedSources: limit.NewBuckets[netip.Prefix](limits.FailedLoginsPerSource, time.Minute, rememberedKeys),
 		pieceRequests: limit.NewBucketsWithBurst[netip.Prefix](limits.PieceRequests, float64(limits.PieceRequestsPerSecond), rememberedKeys),
+		downloads:     limit.NewCounter[netip.Prefix](pageDownloads, addressPageDownloads),
 		stopping:      make(chan struct{}),
 	}
 	server.base, server.abandon = context.WithCancel(context.Background())
@@ -138,13 +167,17 @@ func New(options Options) *Server {
 	server.http = &http.Server{
 		Handler:   http.HandlerFunc(server.serveHTTP),
 		Protocols: &protocols,
+		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, GetCertificate: options.Certificate},
 		ConnContext: func(ctx context.Context, line net.Conn) context.Context {
+			if encrypted, ok := line.(*tls.Conn); ok {
+				line = encrypted.NetConn()
+			}
 			return context.WithValue(ctx, lineKey{}, line)
 		},
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       5 * time.Second,
 		WriteTimeout:      5 * time.Second,
-		IdleTimeout:       5 * time.Second,
+		IdleTimeout:       idleTime,
 		MaxHeaderBytes:    8 << 10,
 		// The library's messages contain addresses.
 		ErrorLog: log.New(io.Discard, "", 0),
@@ -152,16 +185,25 @@ func New(options Options) *Server {
 	return server
 }
 
-// Serve serves until StopAdmission. The listener must be on this computer only,
-// because nothing here is encrypted.
+// Serve serves until StopAdmission. Without a certificate or a proxy, the
+// listener must be on this computer only.
 func (server *Server) Serve(listener net.Listener) error {
-	if address, ok := listener.Addr().(*net.TCPAddr); !ok || !address.IP.IsLoopback() {
-		return errors.New("the game listener is reachable from other computers")
+	encrypted := server.options.Certificate != nil
+	if !encrypted && len(server.options.Proxies) == 0 {
+		if address, ok := listener.Addr().(*net.TCPAddr); !ok || !address.IP.IsLoopback() {
+			return errors.New("the game listener is reachable from other computers")
+		}
 	}
 	done := make(chan struct{})
 	defer close(done)
 	go server.housekeep(done)
-	err := server.http.Serve(&limitedListener{Listener: listener, server: server})
+	limited := &limitedListener{Listener: listener, server: server}
+	var err error
+	if encrypted {
+		err = server.http.ServeTLS(limited, "", "")
+	} else {
+		err = server.http.Serve(limited)
+	}
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
@@ -245,6 +287,8 @@ func (server *Server) serveHTTP(response http.ResponseWriter, request *http.Requ
 		server.serveInfo(response, request)
 	case strings.HasPrefix(path, PiecesPath):
 		server.servePiece(response, request)
+	case server.options.Page != "" && !strings.HasPrefix(path, "/v1/"):
+		server.servePage(response, request)
 	default:
 		http.NotFound(response, request)
 	}
@@ -265,8 +309,9 @@ func (server *Server) servePlay(response http.ResponseWriter, request *http.Requ
 		http.Error(response, "this page may not connect", http.StatusForbidden)
 		return
 	}
-	remote, err := netip.ParseAddrPort(request.RemoteAddr)
+	source, err := server.source(request)
 	if err != nil {
+		server.count("atrinik_connections_total", 1, "result", "rejected")
 		http.Error(response, "unknown address", http.StatusBadRequest)
 		return
 	}
@@ -275,7 +320,7 @@ func (server *Server) servePlay(response http.ResponseWriter, request *http.Requ
 		http.Error(response, "unknown connection", http.StatusInternalServerError)
 		return
 	}
-	connection := newConnection(server, limit.Address(remote.Addr()), line)
+	connection := newConnection(server, source, line)
 	defer connection.cancel()
 	socket, err := websocket.Accept(response, request, &websocket.AcceptOptions{
 		InsecureSkipVerify: true, // The origin was checked above, more strictly.
@@ -330,6 +375,15 @@ func (server *Server) limited(what string) {
 	server.count("atrinik_limits_reached_total", 1, "limit", what)
 }
 
+// refuseStranger counts a connection past the proxy. The address is not logged.
+func (server *Server) refuseStranger() {
+	server.limited("proxy-only")
+	server.stranger.Do(func() {
+		server.options.Logger.Event(context.Background(), slog.LevelWarn, "network", "proxy.stranger",
+			"somebody other than the named proxy connected and was refused; if nobody can play, the proxy has another address; this is said only once")
+	})
+}
+
 // limitedListener closes connections at once that are far beyond the limits,
 // before they have said anything.
 type limitedListener struct {
@@ -345,6 +399,11 @@ func (listener *limitedListener) Accept() (net.Conn, error) {
 		}
 		remote, err := netip.ParseAddrPort(accepted.RemoteAddr().String())
 		if err != nil {
+			_ = accepted.Close()
+			continue
+		}
+		if len(listener.server.options.Proxies) > 0 && !listener.server.isProxy(remote.Addr()) {
+			listener.server.refuseStranger()
 			_ = accepted.Close()
 			continue
 		}

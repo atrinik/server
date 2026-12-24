@@ -4,8 +4,9 @@ Report vulnerabilities privately through GitHub Security Advisories for
 `atrinik/server`. Do not include credentials, private player data, packet
 payloads, or production state in a public issue.
 
-The server listens for players on its own computer only, because it has no encryption
-yet. Besides, it gives out pieces of the world and the release of their art, and nothing else:
+The server listens for players on its own computer only, unless it has a certificate (TLS 1.3)
+or the operator names a web proxy that has one. Besides, it gives out pieces of the world, the release
+of their art and, if the operator names its folder, the page, and nothing else:
 no metrics, diagnostics or profiling. Diagnostics require a
 configured token, constant-time comparison, and a local console or localhost-only
 authenticated adapter.
@@ -19,6 +20,11 @@ authenticated adapter.
   start.
 - **Pages** must be on an exact list. The same host name is not enough, because any
   name can be made to point to the player's own computer.
+- **A proxy** is named by exact IP address, and nobody else may connect then. Only the last address in
+  its `X-Forwarded-For` counts; `Forwarded`, `X-Real-IP` and `X-Forwarded-Host` never do.
+  What it exchanges with the server is not encrypted, so the way between them must be private.
+- **The certificate's key** is only read, and nothing from inside the files gets into a message or the log.
+- **The page's folder** is public. Links that lead out of it, hidden files and lists of files are refused.
 - **The world** has secrets, so the server sends only what a list of rules lets through.
   Hidden rooms are never mentioned to who is not inside, and never written to the log. The file with
   the world is checked before it is used, and must come from the operator.

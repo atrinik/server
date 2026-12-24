@@ -4,6 +4,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -19,6 +20,7 @@ import (
 	"github.com/atrinik/server/internal/accounts"
 	"github.com/atrinik/server/internal/app"
 	"github.com/atrinik/server/internal/buildinfo"
+	"github.com/atrinik/server/internal/certificate"
 	"github.com/atrinik/server/internal/config"
 	"github.com/atrinik/server/internal/game"
 	"github.com/atrinik/server/internal/observability"
@@ -71,12 +73,19 @@ func parseConfig(arguments []string, stderr io.Writer) (config.Config, error) {
 	play := &settings.Play
 	flags := flag.NewFlagSet("atrinik-server", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	flags.StringVar(&settings.ListenAddress, "listen", settings.ListenAddress, "game listener address, on this computer only")
+	flags.StringVar(&settings.ListenAddress, "listen", settings.ListenAddress, "`address` and port for players; other computers can reach it only with a certificate or a proxy")
 	flags.StringVar(&settings.StateDirectory, "state", settings.StateDirectory, "operator-owned mutable state directory (relative path)")
 	flags.StringVar(&settings.LogFormat, "log-format", settings.LogFormat, "json or human")
 	flags.IntVar(&settings.QueueCapacity, "queue-capacity", settings.QueueCapacity, "bounded simulation queue capacity")
 	flags.IntVar(&settings.CommandsPerTick, "commands-per-tick", settings.CommandsPerTick, "bounded simulation work per tick")
 	flags.DurationVar(&settings.ShutdownTimeout, "shutdown-timeout", settings.ShutdownTimeout, "bounded graceful shutdown deadline")
+	flags.StringVar(&settings.Hosting.Certificate, "certificate", "", "`file` in PEM with the server's certificate and those between it and the authority; a renewed one is picked up")
+	flags.StringVar(&settings.Hosting.CertificateKey, "certificate-key", "", "`file` in PEM with the key of the certificate")
+	flags.Func("proxy", "IP `address` of the web proxy that encrypts instead of the server; only it may connect then; repeat if it has more", func(address string) error {
+		settings.Hosting.Proxies = append(settings.Hosting.Proxies, address)
+		return nil
+	})
+	flags.StringVar(&settings.Hosting.Page, "page", "", "`folder` with the built web client, to serve it from here")
 	flags.Func("allow-origin", "`page` that may connect, such as https://play.example.org; repeat for more (default: this computer at the listener's port)", func(origin string) error {
 		play.AllowedOrigins = append(play.AllowedOrigins, origin)
 		return nil
@@ -96,8 +105,8 @@ func parseConfig(arguments []string, stderr io.Writer) (config.Config, error) {
 	flags.DurationVar(&play.AliveInterval, "alive-interval", play.AliveInterval, "how often to ask a browser whether it is there")
 	flags.DurationVar(&play.WriteTimeout, "write-timeout", play.WriteTimeout, "end a connection that takes nothing for this long")
 	flags.DurationVar(&play.ResumeWindow, "resume-window", play.ResumeWindow, "how long a character waits for its player after the connection broke")
-	flags.IntVar(&play.PieceRequests, "piece-requests", play.PieceRequests, "requests at once for pieces of the world from one address")
-	flags.IntVar(&play.PieceRequestsPerSecond, "piece-requests-per-second", play.PieceRequestsPerSecond, "requests a second for pieces of the world from one address")
+	flags.IntVar(&play.PieceRequests, "piece-requests", play.PieceRequests, "requests at once for pieces of the world and files of the page from one address")
+	flags.IntVar(&play.PieceRequestsPerSecond, "piece-requests-per-second", play.PieceRequestsPerSecond, "requests a second for pieces of the world and files of the page from one address")
 	flags.StringVar(&settings.World.Pack, "pack", settings.World.Pack, "compiled world `file`, a Tilewright pack")
 	flags.StringVar(&settings.World.ArtRelease, "art-release", settings.World.ArtRelease, "`release` of atrinik/content that the pack was made from, such as v1.2.3")
 	settings.AdminToken = os.Getenv("ATRINIK_ADMIN_TOKEN")
@@ -198,6 +207,22 @@ func placeName(tile twpiece.Tile) string {
 	return fmt.Sprintf("%s,%d,%d,%d", tile.Plane, tile.Layer, tile.X, tile.Y)
 }
 
+// tellCertificate writes to the log what the operator should do.
+func tellCertificate(logger *observability.Logger, news certificate.News) {
+	left := observability.Int64("days-left", news.DaysLeft)
+	switch {
+	case news.Renewed:
+		logger.Event(context.Background(), slog.LevelInfo, "network", "certificate.renewed", "a renewed certificate is in use", left)
+	case news.Problem != "":
+		logger.Event(context.Background(), slog.LevelError, "network", "certificate.unusable",
+			"the files of the certificate cannot be used, so the old one stays in use", observability.String("reason", news.Problem), left)
+	case news.DaysLeft < 0:
+		logger.Event(context.Background(), slog.LevelError, "network", "certificate.expired", "the certificate has expired, so browsers refuse to connect", left)
+	default:
+		logger.Event(context.Background(), slog.LevelWarn, "network", "certificate.ending", "the certificate ends soon and was not renewed", left)
+	}
+}
+
 func serve(ctx context.Context, arguments []string, stdout, stderr io.Writer) (failure error) {
 	settings, err := parseConfig(arguments, stderr)
 	if err != nil {
@@ -209,6 +234,20 @@ func serve(ctx context.Context, arguments []string, stdout, stderr io.Writer) (f
 	logger, err := observability.NewLogger(stdout, settings.LogFormat)
 	if err != nil {
 		return err
+	}
+	hosting := settings.Hosting
+	if hosting.Page != "" {
+		if err := playserver.CheckPage(hosting.Page); err != nil {
+			return err
+		}
+	}
+	var files *certificate.Files
+	var getCertificate func(*tls.ClientHelloInfo) (*tls.Certificate, error)
+	if hosting.Certificate != "" {
+		if files, err = certificate.Open(hosting.Certificate, hosting.CertificateKey); err != nil {
+			return err
+		}
+		getCertificate = files.Get
 	}
 	places, err := world.Load(ctx, settings.World.Pack)
 	if err != nil {
@@ -226,6 +265,7 @@ func serve(ctx context.Context, arguments []string, stdout, stderr io.Writer) (f
 	}})
 	server := playserver.New(playserver.Options{
 		Accounts: store, World: places, Game: world, ArtRelease: settings.World.ArtRelease, Origins: settings.Origins(), Logger: logger, Metrics: runtime.Metrics(),
+		Certificate: getCertificate, Proxies: hosting.ProxyAddresses(), Page: hosting.Page,
 		Limits: playserver.Limits{
 			Connections: play.MaxConnections, ConnectionsPerAddress: play.MaxPerAddress, WaitingPerAddress: play.MaxWaitingPerAddress,
 			FailedLoginsPerName: play.FailedLoginsPerName, FailedLoginsPerSource: play.FailedLoginsPerAddress,
@@ -267,6 +307,13 @@ func serve(ctx context.Context, arguments []string, stdout, stderr io.Writer) (f
 		defer close(gameEnded)
 		world.Run(running)
 	}()
+	if files != nil {
+		go files.Watch(running, time.Minute, func(news certificate.News) { tellCertificate(logger, news) })
+	}
+	if len(hosting.Proxies) > 0 {
+		logger.Event(ctx, slog.LevelWarn, "network", "server.unencrypted",
+			"what the proxy and this server say to each other, passwords included, is not encrypted; the way between them must be private")
+	}
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
 	logger.Event(ctx, slog.LevelInfo, "lifecycle", "server.listening", "players can log in and walk around")

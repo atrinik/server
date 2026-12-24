@@ -117,10 +117,15 @@ func start(t *testing.T, change func(*Limits)) *harness {
 
 func startOn(t *testing.T, listener net.Listener, change func(*Limits)) *harness {
 	t.Helper()
-	limits := testLimits()
-	if change != nil {
-		change(&limits)
-	}
+	return startWith(t, listener, func(options *Options) {
+		if change != nil {
+			change(&options.Limits)
+		}
+	})
+}
+
+func startWith(t *testing.T, listener net.Listener, change func(*Options)) *harness {
+	t.Helper()
 	harness := &harness{T: t, log: &lockedBuffer{}, fake: &fakeAccounts{}}
 	logger, err := observability.NewLogger(harness.log, "json")
 	if err != nil {
@@ -128,7 +133,9 @@ func startOn(t *testing.T, listener net.Listener, change func(*Limits)) *harness
 	}
 	running := game.New(game.Options{World: testWorld(t)})
 	go running.Run(t.Context())
-	harness.server = New(Options{Accounts: harness.fake, World: testWorld(t), Game: running, ArtRelease: "v1.2.3", Limits: limits, Origins: []string{testOrigin}, Logger: logger, Metrics: observability.DefaultRegistry()})
+	options := Options{Accounts: harness.fake, World: testWorld(t), Game: running, ArtRelease: "v1.2.3", Limits: testLimits(), Origins: []string{testOrigin}, Logger: logger, Metrics: observability.DefaultRegistry()}
+	change(&options)
+	harness.server = New(options)
 	harness.address = listener.Addr().String()
 	served := make(chan error, 1)
 	go func() { served <- harness.server.Serve(listener) }()
