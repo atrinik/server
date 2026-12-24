@@ -190,6 +190,36 @@ read, light), and look at the details. Reach is 1.5 tiles, with nothing in betwe
   says only what everyone sees. Merchants buy such an item at the price of its plain
   definition.
 
+**As built in S3.** What the text above leaves open, or says otherwise:
+
+- The limit is 5 kg for each point of strength. Beyond it a character gets slower in ten even
+  steps. The browser is told from which step on, so that both walk alike.
+- Items that weigh nothing, quest items and money always go in.
+- Everybody is level 1 until S4, so what needs a higher level cannot be worn yet.
+- An item that is not identified is its plain kind to its owner: no magic, no quality, no text.
+  Trying a cursed one on shows the curse, and it cannot be taken off.
+- A two-handed weapon and a shield push each other off. A lamp is lit exactly while it is worn as
+  the light. It burns down, and oil refills it.
+- The world's artifacts are used as they are. Treasure lists that ask for a magical bonus give one to weapons
+  and clothing only, of which one in twenty is negative and cursed. Potions, scrolls and jewellery get a real effect of
+  the world instead. Wands, rods and spell books that name no spell are left out until S7.
+- **A chest is not storage.** An hour after the last change it is filled as new, once nobody
+  looks into it. It holds at most 100 stacks and the weight that the world says. Items that belong to the
+  world come back an hour after they were taken.
+- A chest whose content depends on an event or quest is locked until S6. A key opens a chest
+  while it is carried, and is kept. A trap goes off once and does nothing until S4.
+- Quest items, and those that the world lets vanish, are gone when dropped. Nothing can be dropped in a
+  secret passage, because it would show where that is, and what the world has there is not shown.
+- At most 500 stacks lie on a tile and 20,000 in the world. Beyond that the oldest go early, which is counted.
+- Food is eaten without effect until S4. Potions and scrolls cannot be used until S7. Locked doors
+  do not open with keys yet.
+- New characters get the starting items of their look, identified and with the clothes on. Characters from before S3 get
+  them once.
+- Nothing is ever there twice: a save has all characters at the end of the same tick, and what
+  lies in the world is never saved. So a crash can take back a trade, but for both sides. What lay on the
+  ground is lost. Tested with nine killed servers while two players handed things to each other,
+  and with a full disk.
+
 ## Creatures
 
 **Where they come from.** The 82 spawn points on the first level of the sewers, and all

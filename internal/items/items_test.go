@@ -208,7 +208,8 @@ func TestWearing(t *testing.T) {
 			t.Fatal(wrong, refusal)
 		}
 	}
-	if bearer.off(sword) != None || bearer.off(sword) != None || bearer.off(777) != Gone {
+	first, again := bearer.off(sword), bearer.off(sword) // Twice does nothing more.
+	if first != None || again != None || bearer.off(777) != Gone {
 		t.Fatal("cannot take it off")
 	}
 }
@@ -355,7 +356,8 @@ func TestUsing(t *testing.T) {
 		bearer.Carried = after
 		return text, refusal
 	}
-	apples, lamps := bearer.add("apple", 2), bearer.add("lamp", 2)
+	apples := bearer.add("apple", 2)
+	bearer.add("lamp", 2)
 	use(apples)
 	bearer.expect("apple*1 lamp*2")
 	if text, refusal := use(bearer.add("book", 1)); text != "Once." || refusal != None {
@@ -367,7 +369,7 @@ func TestUsing(t *testing.T) {
 		}
 	}
 	bearer = newBearer(t)
-	lamps = bearer.add("lamp", 2)
+	lamps := bearer.add("lamp", 2)
 	use(lamps)
 	bearer.expect("lamp*1 light:lamp*1")
 	lit := bearer.Stacks[1].Key

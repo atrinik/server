@@ -35,8 +35,8 @@ the review.
 ## Foundation status
 
 The server lets players register with an invite code, make characters, walk around in the
-world with them, through doors, stairs and portals, and see each other and creatures. Where a
-character stands and which hidden rooms it has found is saved. The web client walks around
+world with them, through doors, stairs and portals, see each other and creatures, and pick up, wear
+and drop items. Where a character stands, what it carries and which hidden rooms it has found is saved. The web client walks around
 too, but cannot register or choose a character yet.
 [Play one area](decisions/0007-play-one-area.md) says what comes next, on top of the
 [walk-around design](decisions/0006-walk-around.md).
@@ -52,7 +52,7 @@ transport/storage/content/telemetry adapters
 ```
 
 Dependencies point inward. Network, database, generated protocol, and telemetry
-types cannot enter `internal/character`, `internal/domain`, `internal/game`, `internal/kernel`,
+types cannot enter `internal/character`, `internal/domain`, `internal/game`, `internal/items`, `internal/kernel`,
 `internal/saving` or `internal/session`; an architecture test enforces that rule. Mutable world state has one owner. Bounded queues carry
 commands inward and immutable snapshots and committed events travel outward.
 
@@ -104,6 +104,8 @@ In the world it says where you are, and fetches the pieces of the world around y
   into the tavern, and `go 40 1624` from there up its stairs;
 - `use` for the ladder or portal that you stand on, if it does not work by itself;
 - `look` to see where you are and who is in sight;
+- `things` and `items` to see what lies about and what you carry, each with its number, and `help` for
+  what to do with them, such as `take 8`, `wear 4`, `open 3`, `put 4` and `drop 4`;
 - `cut` to lose the connection, `back` to return without the password, and `quit`.
   After more than 30 seconds, `back` is refused and the player has to log in again.
 
@@ -184,7 +186,7 @@ The messages are those of
   and says so in the log. Older servers refuse the new one. Remove the copy when you do not need it any more.
 - **`atrinik_saves_total`**, **`atrinik_saved_characters_total`**, **`atrinik_unsaved_seconds`** and `save` in
   **`atrinik_operation_seconds`** say how saving goes, and **`atrinik_requests_refused_total`** what the server refused at
-  the list.
+  the list and about items.
 
 ## Walking
 
@@ -196,8 +198,8 @@ take up to three more goroutines, which change nothing, and waits for them.
 - **The server's clock decides the speed.** Each tick allows one step. Steps that came late are
   caught up, at most five, and two in a tick; older ones are left out. Sending more does not help.
 - **Doors** open for whoever touches them and close after the time that their author set, unless
-  somebody is in the way. Locked doors and most barriers stop everybody for now, because
-  nobody can carry a key yet. Gates stay as the map has them, because nobody can pull a lever yet.
+  somebody is in the way. Locked doors and most barriers stop everybody for now: keys open only
+  chests yet. Gates stay as the map has them, because nobody can pull a lever yet.
 - **Exits that belong to one player's own map** lead to the shared map for now.
 - **Other players** are told of while in sight: within 18 tiles, and nothing in between. Whoever
   goes out of sight stays for a quarter of a second, but where they are is not said any more.
@@ -231,17 +233,41 @@ They cannot be fought yet. [The design](decisions/0007-play-one-area.md#creature
 - **`atrinik_creatures_awake`**, **`atrinik_path_searches_total`**, **`atrinik_path_places_total`** and
   **`atrinik_path_searches_waited_total`** say how much they have to do.
 
+### Items
+
+[`internal/items`](internal/items) has the rules, and the world has the values. [The
+design](decisions/0007-play-one-area.md#items) says why they are so.
+
+- **One request at a time.** Each player gets one answer a tick, in the order of asking, after
+  everything that the request has changed. Who comes first in a tick changes with each tick, and only one
+  can get a thing.
+- **Reach** is 1.5 tiles, with nothing in between.
+- **Dropped items** vanish after 10 minutes. At most 20,000 stacks lie in the world, and 500 on a tile;
+  beyond the first number the oldest go early. Items that belong to the world come back an hour after somebody took them.
+- **Chests** are filled when somebody first opens them, and again an hour after the last change, once
+  nobody looks into them. So nobody should keep things there. Chests that need a quest or an event stay locked for now.
+- **Nothing on the ground is saved.** After a restart the world is as new, and what somebody had
+  dropped is gone. What characters carry is saved in one moment for all, so nothing is ever there twice.
+- **Unknown items.** If the world no longer has what a character carries, it is kept, but
+  cannot be used. The log says `items.unknown`.
+- **What is not identified** shows only its plain kind. A chest does not say that it is locked or trapped before somebody tries.
+- **Too much weight** makes slower, down to half the speed.
+- **Without effect for now:** food, traps, and all that worn items do in a fight. Potions and scrolls cannot be used yet.
+- **`atrinik_dropped_items`** and **`atrinik_unknown_items_total`** count them, and
+  **`atrinik_limits_reached_total`** has `item-requests` and `dropped-items`.
+
 ### Does it keep pace?
 
 ```sh
 go run ./cmd/play-load -pack world.twpack
 go run ./cmd/play-load -pack world.twpack -crowd
+go run ./cmd/play-load -pack world.twpack -crowd -items
 ```
 
 The first runs a server on this computer with 500 simulated players, who connect like browsers
 and walk for a minute. It prints how long the ticks and the saves took, what each player was sent, how much
 memory was in use, and how many connections were lost. With `-crowd` all of them walk on a single
-spot, where everybody sees everybody. `-players`, `-time` and `-cpuprofile` change or explain the
+spot, where everybody sees everybody. With `-items` everybody also takes or drops something twice a second. `-players`, `-time` and `-cpuprofile` change or explain the
 result, and `-state` names a folder on the disk that should be measured. Nothing else heavy should run meanwhile.
 
 `ATRINIK_TEST_PACK=world.twpack go test ./internal/game -run '^$' -bench Tick -benchtime 300x`

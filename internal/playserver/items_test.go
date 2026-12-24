@@ -181,7 +181,9 @@ func testLeavingWaitsForRequests(t *testing.T, way string) {
 	// Stay came in time, or the player has left. Staying does not wait for 16.
 	answers := make(map[uint32]playv1alpha1.Refused_Reason)
 	for len(answers) < 2 {
-		message := player.until("an answer", func(message *playv1alpha1.ServerMessage) bool { return message.GetRefused() != nil || message.GetCharacters() != nil })
+		message := player.until("an answer", func(message *playv1alpha1.ServerMessage) bool {
+			return message.GetRefused() != nil || message.GetCharacters() != nil
+		})
 		if message.GetCharacters() != nil {
 			return
 		}

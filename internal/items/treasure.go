@@ -60,10 +60,10 @@ type artifact struct {
 	id   string
 	kind string
 	// weight is its share among those that can be chosen.
-	weight, level       int64
-	onlyOn, neverOn     []any
-	style               string
-	replaces, isGeneral bool
+	weight, level   int64
+	onlyOn, neverOn []any
+	style           string
+	replaces        bool
 }
 
 func (catalog *Catalog) addArtifact(id string, definition Definition) {
