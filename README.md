@@ -156,7 +156,8 @@ The messages are those of
 
 [`internal/game`](internal/game) moves everybody, 20 times a second, in one goroutine. It never
 waits for a connection or a file: the whole world is in memory, and what a player is told waits
-in a box of its own until the connection takes it.
+in a box of its own until the connection takes it. Only for finding who sees whom does it
+take up to three more goroutines, which change nothing, and waits for them.
 
 - **The server's clock decides the speed.** Each tick allows one step. Steps that came late are
   caught up, at most five, and two in a tick; older ones are left out. Sending more does not help.

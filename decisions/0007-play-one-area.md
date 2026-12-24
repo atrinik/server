@@ -216,6 +216,8 @@ limits go down.
 - A creature comes within one tile, and goes on when its target is more than 1.5 tiles away.
 - It goes to where it last saw the target. Leaving by an exit, logging out and going out of
   sight look the same to it.
+- It also searches again at the end of its way: at most twice a second if the target has moved a
+  little since, and every 5 seconds if the way did not lead there, as a door may have opened.
 - One that finds no way back for 5 seconds is put at its place once nobody has seen it for a
   moment.
 - Secret passages, and the ways into hidden rooms, are walls for creatures, and they neither
@@ -228,23 +230,23 @@ limits go down.
   than one tile are left out as well. Those that walk along a way set by the author stand still.
 - The hours in which some appear do not count until the server has a time of day.
 
-**Measured** on 2026-12-24 with 500 players in the converted world. Other programs were running on
-the PC, so each number has a range. The first two rows are `cmd/play-load`, three runs of 20 seconds before
-and three to six after, mostly taking turns; the others are `BenchmarkTick`, 1,200 ticks.
+**Measured** on 2026-12-24 with 500 players in the converted world. The first two rows are
+`cmd/play-load`, three runs of 20 seconds each; the others are `BenchmarkTick`, 1,200 ticks. The PC
+was busier during the runs before S1 than during those now.
 
-| 500 players | Creatures awake | After somebody | Before: p50 / p99 | Now: p50 / p99 |
+| 500 players | Creatures awake | After somebody | Before S1: p50 / p99 | Now: p50 / p99 |
 | --- | --- | --- | --- | --- |
-| Walking freely | 440 | 2 | 4.0 to 4.1 / 6.3 to 8.2 ms | 5.3 to 5.8 / 8.0 to 9.9 ms |
-| Walking on one spot | 100 | none | 6.0 to 6.3 / 8.4 to 11.0 ms | 6.7 to 6.9 / 8.8 to 11.6 ms |
-| Walking in the sewers | 286 | 39 | | 4.9 / 6.5 ms |
-| Standing in the sewers | 286 | 55 | | 4.1 / 4.7 ms |
+| Walking freely | 440 | 2 | 4.0 to 4.1 / 6.3 to 8.2 ms | 3.3 to 3.4 / 5.3 to 5.6 ms |
+| Walking on one spot | 100 | none | 6.0 to 6.3 / 8.4 to 11.0 ms | 5.3 to 5.4 / 7.0 to 8.1 ms |
+| Walking in the sewers | 286 | 40 | | 2.9 / 3.8 ms |
+| Standing in the sewers | 286 | 55 | | 2.1 / 2.7 ms |
 
-- One run of six walking freely is left out of the table: p99 36.3 ms, longest 50.9 ms. Other
-  work ran on the PC at that time, and three more runs after it were normal.
-- Finding ways took at most 0.2 ms in 99 of 100 ticks, far below the 2 ms, and no search had to
+- Finding ways took about 0.2 ms in 99 of 100 ticks, far below the 2 ms, and no search had to
   wait. So the limits stay as they are.
-- Everything else that creatures do took at most 0.3 ms. What costs more is that 440 more things can be
-  in sight of 500 players. Fighting has to fit into what is left below 10 ms.
+- What costs is that 440 more things can be in sight. With creatures alone, 99 of 100 ticks took
+  8 to 11 ms walking freely, so the goal was missed at times. Now up to four goroutines share the work of
+  finding who sees whom. They only read, the loop waits for them, and it notes the results in the
+  old order. So the world still has one owner, and what players are told does not depend on it.
 
 **Bodies.** Creatures and players walk through each other, as players do. Then nobody can be
 shut in by a crowd in a narrow sewer, and the browser never foresees a step that a moving
