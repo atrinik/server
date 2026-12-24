@@ -115,8 +115,9 @@ func TestHiddenRoomIsNotToldElsewhere(t *testing.T) {
 				if hidden {
 					inside++
 				}
-				// One also looks in from the inner half of the passage.
-				looksIn := level == -1 && x == 61 && y == 1658
+				// One also looks in from the inner half of the passage, and
+				// from the corner of the tree beside the room.
+				looksIn := level == -1 && (x == 61 && y == 1658 || x == 62 && y == 1660)
 				if want := map[bool]int{true: 2}[hidden || looksIn]; told != want {
 					t.Fatalf("%v: told of %d secret pieces, want %d", position, told, want)
 				}

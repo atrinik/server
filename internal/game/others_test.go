@@ -575,7 +575,8 @@ func TestManyComeInSeveralTicks(t *testing.T) {
 	if hear(4); len(watched.known) != 10 {
 		t.Fatal(len(watched.known))
 	}
-	// All of them walk a little, and stop at once.
+	// All of them walk a little, and stop at once. Pushing them apart then is
+	// told as walking is.
 	for index, visit := range others {
 		visit.Steps(2, []Direction{{int8(20 * (index - 5)), 100}, {}})
 	}
@@ -667,6 +668,12 @@ func TestPushingShowsNoSecret(t *testing.T) {
 			t.Error("fell to", at)
 		}
 	}
+	// The hidden room is behind a tree, whose corner is free.
+	for _, one := range crowd(place{"overworld", -1, 61.9375, 1660.9375}).characters {
+		if len(one.found) != 0 {
+			t.Error("found a room at", one.position())
+		}
+	}
 	isOnPad := false
 	for _, one := range crowd(place{"overworld", 0, 53.875, 1651.5}).characters {
 		isOnPad = isOnPad || one.at.Tile() == walk.TileXY{X: 54, Y: 1651}
@@ -697,7 +704,7 @@ func TestUnfoundRoomHidesPeople(t *testing.T) {
 		}
 		game.gather()
 		game.look(game.characters[0])
-		if len(one.inSight) != 0 || len(two.inSight) != 1 && len(two.inSight) != 0 {
+		if len(one.inSight) != 0 || len(two.inSight) != 1 {
 			t.Error("sees", len(one.inSight), len(two.inSight))
 		}
 		one.idle, two.idle = apartTicks, apartTicks
@@ -739,6 +746,16 @@ func TestJumpsAndStopsAreOrdered(t *testing.T) {
 	var update Update
 	player.game.tellOthers(player.me(), &update)
 	if update.Sight == nil || len(update.Sight.Moved) != 1 || len(update.Moved) != 0 {
+		t.Fatalf("%+v", update)
+	}
+
+	// Whoever is being pushed has not stopped.
+	player.game.tick++
+	other.at.X += unit / 25
+	other.moved, other.jumped, other.idle = true, false, apartTicks
+	player.me().inSight = []*character{other}
+	update = Update{}
+	if player.game.tellOthers(player.me(), &update); update.Sight != nil || len(update.Moved) != 1 {
 		t.Fatalf("%+v", update)
 	}
 

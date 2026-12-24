@@ -141,7 +141,7 @@ func (plain *plainGround) WalkTile(x, y int64) walk.Tile {
 }
 
 // standApart moves a character a little to where it was pushed. That never
-// opens a door or leads down a ledge. An exit under it does nothing, as only
+// opens a door, leads down a ledge, or finds a room. An exit under it does nothing, as only
 // steps use exits.
 func (game *Game) standApart(character *character) {
 	x, y := character.pushX, character.pushY
@@ -154,8 +154,15 @@ func (game *Game) standApart(character *character) {
 	level := game.options.World.Level(character.plane, character.level)
 	after, _ := game.pusher.Step(&plainGround{ground{game, level}}, character.at, int32(math.Round(x/most*127)), int32(math.Round(y/most*127)))
 	from, to := character.at.Tile(), after.Tile()
-	if abs(level.Cell(to.X, to.Y).Height-level.Cell(from.X, from.Y).Height) > MaximumStep {
-		return
+	if from != to {
+		if abs(level.Cell(to.X, to.Y).Height-level.Cell(from.X, from.Y).Height) > MaximumStep {
+			return
+		}
+		// A room can also be found from the corner of a tree beside it.
+		rooms := game.options.World.RoomsAt(world.Position{Plane: character.plane, Level: character.level, X: int32(after.X), Y: int32(after.Y)})
+		if slices.ContainsFunc(rooms, func(room int) bool { return !slices.Contains(character.found, room) }) {
+			return
+		}
 	}
 	if after.X != character.at.X || after.Y != character.at.Y {
 		character.at, character.moved = after, true

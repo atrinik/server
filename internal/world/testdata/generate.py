@@ -17,7 +17,8 @@ Everything lies in chunk 1,51 and its neighbours:
 - The cellar, on level -1. What looks like its eastern wall lets people pass:
   behind it is a hidden room, of which a part is in chunk 2,51, where the level
   has nothing else. In the room is a door. A barrier in the wall's next tile must
-  not be told of.
+  not be told of. A corridor leads round to a tree that stands beside the room:
+  nobody can pass it, but one can look past it, and squeeze into its corner.
 - A pad that leads into the hut's wall, and so does nothing.
 - A field five chunks further east, out of a player's reach.
 - `hall`, another plane, which a second ladder and the pad lead to. Whoever
@@ -103,7 +104,9 @@ CELLAR = "\n" * 24 + """
                       #,,,,,##,,,d,#
                       #,,,,,%%,,,$,#
                       #,,,,,&#,,,,,#
-                      ##############
+                      #####,#,Y#####
+                          #,,,,#
+                          ######
 """
 FIELD = "\n" + "\n".join(["." * SIZE] * SIZE)
 HALL = "\n" + "\n".join(["," * 8] * 5 + [",,,,,a,,"] + ["," * 8] * 2)
@@ -123,7 +126,7 @@ for kind in ("floor", "misc", "door", "gate"):
 LEGEND = {
     ".": ("grass",), "@": ("grass",), ",": ("stone",), "#": ("stone", "wall"), "%": ("stone", "false_wall"),
     "_": ("grass", "planks"), "D": ("grass", "door"), "~": ("water",), "T": ("grass", "tree"),
-    "*": ("grass", "thing"), "t": ("grass", "trap"), "$": ("stone", "treasure"), "d": ("stone", "door"),
+    "Y": ("stone", "tree"), "*": ("grass", "thing"), "t": ("grass", "trap"), "$": ("stone", "treasure"), "d": ("stone", "door"),
     "&": ("stone", "false_wall", "barrier"), "S": ("grass", "pad"), "v": ("grass", "ladder"), "^": ("grass", "ladder"),
     "L": ("grass", "locked"), "G": ("grass", "closed_gate"), "O": ("grass", "open_gate"), "B": ("grass", "barrier"),
     "b": ("grass", "open_barrier"), "A": ("grass", "pad"), "a": ("stone", "pad"), "!": ("grass", "hidden_pad"),
