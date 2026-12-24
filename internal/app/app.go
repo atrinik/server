@@ -98,9 +98,20 @@ func (application *App) Start(ctx context.Context) error {
 		return err
 	}
 	application.started = true
-	application.health.SetReady(false, "nobody can walk yet")
+	application.health.SetReady(false, "the server is starting")
 	application.logger.Event(ctx, slog.LevelInfo, "lifecycle", "server.start", "application lifecycle started")
 	return nil
+}
+
+// SetReady says that players can connect, and what they can do.
+func (application *App) SetReady(what string) { application.health.SetReady(true, what) }
+
+// Ticked records one tick of the game and how long its parts took.
+func (application *App) Ticked(walking, telling time.Duration) {
+	application.health.Tick(time.Now())
+	for part, took := range map[string]time.Duration{"walking": walking, "telling": telling, "all": walking + telling} {
+		_ = application.metrics.Observe("atrinik_tick_seconds", took.Seconds(), map[string]string{"part": part})
+	}
 }
 
 // Shutdown runs all registered hooks in fixed stage order and joins failures.
@@ -111,6 +122,7 @@ func (application *App) Shutdown(ctx context.Context) error {
 		return errors.New("application is not running")
 	}
 	application.stopped = true
+	application.health.SetReady(false, "the server is stopping")
 	hooks := make(map[Stage][]Hook, len(application.hooks))
 	for stage, registered := range application.hooks {
 		hooks[stage] = append([]Hook(nil), registered...)

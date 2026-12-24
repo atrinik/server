@@ -25,6 +25,8 @@ type PlayConfig struct {
 	MaxMessageBytes        int           `json:"max_message_bytes"`
 	MessagesPerSecond      int           `json:"messages_per_second"`
 	MessageBurst           int           `json:"message_burst"`
+	StepsPerSecond         int           `json:"steps_per_second"`
+	StepBurst              int           `json:"step_burst"`
 	LoginTimeout           time.Duration `json:"login_timeout"`
 	SilenceTimeout         time.Duration `json:"silence_timeout"`
 	AliveInterval          time.Duration `json:"alive_interval"`
@@ -54,7 +56,7 @@ func defaultPlay() PlayConfig {
 	return PlayConfig{
 		MaxConnections: 1_000, MaxPerAddress: 20, MaxWaitingPerAddress: 5,
 		FailedLoginsPerName: 5, FailedLoginsPerAddress: 20,
-		MaxMessageBytes: 4 << 10, MessagesPerSecond: 20, MessageBurst: 40,
+		MaxMessageBytes: 4 << 10, MessagesPerSecond: 20, MessageBurst: 40, StepsPerSecond: 40, StepBurst: 80,
 		LoginTimeout: 30 * time.Second, SilenceTimeout: 15 * time.Second, AliveInterval: 5 * time.Second,
 		WriteTimeout: 10 * time.Second, ResumeWindow: 30 * time.Second,
 		PieceRequests: 500, PieceRequestsPerSecond: 50,
@@ -71,6 +73,9 @@ func (play PlayConfig) validate() error {
 		{play.MaxMessageBytes, 4 << 10, 64 << 10},
 		{play.MessagesPerSecond, 1, 1_000},
 		{play.MessageBurst, 1, 10_000},
+		// Whoever walks sends 20 a second.
+		{play.StepsPerSecond, 20, 1_000},
+		{play.StepBurst, 20, 10_000},
 		{play.PieceRequests, 1, 100_000},
 		{play.PieceRequestsPerSecond, 1, 100_000},
 	} {

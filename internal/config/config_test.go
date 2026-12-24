@@ -104,6 +104,8 @@ func TestPlaySettings(t *testing.T) {
 		func(play *PlayConfig) { play.MaxMessageBytes = 65_537 },
 		func(play *PlayConfig) { play.MessagesPerSecond = 0 },
 		func(play *PlayConfig) { play.MessageBurst = 0 },
+		func(play *PlayConfig) { play.StepsPerSecond = 19 },
+		func(play *PlayConfig) { play.StepBurst = 0 },
 		func(play *PlayConfig) { play.LoginTimeout = 1500 * time.Millisecond },
 		func(play *PlayConfig) { play.ResumeWindow = 0 },
 		func(play *PlayConfig) { play.SilenceTimeout = 2 * time.Hour },

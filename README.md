@@ -35,8 +35,9 @@ the review.
 ## Foundation status
 
 The server lets players connect, log in, and come back after the connection broke. It
-loads the world, hands out its pieces, and tells players where they are. Nobody can walk
-yet, so it reports that it is not ready, and the web client does not use it yet. The
+loads the world, hands out its pieces, and lets players walk around in it, through doors,
+stairs and portals. Players do not see each other yet, there are no creatures, and the web
+client does not use this server yet. The
 [walk-around design](decisions/0006-walk-around.md) says what comes next.
 
 ```text
@@ -50,8 +51,8 @@ transport/storage/content/telemetry adapters
 ```
 
 Dependencies point inward. Network, database, generated protocol, and telemetry
-types cannot enter `internal/domain` or `internal/kernel`; an architecture test
-enforces that rule. Mutable world state has one owner. Bounded queues carry
+types cannot enter `internal/domain`, `internal/game`, `internal/kernel` or `internal/session`;
+an architecture test enforces that rule. Mutable world state has one owner. Bounded queues carry
 commands inward and immutable snapshots and committed events travel outward.
 
 ## Build and inspect
@@ -89,8 +90,16 @@ go run ./cmd/atrinik-server serve -pack world.twpack
 go run ./cmd/play-client -name someone
 ```
 
-It says where you are, and fetches the pieces of the world around you. Then type `cut` to lose the connection, `back` to return without the password, and
-`quit`. After more than 30 seconds, `back` is refused and the player has to log in again.
+It says where you are, and fetches the pieces of the world around you. Then type
+
+- `go X Y` to walk to a tile. The client finds the way with what it was told, like a browser,
+  and says how often the server corrected it. In Brynknot, `go 36 1626` leads from the street
+  into the tavern, and `go 40 1624` from there up its stairs;
+- `use` for the ladder or portal that you stand on, if it does not work by itself;
+- `look` to see where you are;
+- `cut` to lose the connection, `back` to return without the password, and `quit`.
+
+ After more than 30 seconds, `back` is refused and the player has to log in again.
 The client is for trying things only and is not part of a release.
 
 ## Connections
@@ -112,6 +121,22 @@ The messages are those of
 - **Limits** are settings; `atrinik-server serve -help` lists them. `atrinik-server config` shows
   what is in force.
 
+## Walking
+
+[`internal/game`](internal/game) moves everybody, 20 times a second, in one goroutine. It never
+waits for a connection or a file: the whole world is in memory, and what a player is told waits
+in a box of its own until the connection takes it.
+
+- **The server's clock decides the speed.** Each tick allows one step. Steps that came late are
+  caught up, at most five, and two in a tick; older ones are left out. Sending more does not help.
+- **Doors** open for whoever touches them and close after the time that their author set, unless
+  somebody is in the way. Locked doors and most barriers stop everybody for now, because
+  nobody can carry a key yet. Gates stay as the map has them, because nobody can pull a lever yet.
+- **Exits that belong to one player's own map** lead to the shared map for now.
+- **A hidden room** is found by walking into it, and remembered until the player leaves the world.
+- **`atrinik_tick_seconds`** says how long the ticks took. To measure them on a real world, run
+  `ATRINIK_TEST_PACK=world.twpack go test ./internal/game -run '^$' -bench Tick`.
+
 ## The world
 
 When the server starts, it checks the pack and cuts it into pieces of 32 × 32 tiles, which
@@ -121,7 +146,7 @@ server. It does not start if a rule names a field that nothing in the pack has, 
 misspelled name could give a secret away.
 
 - **Players are told** of the pieces within two chunks of them, up to six levels above and below.
-  Pieces of a hidden room are named only to players inside it.
+  Pieces of a hidden room are named only to players who have found it.
 - **`/v1/pieces/<name>`** gives a piece to the pages that may connect. Its name comes from its
   content, so browsers can keep it for good. Whoever knows a name can fetch the piece without
   logging in.

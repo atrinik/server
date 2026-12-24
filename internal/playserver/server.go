@@ -11,15 +11,13 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"path/filepath"
-	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/atrinik/server/internal/game"
 	"github.com/atrinik/server/internal/limit"
 	"github.com/atrinik/server/internal/observability"
 	"github.com/atrinik/server/internal/session"
@@ -59,11 +57,14 @@ type Limits struct {
 	MessageBytes          int
 	MessagesPerSecond     int
 	MessageBurst          int
-	Login                 time.Duration
-	Silence               time.Duration
-	AliveEvery            time.Duration
-	Write                 time.Duration
-	Resume                time.Duration
+	// Messages with steps have limits of their own.
+	StepsPerSecond int
+	StepBurst      int
+	Login          time.Duration
+	Silence        time.Duration
+	AliveEvery     time.Duration
+	Write          time.Duration
+	Resume         time.Duration
 	// Requests for pieces from one address.
 	PieceRequests          int
 	PieceRequestsPerSecond int
@@ -78,6 +79,7 @@ type Accounts interface {
 type Options struct {
 	Accounts Accounts
 	World    *world.World
+	Game     *game.Game
 	// ArtRelease is told to pages; empty if it is not known.
 	ArtRelease string
 	Limits     Limits
@@ -121,7 +123,7 @@ func New(options Options) *Server {
 	limits := options.Limits
 	server := &Server{
 		options:       options,
-		sessions:      session.NewRegistry(limits.Resume, time.Now),
+		sessions:      session.NewRegistry(limits.Resume, time.Now, options.Game.Remove),
 		sockets:       limit.NewCounter[netip.Prefix](limits.Connections+spareConnections, limits.ConnectionsPerAddress+spareAddressConnections),
 		connections:   limit.NewCounter[netip.Prefix](limits.Connections, limits.ConnectionsPerAddress),
 		waiting:       limit.NewCounter[netip.Prefix](limits.Connections, limits.WaitingPerAddress),
@@ -309,26 +311,7 @@ func (server *Server) containRequest() {
 
 func (server *Server) reportPanic() {
 	server.options.Logger.Event(context.Background(), slog.LevelError, "network", "connection.panic",
-		"a connection ended because of a mistake in the server", observability.String("diagnostic-id", panicPlace()))
-}
-
-// panicPlace names the source line, because a panic's text could contain
-// anything.
-func panicPlace() string {
-	var callers [32]uintptr
-	frames := runtime.CallersFrames(callers[:runtime.Callers(2, callers[:])])
-	panicking := false
-	for {
-		frame, more := frames.Next()
-		inRuntime := len(frame.Function) > 8 && frame.Function[:8] == "runtime."
-		if panicking && !inRuntime {
-			return filepath.Base(frame.File) + ":" + strconv.Itoa(frame.Line)
-		}
-		panicking = panicking || frame.Function == "runtime.gopanic"
-		if !more {
-			return "unknown"
-		}
-	}
+		"a connection ended because of a mistake in the server", observability.String("diagnostic-id", observability.PanicPlace()))
 }
 
 func (server *Server) count(name string, delta int, labels ...string) {

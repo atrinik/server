@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/atrinik/server/internal/accounts"
+	"github.com/atrinik/server/internal/game"
 	"github.com/atrinik/server/internal/observability"
 	"github.com/atrinik/server/internal/playserver"
 	"github.com/atrinik/server/internal/world"
@@ -39,11 +40,13 @@ func TestLogInCutTheLineAndComeBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	address := listener.Addr().String()
+	running := game.New(game.Options{World: town})
+	go running.Run(t.Context())
 	server := playserver.New(playserver.Options{
-		Accounts: store, World: town, Logger: logger, Metrics: observability.DefaultRegistry(), Origins: []string{"http://" + address},
+		Accounts: store, World: town, Game: running, Logger: logger, Metrics: observability.DefaultRegistry(), Origins: []string{"http://" + address},
 		Limits: playserver.Limits{
 			Connections: 10, ConnectionsPerAddress: 10, WaitingPerAddress: 10, FailedLoginsPerName: 5, FailedLoginsPerSource: 20,
-			MessageBytes: 4096, MessagesPerSecond: 20, MessageBurst: 40, Login: 10 * time.Second, Silence: 10 * time.Second,
+			MessageBytes: 4096, MessagesPerSecond: 20, MessageBurst: 40, StepsPerSecond: 40, StepBurst: 80, Login: 10 * time.Second, Silence: 10 * time.Second,
 			AliveEvery: time.Second, Write: 10 * time.Second, Resume: 10 * time.Second,
 			PieceRequests: 500, PieceRequestsPerSecond: 50,
 		},
@@ -60,6 +63,14 @@ func TestLogInCutTheLineAndComeBack(t *testing.T) {
 	if err != nil || strings.Count(output, "Back again") != 2 ||
 		!strings.Contains(output, `You are in "Test Town": overworld, level 0, tile 36,1651. The music is "calm.ogg".`) ||
 		strings.Count(output, "Fetched 3 pieces") != 1 || strings.Count(output, "Fetched 0 pieces") != 2 {
+		t.Fatal(output, err)
+	}
+	// Through the door, round the wall and over the pad into another plane.
+	output, err = try("a long password\ngo 36 1657\ngo 38 1654\ngo nowhere\nuse\ngo 42 1652\ngo 48 1651\nlook\ngo 34 1634\ngo 42 1658\ngo 38 1658\nuse\nquit\n", "-name", "someone")
+	if err != nil || !strings.Contains(output, "tile 36,1657") || !strings.Contains(output, "there is no way that you can see") ||
+		!strings.Contains(output, "Type go and a tile") || !strings.Contains(output, "Nothing happens") ||
+		!strings.Contains(output, "An exit took you along") || !strings.Contains(output, "hall, level 0, tile 37,1637") ||
+		!strings.Contains(output, "The server corrected 0 of them") {
 		t.Fatal(output, err)
 	}
 	for name, arguments := range map[string][]string{

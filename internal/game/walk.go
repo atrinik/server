@@ -1,0 +1,251 @@
+package game
+
+import (
+	"math"
+
+	"github.com/atrinik/server/internal/session"
+	"github.com/atrinik/server/internal/world"
+	"github.com/seraphinastudios/tilewright-world/go/walk"
+)
+
+const (
+	// A character gets one step a tick. Steps that came late are caught up:
+	// at most this many in all, and this many in one tick.
+	mostLateSteps    = 5
+	mostStepsPerTick = 2
+
+	// closingTicks is how long a door takes to close, after its time.
+	closingTicks = ticksPerSecond / 4
+	// useTicks is how long the wish to use an exit waits for the steps that
+	// lead there.
+	useTicks = ticksPerSecond
+
+	facingSouth = 128
+)
+
+// character is somebody in the world.
+type character struct {
+	id     session.Character
+	seat   uint64
+	broken bool
+
+	plane  string
+	level  int32
+	at     walk.Position
+	facing uint8
+
+	// late counts the steps that may still be made, this tick's included.
+	late     int
+	lastStep uint32
+	idle     int // ticks without a step, or since it stopped
+	moved    bool
+	use      *use
+
+	// found has the hidden rooms that the player knows, until the character
+	// leaves the world.
+	found []int
+
+	visit *Visit
+	view  view
+}
+
+// use is the wish to use an exit.
+type use struct {
+	exit  Tile
+	until uint32
+}
+
+func (character *character) position() world.Position {
+	return world.Position{Plane: character.plane, Level: character.level, X: int32(character.at.X), Y: int32(character.at.Y)}
+}
+
+// ground says what stops characters on a level.
+type ground struct {
+	game  *Game
+	level *world.Level
+}
+
+func (ground *ground) WalkTile(x, y int64) walk.Tile {
+	cell := ground.level.Cell(x, y)
+	tile := walk.Tile{Height: cell.Height, Solid: !cell.Ground || cell.Solid}
+	if cell.Round {
+		tile.Radius = thingUnits
+	}
+	if cell.Spot && !tile.Solid {
+		tile.Solid = !ground.game.isPassable(ground.level.Spot(x, y))
+	}
+	return tile
+}
+
+var (
+	thingUnits = walk.Units(ThingRadius)
+	bodyUnits  = walk.Units(BodyRadius)
+)
+
+func (game *Game) isOpen(spot *world.Spot) bool {
+	if spot.Door == world.Touched {
+		_, open := game.doors[spot]
+		return open
+	}
+	return spot.Open
+}
+
+func (game *Game) isPassable(spot *world.Spot) bool {
+	return !spot.Barred && (spot.Door == world.NoDoor || game.isOpen(spot))
+}
+
+// walk moves a character by the steps that have arrived. The clock decides
+// how many of them count.
+func (game *Game) walk(character *character) {
+	character.moved = false
+	character.idle++
+	character.late = min(character.late+1, mostLateSteps)
+	if character.visit == nil {
+		return
+	}
+	wish := character.visit.takeWish()
+	if wish != nil && wish.arrival == character.view.arrival && !character.view.arrives {
+		character.use = &use{exit: wish.tile, until: game.tick + useTicks}
+	}
+	for range mostStepsPerTick {
+		if character.late == 0 || game.useExit(character) {
+			break
+		}
+		step, ok := character.visit.takeStep()
+		if !ok {
+			break
+		}
+		character.late--
+		character.lastStep = step.number
+		if game.step(character, step.x, step.y) {
+			break
+		}
+	}
+	game.useExit(character)
+	if left := character.visit.leaveOut(mostLateSteps); left != 0 {
+		character.lastStep = left
+	}
+}
+
+// step makes one step. It says whether an exit took the character along.
+func (game *Game) step(character *character, x, y int8) bool {
+	if x == 0 && y == 0 {
+		character.idle = max(character.idle, stoppedTicks)
+		return false
+	}
+	level := game.options.World.Level(character.plane, character.level)
+	before := character.at
+	after, touched := game.walker.Step(&ground{game, level}, before, int32(x), int32(y))
+	character.at = after
+	character.facing = facing(x, y)
+	character.idle = 0
+	character.moved = character.moved || after.X != before.X || after.Y != before.Y
+	for _, tile := range touched {
+		if spot := level.Spot(tile.X, tile.Y); spot != nil && spot.Door == world.Touched && !spot.Barred {
+			game.open(spot)
+		}
+	}
+	if after.Tile() == before.Tile() {
+		return false
+	}
+	return game.leaveBy(character, func(exit world.Exit) bool { return exit.Automatic })
+}
+
+// facing has 256 steps for a full turn: 0 is north, 64 east.
+func facing(x, y int8) uint8 {
+	turn := math.Atan2(float64(x), -float64(y)) / (2 * math.Pi)
+	return uint8(int(math.Round(turn*256)) & 255)
+}
+
+// useExit uses the exit that the player has asked for, once the character
+// stands on it.
+func (game *Game) useExit(character *character) bool {
+	use := character.use
+	if use == nil {
+		return false
+	}
+	if at := character.at.Tile(); character.level != use.exit.Level || at.X != int64(use.exit.X) || at.Y != int64(use.exit.Y) {
+		if game.tick >= use.until {
+			character.use = nil
+		}
+		return false
+	}
+	character.use = nil
+	return game.leaveBy(character, func(exit world.Exit) bool { return !exit.Hidden })
+}
+
+// leaveBy uses the first exit of the character's tile that will do. One that
+// leads into something solid does nothing.
+func (game *Game) leaveBy(character *character, use func(world.Exit) bool) bool {
+	places, at := game.options.World, character.at.Tile()
+	spot := places.Level(character.plane, character.level).Spot(at.X, at.Y)
+	if spot == nil {
+		return false
+	}
+	for _, exit := range spot.Exits {
+		if !use(exit) {
+			continue
+		}
+		to := exit.To
+		target := ground{game, places.Level(to.Plane, to.Level)}
+		tile := target.WalkTile(to.Tile())
+		if tile.Solid {
+			continue
+		}
+		character.view.arrives = character.view.arrives || character.plane != to.Plane
+		character.view.jumped = true
+		character.plane, character.level = to.Plane, to.Level
+		character.at = walk.Position{X: int64(to.X), Y: int64(to.Y), Z: tile.Height}
+		character.moved = true
+		character.use = nil
+		return true
+	}
+	return false
+}
+
+func (game *Game) open(spot *world.Spot) {
+	if _, open := game.doors[spot]; !open {
+		game.doorsChanged = true
+		game.doors[spot] = game.closesAt(spot)
+	}
+}
+
+func (game *Game) closesAt(spot *world.Spot) uint32 {
+	return game.tick + uint32(spot.StaysOpen/TickTime) + closingTicks
+}
+
+// closeDoors closes doors whose time is over. Its time starts again while
+// somebody is in the way.
+func (game *Game) closeDoors() {
+	for spot, closes := range game.doors {
+		if game.tick < closes {
+			continue
+		}
+		if game.isInTheWay(spot) {
+			game.doors[spot] = game.closesAt(spot)
+			continue
+		}
+		delete(game.doors, spot)
+		game.doorsChanged = true
+	}
+}
+
+func (game *Game) isInTheWay(spot *world.Spot) bool {
+	for _, character := range game.characters {
+		if character.plane == spot.Plane && character.level == spot.Level && character.isAt(spot) {
+			return true
+		}
+	}
+	return false
+}
+
+// isAt says whether the character's body is on the tile of a spot, or touches
+// it.
+func (character *character) isAt(spot *world.Spot) bool {
+	away := func(at int64, tile int32) int64 {
+		from := int64(tile) * walk.UnitsPerTile
+		return max(from-at, at-from-walk.UnitsPerTile, 0)
+	}
+	x, y, reach := away(character.at.X, spot.X), away(character.at.Y, spot.Y), int64(bodyUnits)
+	return x*x+y*y <= reach*reach
+}

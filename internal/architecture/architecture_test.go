@@ -18,6 +18,7 @@ func TestForbiddenDependencyEdges(t *testing.T) {
 		t.Fatal(err)
 	}
 	forbiddenEverywhere := []string{"atrinik/classic", "atrinik/client", "atrinik/editor", "atrinik/renderer", "atrinik/content-toolkit", "python", "cpython"}
+	core := []string{"domain", "game", "kernel", "session"}
 	forbiddenCore := []string{"database/sql", "go-sqlite3", "google.golang.org/protobuf", "atrinik/protocol", "coder/websocket", "/internal/observability"}
 	err = filepath.WalkDir(repository, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -46,7 +47,9 @@ func TestForbiddenDependencyEdges(t *testing.T) {
 					t.Errorf("%s imports forbidden dependency %q", path, name)
 				}
 			}
-			if strings.Contains(path, string(filepath.Separator)+"internal"+string(filepath.Separator)+"kernel"+string(filepath.Separator)) || strings.Contains(path, string(filepath.Separator)+"internal"+string(filepath.Separator)+"domain"+string(filepath.Separator)) || strings.Contains(path, string(filepath.Separator)+"internal"+string(filepath.Separator)+"session"+string(filepath.Separator)) {
+			if slices.ContainsFunc(core, func(core string) bool {
+				return strings.HasPrefix(path, filepath.Join(repository, "internal", core)+string(filepath.Separator))
+			}) {
 				if slices.ContainsFunc(forbiddenCore, func(denied string) bool { return strings.Contains(name, denied) }) {
 					t.Errorf("core package %s imports adapter dependency %q", path, name)
 				}

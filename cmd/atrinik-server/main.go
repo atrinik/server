@@ -20,6 +20,7 @@ import (
 	"github.com/atrinik/server/internal/app"
 	"github.com/atrinik/server/internal/buildinfo"
 	"github.com/atrinik/server/internal/config"
+	"github.com/atrinik/server/internal/game"
 	"github.com/atrinik/server/internal/observability"
 	"github.com/atrinik/server/internal/passwordinput"
 	"github.com/atrinik/server/internal/playserver"
@@ -88,6 +89,8 @@ func parseConfig(arguments []string, stderr io.Writer) (config.Config, error) {
 	flags.IntVar(&play.MaxMessageBytes, "max-message-bytes", play.MaxMessageBytes, "largest message from a browser")
 	flags.IntVar(&play.MessagesPerSecond, "messages-per-second", play.MessagesPerSecond, "messages a second from one browser")
 	flags.IntVar(&play.MessageBurst, "message-burst", play.MessageBurst, "messages at once from one browser")
+	flags.IntVar(&play.StepsPerSecond, "steps-per-second", play.StepsPerSecond, "messages with steps a second from one browser; the rest is ignored, and 5 times as many for 10 s end the connection")
+	flags.IntVar(&play.StepBurst, "step-burst", play.StepBurst, "messages with steps at once from one browser")
 	flags.DurationVar(&play.LoginTimeout, "login-timeout", play.LoginTimeout, "time to log in after connecting")
 	flags.DurationVar(&play.SilenceTimeout, "silence-timeout", play.SilenceTimeout, "end a connection that sends nothing for this long")
 	flags.DurationVar(&play.AliveInterval, "alive-interval", play.AliveInterval, "how often to ask a browser whether it is there")
@@ -217,20 +220,37 @@ func serve(ctx context.Context, arguments []string, stdout, stderr io.Writer) (f
 	}
 	runtime := app.New(settings, logger)
 	play := settings.Play
+	world := game.New(game.Options{World: places, Ticked: runtime.Ticked, Panicked: func() {
+		logger.Event(context.Background(), slog.LevelError, "simulation", "game.panic",
+			"a character left the world because of a mistake in the server", observability.String("diagnostic-id", observability.PanicPlace()))
+	}})
 	server := playserver.New(playserver.Options{
-		Accounts: store, World: places, ArtRelease: settings.World.ArtRelease, Origins: settings.Origins(), Logger: logger, Metrics: runtime.Metrics(),
+		Accounts: store, World: places, Game: world, ArtRelease: settings.World.ArtRelease, Origins: settings.Origins(), Logger: logger, Metrics: runtime.Metrics(),
 		Limits: playserver.Limits{
 			Connections: play.MaxConnections, ConnectionsPerAddress: play.MaxPerAddress, WaitingPerAddress: play.MaxWaitingPerAddress,
 			FailedLoginsPerName: play.FailedLoginsPerName, FailedLoginsPerSource: play.FailedLoginsPerAddress,
 			MessageBytes: play.MaxMessageBytes, MessagesPerSecond: play.MessagesPerSecond, MessageBurst: play.MessageBurst,
+			StepsPerSecond: play.StepsPerSecond, StepBurst: play.StepBurst,
 			Login: play.LoginTimeout, Silence: play.SilenceTimeout, AliveEvery: play.AliveInterval,
 			Write: play.WriteTimeout, Resume: play.ResumeWindow,
 			PieceRequests: play.PieceRequests, PieceRequestsPerSecond: play.PieceRequestsPerSecond,
 		},
 	})
+	running, stopGame := context.WithCancel(context.Background())
+	gameEnded := make(chan struct{})
+	defer stopGame()
 	err = errors.Join(
 		runtime.Register(app.StageAdmissionStop, app.HookFunc(server.StopAdmission)),
 		runtime.Register(app.StageConnectionDrain, app.HookFunc(server.Drain)),
+		runtime.Register(app.StageSimulationQuiesce, app.HookFunc(func(ctx context.Context) error {
+			stopGame()
+			select {
+			case <-gameEnded:
+				return nil
+			case <-ctx.Done():
+				return errors.New("the game did not stop in time")
+			}
+		})),
 		runtime.Register(app.StagePersistenceCheckpoint, app.HookFunc(func(context.Context) error { return store.Close() })),
 	)
 	if err != nil {
@@ -243,9 +263,14 @@ func serve(ctx context.Context, arguments []string, stdout, stderr io.Writer) (f
 	if err := runtime.Start(ctx); err != nil {
 		return errors.Join(err, listener.Close(), store.Close())
 	}
+	go func() {
+		defer close(gameEnded)
+		world.Run(running)
+	}()
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
-	logger.Event(ctx, slog.LevelInfo, "lifecycle", "server.listening", "players can log in and see the world; nobody can walk yet")
+	logger.Event(ctx, slog.LevelInfo, "lifecycle", "server.listening", "players can log in and walk around")
+	runtime.SetReady("players can walk around, but do not see each other yet")
 	select {
 	case <-ctx.Done():
 	case failure = <-served:

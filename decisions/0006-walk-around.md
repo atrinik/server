@@ -3,7 +3,7 @@
 Status: design for step 2 of the
 [server roadmap](https://github.com/atrinik/classic/issues/684), 2026-12-23.
 Built so far: the messages in `atrinik/protocol`, and in this repository login and connection,
-the pieces of the world, and where the player is.
+the pieces of the world, and walking for one player, with doors, barriers and exits.
 
 At the end of step 2, two people walk through Brynknot together in their browsers,
 on a private server. This document says how the browser talks to the server, how the
@@ -427,7 +427,7 @@ The present metrics stay, with "quic-handshake" replaced. New ones:
 
 | Metric | Answers |
 | --- | --- |
-| Tick time by part: walking, sight, writing messages | Does it keep pace? |
+| Tick time by part: walking, and telling players what changed. Writing to connections is outside the tick | Does it keep pace? |
 | Connections by way (WebTransport, WebSocket) and why they ended | Is the fallback needed, and is something breaking? |
 | Logins and returns, by result | Can people get in and come back? |
 | Bytes and messages by kind; positions dropped | What does a player cost? |

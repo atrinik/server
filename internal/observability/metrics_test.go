@@ -16,7 +16,7 @@ func TestMetricLabelsAreBoundedAndSnapshotStable(t *testing.T) {
 	if err := registry.AddCounter("atrinik_connections_total", 1, map[string]string{"result": "player-name"}); err == nil {
 		t.Fatal("accepted high-cardinality label")
 	}
-	if err := registry.Observe("atrinik_tick_seconds", 0.004, nil); err != nil {
+	if err := registry.Observe("atrinik_tick_seconds", 0.004, map[string]string{"part": "all"}); err != nil {
 		t.Fatal(err)
 	}
 	first, err := registry.OpenMetrics(16_384)

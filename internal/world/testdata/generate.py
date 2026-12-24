@@ -9,11 +9,17 @@ pack. Players start at tile 36,1651 of `overworld`, as rules.json says.
 Everything lies in chunk 1,51 and its neighbours:
 
 - A meadow with a pond, a hut with a door, a tree and a ladder into the cellar.
+- South of the start a wall with a door, a locked door, a closed gate, an open
+  gate, and a barrier that wants a key.
+- East of the start a pad that takes along whoever steps on it, and a hidden one
+  that leads into the hidden room.
+- A ledge that is too high to climb, and a slope beside it.
 - The cellar, on level -1. What looks like its eastern wall lets people pass:
   behind it is a hidden room, of which a part is in chunk 2,51, where the level
   has nothing else.
 - A field five chunks further east, out of a player's reach.
-- `hall`, another plane, which a second ladder leads to.
+- `hall`, another plane, which a second ladder and the pad lead to. Whoever
+  arrives by the pad stands on the one that leads back.
 """
 
 import json
@@ -30,14 +36,24 @@ DEFINITIONS = {
               "is_hidden_from_players": False, "blocks_movement": False, "blocks_view": False, "is_roof": False,
               "is_drawn_double": False, "is_animated": False, "shows_only_from_its_side": False, "animation": "NONE",
               "animation_step_seconds": 1.5, "offset_x": 0, "rotation_degrees": 0, "scale": 100,
-              "light": {"strength": 0, "color": "ffffff"}, "direction": "none", "terrain": ["ground"], **FIXED},
+              "light": {"strength": 0, "color": "ffffff"}, "direction": "none", "has_directions": True, "terrain": ["ground"], **FIXED},
     "grass": {"layer": "floor", "kind": "floor", "image": "grass.111", "terrain": ["ground"], **FIXED},
     "stone": {"layer": "floor", "kind": "floor", "image": "stone.111", "terrain": ["ground"], **FIXED},
     "water": {"layer": "floor", "kind": "floor", "image": "water.111", "terrain": ["water"], **FIXED},
     "planks": {"layer": "item", "kind": "floor", "image": "planks.111", "terrain": ["ground"], **FIXED},
     "wall": {"layer": "wall", "kind": "wall", "image": "wall.111", "blocks_movement": True, "blocks_view": True, **FIXED},
     "false_wall": {"base": "wall", "layer": "wall", "blocks_movement": False},
-    "door": {"layer": "wall", "kind": "door", "image": "door.111", "blocks_movement": True, "blocks_view": True, **FIXED},
+    "door": {"layer": "wall", "kind": "door", "image": "door.111", "blocks_view": True,
+             "door": {"stays_open_seconds": 0.5}, **FIXED},
+    "locked": {"base": "door", "layer": "wall", "key": "nobody has it", "door": {"stays_open_seconds": 0.5}},
+    "closed_gate": {"layer": "wall", "kind": "gate", "image": "gate.111", "blocks_movement": True, "blocks_view": True, **FIXED},
+    "open_gate": {"base": "closed_gate", "layer": "wall", "blocks_movement": False, "blocks_view": False},
+    "barrier": {"layer": "sys", "kind": "inventory_check", "is_hidden_from_players": True,
+                "inventory_check": {"must_have_item": True, "blocks_passage": True}},
+    # Its own group changes only what it holds.
+    "open_barrier": {"base": "barrier", "layer": "sys", "inventory_check": {"must_have_item": False}},
+    "pad": {"layer": "item", "kind": "exit", "image": "pad.111", "works_when_walked_on": True, **FIXED},
+    "hidden_pad": {"base": "pad", "layer": "sys", "is_hidden_from_players": True},
     "tree": {"layer": "wall", "kind": "misc", "image": "tree.111", "blocks_movement": True, **FIXED},
     "ladder": {"layer": "item", "kind": "exit", "image": "ladder.111", **FIXED},
     "trap": {"layer": "item", "kind": "trap", "image": "secret_trap.111", **FIXED},
@@ -56,19 +72,19 @@ MEADOW = """
 ................................................................
 .......T........................................................
 ................................................................
+....................=-..........................................
+....................=-..........................................
+....................=-..........................................
+....................==..........................................
 ................................................................
 ................................................................
 ................................................................
 ................................................................
 ................................................................
+....@...........A.....!.........................................
 ................................................................
 ................................................................
-................................................................
-................................................................
-....@...........................................................
-................................................................
-................................................................
-................................................................
+.###D#L#G#O#B#b##...............................................
 ................................................................
 ................................................................
 ................................................................
@@ -87,7 +103,7 @@ CELLAR = "\n" * 24 + """
                       ##############
 """
 FIELD = "\n" + "\n".join(["." * SIZE] * SIZE)
-HALL = "\n" + "\n".join(["," * 8] * 8)
+HALL = "\n" + "\n".join(["," * 8] * 5 + [",,,,,a,,"] + ["," * 8] * 2)
 
 # One thing of each kind that is shown for each reason why it must not be. If a
 # rule forgets a reason, a picture with "secret" in its name gets into a piece.
@@ -105,10 +121,17 @@ LEGEND = {
     ".": ("grass",), "@": ("grass",), ",": ("stone",), "#": ("stone", "wall"), "%": ("stone", "false_wall"),
     "_": ("grass", "planks"), "D": ("grass", "door"), "~": ("water",), "T": ("grass", "tree"),
     "*": ("grass", "thing"), "t": ("grass", "trap"), "$": ("stone", "treasure"), "v": ("grass", "ladder"), "^": ("grass", "ladder"),
+    "L": ("grass", "locked"), "G": ("grass", "closed_gate"), "O": ("grass", "open_gate"), "B": ("grass", "barrier"),
+    "b": ("grass", "open_barrier"), "A": ("grass", "pad"), "a": ("stone", "pad"), "!": ("grass", "hidden_pad"),
+    "=": ("grass",), "-": ("grass",),
 }
+HEIGHTS = {"=": 20, "-": 10}
 PORTALS = {
     "v": {"layer": -1, "at": [CX * SIZE + 24, CY * SIZE + 26]},
     "^": {"plane": "hall", "layer": 0, "at": [CX * SIZE + 2, CY * SIZE + 2]},
+    "A": {"plane": "hall", "layer": 0, "at": [CX * SIZE + 5, CY * SIZE + 5]},
+    "a": {"plane": "overworld", "layer": 0, "at": [CX * SIZE + 20, CY * SIZE + 19]},
+    "!": {"layer": -1, "at": [CX * SIZE + 31, CY * SIZE + 26]},
 }
 NAMES = {"grass": "g", "stone": "s", "water": "w"}
 
@@ -121,10 +144,11 @@ def write(path, value):
 def chunks(root, plane, level, picture, cx=CX, zone=None, more=()):
     lines = picture.split("\n")[1:]
     for part in range((max(map(len, lines)) + SIZE - 1) // SIZE):
-        rows, objects = [], []
+        rows, objects, heights = [], [], []
         for y in range(SIZE):
             line = (lines[y] if y < len(lines) else "").ljust(SIZE * (part + 1))[SIZE * part:][:SIZE]
             row = ""
+            heights.append([HEIGHTS.get(sign, 0) for sign in line])
             for x, sign in enumerate(line):
                 ground, *things = LEGEND.get(sign, (None,))
                 row += NAMES.get(ground, ".")
@@ -136,6 +160,8 @@ def chunks(root, plane, level, picture, cx=CX, zone=None, more=()):
             objects += [{"at": [index, SIZE - 1], "proto": proto} for index, proto in enumerate(more)]
         used = sorted({name for row in rows for name in row} - {"."})
         terrain = {"floor": {"palette": {sign: name for name, sign in NAMES.items() if sign in used}, "rows": rows}}
+        if any(map(any, heights)):
+            terrain["height"] = {"rows": heights}
         if zone:
             terrain["zone"] = {"palette": {"z": zone}, "rows": ["".join("." if c == "." else "z" for c in r) for r in rows]}
         write(root / f"planes/{plane}/layers/{level}/{cx + part}_{CY}.jsonc", {
@@ -166,6 +192,8 @@ def main():
         "base": {"type": "reference", "target": "proto"},
         "terrain": {"type": "list", "items": text},
         "light": {"type": "object", "fields": {"strength": integer, "color": text}},
+        "door": {"type": "object", "fields": {"stays_open_seconds": number}},
+        "inventory_check": {"type": "object", "fields": {"must_have_item": boolean, "blocks_passage": boolean}},
     }
     write(root / "profile/schema/proto.jsonc", {"format": "tilewright.schema/1", "fields": fields})
     write(root / "profile/schema/object.jsonc", {"format": "tilewright.schema/1", "fields": {"direction": text}})
