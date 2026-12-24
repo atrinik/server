@@ -333,7 +333,9 @@ func Lock(ctx context.Context, stateDirectory string) (unlock func() error, err 
 	}
 	connection, err := database.Conn(ctx)
 	if err == nil {
-		_, err = connection.ExecContext(ctx, "BEGIN EXCLUSIVE")
+		if _, err = connection.ExecContext(ctx, "BEGIN EXCLUSIVE"); err != nil {
+			_ = connection.Close() // Otherwise the file stays open.
+		}
 	}
 	if err != nil {
 		_ = database.Close()

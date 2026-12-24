@@ -776,8 +776,9 @@ func TestRunKeepsItsPace(t *testing.T) {
 	time.Sleep(600 * time.Millisecond)
 	stop()
 	<-done
-	// A busy computer may leave some out, but there are never too many.
-	if most := int(time.Since(start)/TickTime) + 1; ticks > most || ticks < 3 {
+	// A busy computer may leave some out, but there are never too many. One is
+	// the first, and one the last, which saves.
+	if most := int(time.Since(start)/TickTime) + 2; ticks > most || ticks < 3 {
 		t.Fatal(ticks, "ticks, at most", most)
 	}
 }

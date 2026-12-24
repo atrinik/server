@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/atrinik/server/internal/character"
+	"github.com/atrinik/server/internal/privatedir"
 	"github.com/atrinik/server/internal/saving"
 	"github.com/atrinik/server/internal/session"
 )
@@ -26,7 +27,7 @@ const goodPassword = "a long password"
 // these names. It returns the open database.
 func writeVersion1(t *testing.T, state string, names ...string) *sql.DB {
 	t.Helper()
-	if err := os.Mkdir(filepath.Join(state, "accounts"), 0o700); err != nil {
+	if err := privatedir.Ensure(filepath.Join(state, "accounts")); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(state, "accounts", fileName)
@@ -423,7 +424,7 @@ func TestBackup(t *testing.T) {
 		t.Fatal(information, err)
 	}
 	restored := t.TempDir()
-	if err := os.Mkdir(filepath.Join(restored, "accounts"), 0o700); err != nil {
+	if err := privatedir.Ensure(filepath.Join(restored, "accounts")); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Rename(target, filepath.Join(restored, "accounts", fileName)); err != nil {
