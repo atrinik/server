@@ -30,6 +30,7 @@ type ending struct {
 
 var (
 	endBroken       = &ending{reason: "broken"}
+	endUnsent       = &ending{reason: "broken"} // What was being sent cannot be; see whyUnsent.
 	endClosed       = &ending{reason: "closed"}
 	endSilence      = &ending{reason: "silence"}
 	endSlow         = &ending{reason: "slow"}
@@ -167,6 +168,9 @@ func (connection *connection) serve() {
 			go connection.read(lane)
 		}
 		end = connection.run()
+		if end == endUnsent {
+			end = connection.whyUnsent()
+		}
 		if end == endBroken && connection.flooded.Load() {
 			end = endTooMany // The flood ended the line while something was being sent.
 		}
@@ -182,6 +186,27 @@ func (connection *connection) serve() {
 		giveUp := time.AfterFunc(goodbyeTime, connection.cancel)
 		defer giveUp.Stop()
 		connection.way.finish(connection.ctx)
+	}
+}
+
+// reasonTime is how long the end of a connection waits for its reason.
+const reasonTime = time.Second
+
+// whyUnsent finds out why nothing can be sent any more. Only reading tells
+// whether the browser has closed the connection, and that comes at almost the
+// same time.
+func (connection *connection) whyUnsent() *ending {
+	giveUp := time.NewTimer(2 * reasonTime) // Reading can wait for it, too.
+	defer giveUp.Stop()
+	for {
+		select {
+		case next := <-connection.messages:
+			if next.end != nil {
+				return next.end
+			}
+		case <-giveUp.C:
+			return endBroken
+		}
 	}
 }
 
@@ -577,7 +602,7 @@ func (connection *connection) send(message *playv1alpha1.ServerMessage) *ending 
 			server.limited("slow-browser")
 			return endSlow
 		}
-		return endBroken
+		return endUnsent
 	}
 	server.sent.packets.Add(1)
 	server.sent.bytes.Add(uint64(len(data)))

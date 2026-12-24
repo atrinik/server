@@ -261,6 +261,50 @@ func TestHowAConnectionEnds(t *testing.T) {
 	}
 }
 
+// A browser that closes the connection in order has done so, also if the server
+// is sending something just then.
+func TestClosedWhileSending(t *testing.T) {
+	t.Parallel()
+	for _, way := range []string{overSocket, overTransport} {
+		t.Run(way, func(t *testing.T) {
+			t.Parallel()
+			for try := range 40 {
+				harness := start(t, func(limits *Limits) { limits.AliveEvery = 200 * time.Microsecond }).over(way)
+				browser := harness.greeted()
+				browser.send(login("one", testPassword))
+				time.Sleep(time.Duration(try%20) * 100 * time.Microsecond)
+				if way == overSocket {
+					_ = browser.socket.Close(websocket.StatusNormalClosure, "")
+				} else {
+					_ = browser.transport.session.CloseWithError(0, "")
+				}
+				harness.waitFor("the place is free", func() bool { return harness.server.connections.Count() == 0 })
+				if harness.metric(ended(way, "closed")) != 1 {
+					t.Fatal("it did not end as closed")
+				}
+			}
+		})
+	}
+}
+
+// Closing the whole connection can overtake the message that the session is
+// closed.
+func TestClosedAllAtOnce(t *testing.T) {
+	t.Parallel()
+	harness := start(t, nil).over(overTransport)
+	const tries = 200
+	for try := range tries {
+		client := harness.greeted().transport
+		go func() { _ = client.session.CloseWithError(0, "") }()
+		time.Sleep(time.Duration(try%10) * 10 * time.Microsecond)
+		_ = client.line.CloseWithError(quic.ApplicationErrorCode(http3.ErrCodeNoError), "")
+		harness.waitFor("it ends", func() bool { return harness.server.connections.Count() == 0 })
+	}
+	if count := harness.metric(ended(overTransport, "closed")); count != tries {
+		t.Fatal(count)
+	}
+}
+
 func TestFloodsOverWebTransport(t *testing.T) {
 	t.Parallel()
 	for name, test := range map[string]struct {

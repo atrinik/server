@@ -145,6 +145,14 @@ func TestAddAccountAndServe(t *testing.T) {
 		t.Fatal("served on an address in use")
 	}
 	_ = listener.Close()
+	taken, err := net.ListenPacket("udp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := serve(t.Context(), arguments, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "choose another port, or set -webtransport=false") {
+		t.Fatal(err)
+	}
+	_ = taken.Close()
 	ctx, cancel := context.WithCancel(t.Context())
 	served := make(chan error, 1)
 	go func() { served <- serve(ctx, arguments, io.Discard, io.Discard) }()
