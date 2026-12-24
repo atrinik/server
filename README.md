@@ -38,7 +38,8 @@ The server lets players connect, log in, and come back after the connection brok
 loads the world, hands out its pieces, and lets players walk around in it, through doors,
 stairs and portals, and see each other. There are no creatures, and the web client does not
 use this server yet. The
-[walk-around design](decisions/0006-walk-around.md) says what comes next.
+[walk-around design](decisions/0006-walk-around.md) says what is left of that, and
+[Play one area](decisions/0007-play-one-area.md) what comes after it.
 
 ```text
 transport/storage/content/telemetry adapters
@@ -175,10 +176,11 @@ release artifacts without overwriting an existing directory with
 
 - [Architecture and concurrency](decisions/0001-architecture.md)
 - [Provenance and expression hosts](decisions/0002-provenance-and-expressions.md)
-- [Fresh replacement world](decisions/0003-fresh-world.md)
+- [Fresh replacement world](decisions/0003-fresh-world.md) (replaced in part)
 - [Operational observability](decisions/0004-observability.md)
 - [Certificate-bound Game Protocol 1 publication](decisions/0005-game-publisher.md) (ended)
 - [Walk around: browser protocol, world pieces and movement](decisions/0006-walk-around.md)
+- [Play one area: characters, items, creatures, fighting, trade, quests and saving](decisions/0007-play-one-area.md)
 - [Independent implementation policy](CONTRIBUTING.md)
 - [Module provenance](PROVENANCE.md)
 - [Security and privacy](SECURITY.md)

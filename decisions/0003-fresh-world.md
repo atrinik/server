@@ -1,7 +1,9 @@
 # ADR 0003: launch with a fresh replacement world
 
-Status: accepted for replacement launch; revisit only through a new importer
-issue with independently approved domains.
+Status: replaced in part on 2026-12-24. The owner decided that players keep their
+Classic accounts and characters; [ADR 0007](0007-play-one-area.md#classic-characters)
+says what that needs. What this record says about privacy, and that Classic's files are
+never changed, still holds.
 
 The replacement starts with new accounts, credentials, characters, inventory,
 quests, achievements, property/community state, roles, bans, and mutable world
