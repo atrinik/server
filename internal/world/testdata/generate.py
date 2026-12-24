@@ -36,7 +36,8 @@ DEFINITIONS = {
               "is_hidden_from_players": False, "blocks_movement": False, "blocks_view": False, "is_roof": False,
               "is_drawn_double": False, "is_animated": False, "shows_only_from_its_side": False, "animation": "NONE",
               "animation_step_seconds": 1.5, "offset_x": 0, "rotation_degrees": 0, "scale": 100,
-              "light": {"strength": 0, "color": "ffffff"}, "direction": "none", "has_directions": True, "terrain": ["ground"], **FIXED},
+              "light": {"strength": 0, "color": "ffffff"}, "direction": "none", "has_directions": True,
+              "part": {"shape": 1, "number": 1}, "terrain": ["ground"], **FIXED},
     "grass": {"layer": "floor", "kind": "floor", "image": "grass.111", "terrain": ["ground"], **FIXED},
     "stone": {"layer": "floor", "kind": "floor", "image": "stone.111", "terrain": ["ground"], **FIXED},
     "water": {"layer": "floor", "kind": "floor", "image": "water.111", "terrain": ["water"], **FIXED},
@@ -193,6 +194,7 @@ def main():
         "terrain": {"type": "list", "items": text},
         "light": {"type": "object", "fields": {"strength": integer, "color": text}},
         "door": {"type": "object", "fields": {"stays_open_seconds": number}},
+        "part": {"type": "object", "fields": {"shape": integer, "number": integer}},
         "inventory_check": {"type": "object", "fields": {"must_have_item": boolean, "blocks_passage": boolean}},
     }
     write(root / "profile/schema/proto.jsonc", {"format": "tilewright.schema/1", "fields": fields})
