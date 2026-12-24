@@ -30,7 +30,7 @@ type ending struct {
 
 var (
 	endBroken       = &ending{reason: "broken"}
-	endUnsent       = &ending{reason: "broken"} // What was being sent cannot be; see whyUnsent.
+	endUnsure       = &ending{reason: "broken"} // Unless the browser has closed the connection.
 	endClosed       = &ending{reason: "closed"}
 	endSilence      = &ending{reason: "silence"}
 	endSlow         = &ending{reason: "slow"}
@@ -74,6 +74,9 @@ type connection struct {
 	// open ends when nothing more can be read.
 	open     context.Context
 	readEnds context.CancelFunc
+	// closed ends when it is known that the browser has closed the connection.
+	closed context.Context
+	isGone context.CancelFunc
 
 	messages chan incoming
 	done     chan struct{} // closed when nobody takes messages any more
@@ -113,6 +116,7 @@ func newConnection(server *Server, source netip.Prefix, line *arrivals, spare in
 	}
 	connection.ctx, connection.cancel = context.WithCancel(server.base)
 	connection.open, connection.readEnds = context.WithCancel(connection.ctx)
+	connection.closed, connection.isGone = context.WithCancel(context.Background())
 	connection.keepLine = context.AfterFunc(connection.ctx, cut)
 
 	// A message in many or empty parts counts once, so bytes are limited too:
@@ -168,16 +172,16 @@ func (connection *connection) serve() {
 			go connection.read(lane)
 		}
 		end = connection.run()
-		if end == endUnsent {
-			end = connection.whyUnsent()
-		}
-		if end == endBroken && connection.flooded.Load() {
+		if (end == endBroken || end == endUnsure) && connection.flooded.Load() {
 			end = endTooMany // The flood ended the line while something was being sent.
 		}
 	} else {
 		server.count("atrinik_connections_total", 1, "result", "rejected")
 	}
 	finish() // Before the goodbye, which can take a while.
+	if end == endUnsure && connection.isClosed() {
+		end = endClosed
+	}
 	server.count("atrinik_connections_ended_total", 1, "way", connection.way.name(), "reason", end.reason)
 	if end.goodbye != 0 && connection.send(&playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Goodbye{
 		Goodbye: &playv1alpha1.Goodbye{Reason: end.goodbye}}}) == nil {
@@ -189,25 +193,16 @@ func (connection *connection) serve() {
 	}
 }
 
-// reasonTime is how long the end of a connection waits for its reason.
-const reasonTime = time.Second
-
-// whyUnsent finds out why nothing can be sent any more. Only reading tells
-// whether the browser has closed the connection, and that comes at almost the
-// same time.
-func (connection *connection) whyUnsent() *ending {
-	giveUp := time.NewTimer(2 * reasonTime) // Reading can wait for it, too.
-	defer giveUp.Stop()
-	for {
-		select {
-		case next := <-connection.messages:
-			if next.end != nil {
-				return next.end
-			}
-		case <-giveUp.C:
-			return endBroken
-		}
+// isClosed says whether the browser has closed the connection. Nobody may know
+// yet, because that can arrive after something else that comes of it.
+func (connection *connection) isClosed() bool {
+	select {
+	case <-connection.closed.Done():
+		return true
+	case <-connection.server.stopping:
+	case <-time.After(time.Second):
 	}
+	return false
 }
 
 func (connection *connection) admit() *ending {
@@ -331,7 +326,10 @@ func (connection *connection) readFailed(err error) *ending {
 	case errors.Is(err, errBad):
 		return endBadMessage
 	case errors.Is(err, errClosed):
+		connection.isGone()
 		return endClosed
+	case errors.Is(err, errUnsure):
+		return endUnsure
 	default:
 		return endBroken
 	}
@@ -602,7 +600,7 @@ func (connection *connection) send(message *playv1alpha1.ServerMessage) *ending 
 			server.limited("slow-browser")
 			return endSlow
 		}
-		return endUnsent
+		return endUnsure
 	}
 	server.sent.packets.Add(1)
 	server.sent.bytes.Add(uint64(len(data)))

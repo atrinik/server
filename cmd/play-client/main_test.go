@@ -22,7 +22,6 @@ import (
 	"github.com/quic-go/quic-go/http3"
 )
 
-// The real accounts, the real server and the real client together.
 // listenOnBoth opens a TCP and a UDP port with the same number. A free one of
 // TCP can be taken for UDP, and Windows keeps whole ranges of them for itself.
 func listenOnBoth(t *testing.T) (net.Listener, net.PacketConn) {
@@ -41,6 +40,7 @@ func listenOnBoth(t *testing.T) (net.Listener, net.PacketConn) {
 	return nil, nil
 }
 
+// The real accounts, the real server and the real client together.
 func TestLogInCutTheLineAndComeBack(t *testing.T) {
 	t.Parallel()
 	store, err := accounts.Open(t.Context(), t.TempDir())

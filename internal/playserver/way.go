@@ -32,7 +32,7 @@ type lane struct {
 	ordered, latest bool
 	// read returns one encoded message. The error play.ErrMalformed or
 	// play.ErrTooLarge means that something came that is none, errClosed that
-	// the browser has ended the connection, and errOver that this lane has
+	// the browser has ended the connection, errUnsure that it may have, and errOver that this lane has
 	// ended and another one will say why.
 	read func(ctx context.Context, maximum func() int64) ([]byte, error)
 }
@@ -47,6 +47,7 @@ type outgoing struct {
 
 var (
 	errClosed = errors.New("the browser has closed the connection")
+	errUnsure = errors.New("the connection has ended, perhaps because the browser closed it")
 	errOver   = errors.New("nothing more comes here")
 	errSlow   = errors.New("the browser takes nothing")
 )
