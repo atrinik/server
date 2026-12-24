@@ -99,7 +99,8 @@ the highest of all runs:
 | Walking on one spot | 30.5 to 31.0 ms | 39.7 to 43.2 ms | 42.1 to 50.8 ms | 5.8 to 6.1 ms | 7.4 to 15.3 ms | 8.0 to 20.2 ms |
 
 Before: 6 runs each. Now: 10 and 12 runs, one of each for a whole minute. So 99 of 100 ticks take
-at most 10 ms with 500 people walking in the world, and no tick came near 50 ms in a crowd.
+at most 10 ms with 500 people walking in the world. In these runs no tick in a crowd took longer
+than 20.2 ms.
 
 - One more run on one spot is left out: p99 44.8 ms, longest 52.6 ms. The PC was compiling and
   testing meanwhile. Compiling beside another run on purpose gave p99 32.5 ms and
@@ -109,9 +110,12 @@ at most 10 ms with 500 people walking in the world, and no tick came near 50 ms 
   spot p50 was 42 ms and the longest 80 ms, with 60 of 198 ticks over 50 ms. Everybody is told about
   everybody, so the work grows with the square of the crowd. Making that safe needs another
   design, such as telling each player only of the nearest 200.
-- In a crowd of 500 each player is sent 186 kB/s; walking freely, 5 kB/s.
-- Not done yet: the run of 30 minutes under "What is measured". Memory stayed between 135 and 254 MB
-  for a minute. `go run ./cmd/play-load -pack world.twpack -time 30m` is that run.
+- In a crowd of 500 each player is sent 186 kB/s; walking freely, 5 to 6 kB/s.
+- In the minute-long runs, memory went up and down between 135 and 215 MB walking freely, and
+  between 147 and 254 MB on one spot.
+- The run of 30 minutes under "What is measured" is
+  `go run ./cmd/play-load -pack world.twpack -time 30m`. Its result is in
+  [atrinik/server#130](https://github.com/atrinik/server/pull/130).
 
 **Other numbers the design rests on**
 
