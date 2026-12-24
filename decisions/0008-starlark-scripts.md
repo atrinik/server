@@ -67,10 +67,10 @@ first one whose conditions hold, do these things. S9 builds that.
 | Go | It is a rule of the whole game; it moves money or items between players; it saves things of its own; or it happens all the time | Trade, guilds, how creatures walk |
 
 When three scripts do the same thing, it becomes an effect in Go that data can use. A script
-never decides whether somebody may do something. It can only make things happen
-afterwards. "You may only take mushrooms for the quest" is a condition, so it is data. The ladder
-has two cases in the data: if a tile beside it is free, climbing is refused and the script moves it to
-a free one; otherwise the script puts it back and climbing is allowed.
+never decides whether somebody may do something. It can only make things happen afterwards. "You
+may only take mushrooms for the quest" is a condition, so it is data. The ladder has two cases in
+the data: if a tile beside it is free, climbing is refused and the script moves it to a free one;
+otherwise the script puts it back and climbing is allowed.
 
 ## How a script runs
 
@@ -128,9 +128,8 @@ keeps this as plain data. At most 32 later runs wait for each trigger, for up to
 - Each run is all or nothing for itself. A run that takes something cannot ask for a later one,
   so nobody pays now for something that never comes.
 - If the series ends early, the later runs are dropped, what the trigger remembers is forgotten,
-  and the things it names go back to how the world has them. It does not
-  matter why it ends: any run of this trigger fails, the operator switches the script off, or a limit is
-  reached.
+  and the things it names go back to how the world has them. It does not matter why it ends: any
+  run of this trigger fails, the operator switches the script off, or a limit is reached.
 - `event.player` is empty once that player has left the world, and a `tell` then reaches nobody.
 
 **What is remembered.**
@@ -192,12 +191,12 @@ errors still have the right line. The trial of this has about 470 lines. In 45 s
 276,000 random programs, of which 15,900 reached the step limit. The slowest took 0.7 ms, the
 largest used 1.7 MB.
 
-My first trial had five gaps: printing, `get`, numbers as keys, values outside functions, and chosen
-short texts as keys. The review of this document and a second look found them. The trial closes the
-first four. The last one made a run of 10,000 steps take 1.0 ms instead of 0.09 ms with 480 such
-texts; our own dictionaries, which the trial does not have yet, close it, and L1 has it as program 21.
-So L1 starts from the list of everything the
-language has and allows single parts of it, never the other way round.
+My first trial had five gaps: printing, `get`, numbers as keys, values outside functions, and
+chosen short texts as keys. The review of this document and a second look found them. The trial
+closes the first four. The last one made a run of 10,000 steps take 1.0 ms instead of 0.09 ms
+with 480 such texts; our own dictionaries, which the trial does not have yet, close it, and L1
+has it as program 21. So L1 starts from the list of everything the language has and allows single
+parts of it, never the other way round.
 
 | Measured with the trial | |
 | --- | --- |
@@ -275,12 +274,13 @@ for data and scripts.
 **Versions.** There are no version numbers to compare, as in 0006:
 
 - The pack says which functions, conditions and effects it uses. This list is made by `scripts
-  check`. A server that does not know one of them does not start with this pack and names it.
-  So the server is updated first.
+  check`. A server that does not know one of them does not start with this pack and names it. So
+  the server is updated first.
 - A function never changes its meaning. A different one gets a new name.
 - An old one is removed only when no script uses it, after a release that warns of it.
 - `atrinik/content` pins the release of the server that it checks with, as it pins Tilewright.
-- `go.starlark.net` has no version numbers either. It is pinned to a commit, and an update runs the 21 programs and the random ones again.
+- `go.starlark.net` has no version numbers either. It is pinned to a commit, and an update runs
+  the 21 programs and the random ones again.
 
 ## Writing a script
 
