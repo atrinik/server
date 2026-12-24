@@ -149,7 +149,7 @@ func (game *Game) tell(character *character) {
 	if hasMoved || game.doorsChanged || view.hasMore {
 		game.tellTiles(character, &update)
 	}
-	stopped := !character.moved && character.hasStopped()
+	stopped := character.hasStopped()
 	if update.Arrived == nil && (character.jumped || stopped && view.told != position) {
 		update.sight().Own = &Own{ID: view.own, Position: position, Facing: character.facing}
 		view.told = position

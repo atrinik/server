@@ -114,8 +114,10 @@ func (client *client) hear(message *playv1alpha1.ServerMessage) {
 			}
 		}
 		for _, id := range kind.Sight.GetGone() {
-			client.report(id, "goes, last seen at")
-			delete(client.others, id)
+			if _, isKnown := client.others[id]; isKnown {
+				client.report(id, "goes, last seen at")
+				delete(client.others, id)
+			}
 		}
 		for _, moved := range kind.Sight.GetMoved() {
 			if _, isOther := client.others[moved.GetId()]; isOther {

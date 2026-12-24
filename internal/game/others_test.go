@@ -324,6 +324,12 @@ func TestEverybodyKnowsWhomTheySee(t *testing.T) {
 				visits[index].Steps(numbers[index], []Direction{ways[index]})
 			}
 		}
+		rooms := make([]int, people)
+		for index := range visits {
+			if me := game.find(session.Character(index + 1)); me != nil {
+				rooms[index] = len(me.found)
+			}
+		}
 		game.Tick()
 		for index := range visits {
 			me := game.find(session.Character(index + 1))
@@ -351,7 +357,7 @@ func TestEverybodyKnowsWhomTheySee(t *testing.T) {
 				}
 				known := me.view.others[other]
 				// A room counts from the tick after it was found.
-				if sees := maySee(game, me, other); !sees && known != nil && known.seen == game.tick || sees && me.view.rooms == len(me.found) && known == nil && !slices.Contains(me.inSight, other) && len(me.found) == 0 {
+				if sees := maySee(game, me, other); !sees && known != nil && known.seen == game.tick || sees && known == nil && rooms[index] == len(me.found) {
 					t.Fatalf("%v sees %v: %v", me.position(), other.position(), sees)
 				} else if sees {
 					saw++
@@ -433,7 +439,7 @@ func TestStandingApart(t *testing.T) {
 		}
 		height := game.options.World.Level(test.place.plane, test.place.level).Cell(int64(test.place.x), int64(test.place.y)).Height
 		still := 0
-		for range apartTicks + 50 {
+		for range apartTicks + 2*stoppedTicks + 50 {
 			before := make([]walk.Position, len(game.characters))
 			for index, one := range game.characters {
 				before[index] = one.at
@@ -484,15 +490,60 @@ func TestStandingApart(t *testing.T) {
 // Somebody just inside a secret passage does not push whoever stands before it.
 func TestNobodyUnseenPushes(t *testing.T) {
 	t.Parallel()
-	player := enter(t)
-	player.game.Enter(2, 2)
-	player.put("overworld", -1, 59.75, 1658.5)
-	hidden := player.game.find(2)
-	hidden.putAt(place{"overworld", -1, 60.125, 1658.5})
-	for range apartTicks {
-		if player.tick(); player.me().at.X != int64(59.75*unit) || hidden.at.X != int64(60.125*unit) {
-			t.Fatal(player.me().at, hidden.at)
+	for viewer := range 2 {
+		game := newGame(t)
+		game.Enter(1, 1)
+		game.Enter(2, 2)
+		game.Tick()
+		game.characters[viewer].putAt(place{"overworld", -1, 59.75, 1658.5})
+		game.characters[1-viewer].putAt(place{"overworld", -1, 60.125, 1658.5})
+		before := game.characters[viewer].at
+		for range apartTicks {
+			game.Tick()
 		}
+		if at := game.characters[viewer].at; at.X != before.X || at.Y != before.Y {
+			t.Error(at, before)
+		}
+	}
+}
+
+// Many who arrive at once do not make anybody disappear who was there before.
+func TestArrivalsHideNobody(t *testing.T) {
+	t.Parallel()
+	game := newGame(t)
+	game.mostOthers = 1
+	for index := range 10 {
+		game.Enter(session.Character(index+2), uint64(index+2))
+	}
+	visit := game.Enter(1, 1)
+	game.Enter(50, 50) // The last in every list.
+	game.Tick()
+	for _, one := range game.characters {
+		if one.id != 1 && one.id != 50 {
+			one.putAt(place{"overworld", 0, 60.5, 1651.5})
+		}
+	}
+	for range 30 {
+		game.Tick()
+	}
+	number := game.find(1).view.others[game.find(50)].id
+	_, _ = visit.Take()
+	for _, one := range game.characters {
+		if one.id != 1 && one.id != 50 {
+			one.putAt(place{"overworld", 0, 36.5, 1649.5})
+		}
+	}
+	for range 15 {
+		game.Tick()
+		updates, _ := visit.Take()
+		for _, update := range updates {
+			if update.Sight != nil && slices.Contains(update.Sight.Gone, number) {
+				t.Fatal("gone, though in sight all the time")
+			}
+		}
+	}
+	if len(game.find(1).view.inOrder) != 11 {
+		t.Fatal(len(game.find(1).view.inOrder))
 	}
 }
 
@@ -501,8 +552,9 @@ func TestManyComeInSeveralTicks(t *testing.T) {
 	game := newGame(t)
 	game.mostOthers = 3
 	visit := game.Enter(1, 1)
+	var others []*Visit
 	for index := range 10 {
-		game.Enter(session.Character(index+2), uint64(index+2))
+		others = append(others, game.Enter(session.Character(index+2), uint64(index+2)))
 	}
 	watched := &watched{TB: t}
 	hear := func(ticks int) {
@@ -522,6 +574,16 @@ func TestManyComeInSeveralTicks(t *testing.T) {
 	}
 	if hear(4); len(watched.known) != 10 {
 		t.Fatal(len(watched.known))
+	}
+	// All of them walk a little, and stop at once.
+	for index, visit := range others {
+		visit.Steps(2, []Direction{{int8(20 * (index - 5)), 100}, {}})
+	}
+	hear(apartTicks + 30)
+	for _, known := range game.find(1).view.inOrder {
+		if watched.known[known.id].Position != known.character.position() || known.isLoose {
+			t.Fatalf("%+v", known)
+		}
 	}
 	for index := range 10 {
 		game.Remove(session.Character(index + 2))
@@ -568,4 +630,160 @@ func show(updates []Update, index int) string {
 	}
 	update := updates[index]
 	return fmt.Sprintf("tick %d, self %+v, sight %+v, moved %+v, %d chunks", update.Tick, update.Self, update.Sight, update.Moved, len(update.Chunks))
+}
+
+// Those who are pushed towards a secret passage stop where the wall beside it
+// stops them, and nobody falls down a ledge or is taken along by an exit.
+func TestPushingShowsNoSecret(t *testing.T) {
+	t.Parallel()
+	crowd := func(place place) *Game {
+		game := newGame(t)
+		for index := range 8 {
+			game.Enter(session.Character(index+1), uint64(index+1))
+		}
+		game.Tick()
+		for _, one := range game.characters {
+			one.putAt(place)
+		}
+		for range apartTicks {
+			game.Tick()
+		}
+		return game
+	}
+	furthest := func(game *Game) (most int64) {
+		for _, one := range game.characters {
+			most = max(most, one.at.X)
+		}
+		return most
+	}
+	passage, wall := furthest(crowd(place{"overworld", -1, 59.5, 1658.5})), furthest(crowd(place{"overworld", -1, 59.5, 1657.5}))
+	if limit := int64(59.75 * unit); passage > limit || wall > limit || wall < 59*unit+unit/2 {
+		t.Error("at the passage", passage, "at the wall", wall)
+	}
+	town := crowd(place{"overworld", 0, 52.125, 1643.5})
+	for _, one := range town.characters {
+		at, level := one.at.Tile(), town.options.World.Level("overworld", 0)
+		if abs(level.Cell(at.X, at.Y).Height-level.Cell(52, 1643).Height) > MaximumStep {
+			t.Error("fell to", at)
+		}
+	}
+	isOnPad := false
+	for _, one := range crowd(place{"overworld", 0, 53.875, 1651.5}).characters {
+		isOnPad = isOnPad || one.at.Tile() == walk.TileXY{X: 54, Y: 1651}
+		if one.level != 0 {
+			t.Error("taken along")
+		}
+	}
+	if !isOnPad {
+		t.Error("the hidden pad stops people")
+	}
+}
+
+// Even with nothing in between, nobody is told of, or pushed by, somebody in a
+// room that they have not found.
+func TestUnfoundRoomHidesPeople(t *testing.T) {
+	t.Parallel()
+	for viewer := range 2 {
+		game := newGame(t)
+		game.Enter(1, 1)
+		game.Enter(2, 2)
+		game.Tick()
+		one, two := game.characters[viewer], game.characters[1-viewer]
+		one.putAt(place{"overworld", -1, 63.5, 1658.5})
+		two.putAt(place{"overworld", -1, 63.625, 1658.5})
+		two.found = game.options.World.RoomsAt(two.position())
+		if len(two.found) == 0 {
+			t.Fatal("no room")
+		}
+		game.gather()
+		game.look(game.characters[0])
+		if len(one.inSight) != 0 || len(two.inSight) != 1 && len(two.inSight) != 0 {
+			t.Error("sees", len(one.inSight), len(two.inSight))
+		}
+		one.idle, two.idle = apartTicks, apartTicks
+		game.push(game.characters[0])
+		if one.pushX != 0 || two.pushX != 0 {
+			t.Error("pushed")
+		}
+	}
+}
+
+func TestSightLevels(t *testing.T) {
+	t.Parallel()
+	player := enter(t)
+	player.game.Enter(2, 2)
+	player.put("overworld", 0, 36.5, 1649.5)
+	for level, want := range map[int32]int{sightLevels: 1, sightLevels + 1: 0} {
+		player.game.gather()
+		player.game.find(2).putAt(place{"overworld", level, 36.5, 1649.5})
+		player.game.gather()
+		if player.game.look(player.game.characters[0]); len(player.me().inSight) != want {
+			t.Error(level, len(player.me().inSight))
+		}
+	}
+}
+
+// What must not get lost is said in order.
+func TestJumpsAndStopsAreOrdered(t *testing.T) {
+	t.Parallel()
+	player := enter(t)
+	visit := player.game.Enter(2, 2)
+	player.tick()
+	other := player.game.find(2)
+
+	// An exit to a place in sight.
+	player.game.tick++
+	other.at.X += 3 * unit
+	other.moved, other.jumped = true, true
+	player.me().inSight = []*character{other}
+	var update Update
+	player.game.tellOthers(player.me(), &update)
+	if update.Sight == nil || len(update.Sight.Moved) != 1 || len(update.Moved) != 0 {
+		t.Fatalf("%+v", update)
+	}
+
+	// A stop where the last one was.
+	for range 10 {
+		player.tick()
+	}
+	at := other.at
+	stops := 0
+	for number, way := range []Direction{{127, 0}, {-127, 0}, {}, {}, {}} {
+		visit.Steps(uint32(number+1), []Direction{way})
+		player.tick()
+		for _, update := range player.seen {
+			stops += len(sightMoved(update))
+		}
+	}
+	if other.at.X != at.X || stops == 0 {
+		t.Fatal(other.at, at, stops)
+	}
+}
+
+// Whoever says after every step that they stop still walks.
+func TestWalkersDoNotPush(t *testing.T) {
+	t.Parallel()
+	for walker := range 2 {
+		game := newGame(t)
+		visits := []*Visit{game.Enter(1, 1), game.Enter(2, 2)}
+		game.Tick()
+		standing := game.characters[1-walker]
+		game.characters[walker].putAt(place{"overworld", 0, 36.5, 1649.5})
+		standing.putAt(place{"overworld", 0, 36.625, 1649.5})
+		standing.apart = 7
+		before := standing.at
+		for number := range uint32(40) {
+			way := []Direction{{127, 0}, {}, {-127, 0}, {}}[number%4]
+			visits[walker].Steps(number+1, []Direction{way})
+			game.Tick()
+		}
+		if standing.at.X != before.X || standing.at.Y != before.Y || standing.apart != 7 {
+			t.Error(standing.at, before)
+		}
+		visits[1-walker].Steps(1, []Direction{{0, 127}})
+		game.Tick()
+		if standing.apart != 0 {
+			t.Error("walking does not count")
+		}
+	}
 }

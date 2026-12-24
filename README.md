@@ -138,10 +138,11 @@ in a box of its own until the connection takes it.
 - **Exits that belong to one player's own map** lead to the shared map for now.
 - **Other players** are told of while in sight: within 18 tiles, and nothing in between. Whoever
   goes out of sight stays for a quarter of a second, but where they are is not said any more.
-  A player learns nothing of anyone else, not even how many there are. Somebody whose
+  The server sends nothing about anyone else, not even how many there are. Somebody whose
   connection broke stands still until they come back or leave the world.
 - **Players pass through each other.** Those who stand closer than 0.6 tiles are moved apart slowly,
-  for at most five seconds, and never into a wall, onto an exit or down a ledge.
+  for at most five seconds, and never into a wall, a secret passage or
+  down a ledge, and no exit takes them along.
 - **A hidden room** is found by walking into it, and remembered until the player leaves the world.
 - **`atrinik_tick_seconds`** says how long the ticks took. To measure them on a real world, run
   `ATRINIK_TEST_PACK=world.twpack go test ./internal/game -run '^$' -bench Tick`. The same with

@@ -387,7 +387,7 @@ picture goes on; otherwise it fades until they are.
 there with ordinary steps. The server needs no path finding for players.
 
 **Players who meet** pass through each other. Two who stand still closer than 0.6 tiles
-are moved apart slowly, never into a wall, onto an exit or down a ledge, and for at most five
+are moved apart slowly, never into a wall or a secret passage or down a ledge, and for at most five
 seconds after they last walked, so that nobody can be pushed far. The server does this, and the browser shows
 it like any other position.
 

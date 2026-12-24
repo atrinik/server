@@ -33,8 +33,10 @@ type other struct {
 	character *character
 	id        uint32
 	seen      uint32 // the last tick in which they were in sight
-	// newest is what was said last, and ordered what was said last in a Sight.
-	newest, ordered Other
+	// newest is what was said last. It is loose if only as a position, which
+	// may get lost.
+	newest  Other
+	isLoose bool
 }
 
 // area is a part of a plane, on all levels. Whoever is further away than the
@@ -76,17 +78,25 @@ func (game *Game) near(one *character, visit func(*character)) {
 }
 
 // hasStopped says whether the character stands, or is only pushed.
-func (character *character) hasStopped() bool { return character.idle >= stoppedTicks }
+func (character *character) hasStopped() bool {
+	return !character.moved && character.idle >= stoppedTicks
+}
+
+// isStanding says whether the character has stood for a moment. Saying after
+// every step that one stops is not enough.
+func (character *character) isStanding() bool {
+	return character.hasStopped() && character.idle >= 2*stoppedTicks
+}
 
 // push notes in which direction a character has to go to stand apart.
 func (game *Game) push(one *character) {
-	if !one.hasStopped() {
+	if !one.isStanding() {
 		return
 	}
 	const reach = apart * walk.UnitsPerTile
 	together := 0
 	game.near(one, func(two *character) {
-		if !two.hasStopped() || one.level != two.level {
+		if !two.isStanding() || one.level != two.level {
 			return
 		}
 		x, y := float64(two.at.X-one.at.X), float64(two.at.Y-one.at.Y)
@@ -120,8 +130,19 @@ func (game *Game) mayPush(one, two *character) bool {
 		places.IsKnown(one.plane, one.level, from.X, from.Y, two.found)
 }
 
+// plainGround is the ground for those who are pushed: a secret passage is as
+// solid as any other wall. Whoever is pushed must not find it.
+type plainGround struct{ ground }
+
+func (plain *plainGround) WalkTile(x, y int64) walk.Tile {
+	tile := plain.ground.WalkTile(x, y)
+	tile.Solid = tile.Solid || plain.level.Cell(x, y).Opaque
+	return tile
+}
+
 // standApart moves a character a little to where it was pushed. That never
-// opens a door, uses an exit, leads down a ledge, or finds a secret.
+// opens a door or leads down a ledge. An exit under it does nothing, as only
+// steps use exits.
 func (game *Game) standApart(character *character) {
 	x, y := character.pushX, character.pushY
 	character.pushX, character.pushY = 0, 0
@@ -130,23 +151,11 @@ func (game *Game) standApart(character *character) {
 		return
 	}
 	character.apart++
-	places := game.options.World
-	level := places.Level(character.plane, character.level)
-	after, _ := game.pusher.Step(&ground{game, level}, character.at, int32(math.Round(x/most*127)), int32(math.Round(y/most*127)))
-	if from, to := character.at.Tile(), after.Tile(); from != to {
-		cell := level.Cell(to.X, to.Y)
-		if cell.Opaque || abs(cell.Height-level.Cell(from.X, from.Y).Height) > MaximumStep {
-			return
-		}
-		if spot := level.Spot(to.X, to.Y); spot != nil && len(spot.Exits) > 0 {
-			return
-		}
-		position := world.Position{Plane: character.plane, Level: character.level, X: int32(after.X), Y: int32(after.Y)}
-		for _, room := range places.RoomsAt(position) {
-			if !slices.Contains(character.found, room) {
-				return
-			}
-		}
+	level := game.options.World.Level(character.plane, character.level)
+	after, _ := game.pusher.Step(&plainGround{ground{game, level}}, character.at, int32(math.Round(x/most*127)), int32(math.Round(y/most*127)))
+	from, to := character.at.Tile(), after.Tile()
+	if abs(level.Cell(to.X, to.Y).Height-level.Cell(from.X, from.Y).Height) > MaximumStep {
+		return
 	}
 	if after.X != character.at.X || after.Y != character.at.Y {
 		character.at, character.moved = after, true
@@ -199,11 +208,11 @@ func (game *Game) tellOthers(character *character, update *Update) {
 			continue
 		}
 		if update.Sight != nil && len(update.Sight.Others) >= game.mostOthers {
-			break // The rest follows in the next tick.
+			continue // The rest follows in the next tick.
 		}
 		view.lastID++
 		now := Other{view.lastID, one.position(), one.facing}
-		known := &other{character: one, id: view.lastID, seen: game.tick, newest: now, ordered: now}
+		known := &other{character: one, id: view.lastID, seen: game.tick, newest: now}
 		view.others[one] = known
 		view.inOrder = append(view.inOrder, known)
 		update.sight().Others = append(update.sight().Others, now)
@@ -219,13 +228,13 @@ func (game *Game) tellOthers(character *character, update *Update) {
 		}
 		one := known.character
 		now := Other{known.id, one.position(), one.facing}
-		inOrder := one.jumped || !one.moved && one.hasStopped()
+		inOrder := one.jumped || one.hasStopped()
 		switch {
-		case inOrder && now != known.ordered && (update.Sight == nil || len(update.Sight.Moved) < game.mostOthers):
-			known.ordered, known.newest = now, now
+		case inOrder && (known.isLoose || now != known.newest) && (update.Sight == nil || len(update.Sight.Moved) < game.mostOthers):
+			known.newest, known.isLoose = now, false
 			update.sight().Moved = append(update.sight().Moved, now)
 		case now != known.newest:
-			known.newest = now
+			known.newest, known.isLoose = now, true
 			update.Moved = append(update.Moved, now)
 		}
 		return false
