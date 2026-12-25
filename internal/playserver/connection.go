@@ -104,7 +104,7 @@ type connection struct {
 	greeted       bool
 	seat          *session.Seat
 	tokenReceived bool
-	visit         *game.Visit            // what the player sees, for such a browser
+	visit         *game.Visit            // what the player sees
 	isThere       bool                   // the browser was told that this visit has begun
 	corrects      bool                   // the browser reports corrections
 	hasItems      bool                   // the browser knows about items
@@ -197,6 +197,9 @@ func (connection *connection) serve() {
 			go connection.read(lane)
 		}
 		end = connection.run()
+		if end == endUnsure {
+			end = connection.readEnd()
+		}
 		if (end == endBroken || end == endUnsure) && connection.flooded.Load() {
 			end = endTooMany // The flood ended the line while something was being sent.
 		}
@@ -216,6 +219,23 @@ func (connection *connection) serve() {
 		defer giveUp.Stop()
 		connection.way.finish(connection.ctx)
 	}
+}
+
+// readEnd returns why the reading ended, if it has: what was going on then only
+// knows that it did.
+func (connection *connection) readEnd() *ending {
+	giveUp := time.After(time.Second)
+	for connection.open.Err() != nil {
+		select {
+		case message := <-connection.messages:
+			if message.end != nil {
+				return message.end
+			}
+		case <-giveUp:
+			return endUnsure
+		}
+	}
+	return endUnsure
 }
 
 // isClosed says whether the browser has closed the connection. Nobody may know

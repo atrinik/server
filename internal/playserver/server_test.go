@@ -826,6 +826,30 @@ func testBadMessages(t *testing.T, way string) {
 	}
 }
 
+// While the server waits for the world, a bad message still gets its goodbye.
+func TestBadMessageWhileEntering(t *testing.T) { bothWays(t, testBadMessageWhileEntering) }
+
+func testBadMessageWhileEntering(t *testing.T, way string) {
+	harness := start(t, nil).over(way)
+	for range 5 {
+		browser := harness.greeted()
+		browser.plays = false
+		browser.login("one")
+		browser.send(makeCharacter(1, "Someone", 2))
+		browser.send(enter(2, 1))
+		if err := browser.sendBytes(websocket.MessageBinary, []byte{0xff, 0xff, 0xff}); err != nil {
+			t.Fatal(err)
+		}
+		var message *playv1alpha1.ServerMessage
+		for message.GetGoodbye() == nil {
+			message = browser.next()
+		}
+		if reason := message.GetGoodbye().GetReason(); reason != playv1alpha1.Goodbye_REASON_BAD_MESSAGE {
+			t.Fatal(reason)
+		}
+	}
+}
+
 // goodbyeOrCut wants the goodbye, and does not mind how the line ends after it.
 func (browser *browser) goodbyeOrCut(reason playv1alpha1.Goodbye_Reason) {
 	browser.Helper()
