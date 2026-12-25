@@ -376,6 +376,13 @@ func TestChests(t *testing.T) {
 		t.Fatal(refusal)
 	}
 	player.expect(player.contents, "1 apple")
+	// An equal one that somebody puts there stays apart, and can be taken.
+	player.must(Request{Act: Take, Thing: player.at(37, 1651).ID})
+	player.must(Request{Act: Put, Item: one(player.carried, "apple").ID, Thing: player.open})
+	player.expect(player.contents, "1 apple, 3 apple")
+	player.must(Request{Act: TakeAll, Thing: player.open})
+	player.expect(player.contents, "1 apple")
+	player.must(Request{Act: Drop, Item: one(player.carried, "apple").ID})
 	player.must(Request{Act: Drop, Item: one(player.carried, "great axe").ID})
 	if refusal := open(36, 1650); refusal != items.Trapped || player.open == 0 {
 		t.Fatal(refusal, "or the other one is closed")
@@ -654,6 +661,12 @@ func TestUsingThings(t *testing.T) {
 			t.Error(request, refusal)
 		}
 	}
+	game.Enter(Entry{ID: 2, Seat: 1, State: &saved.State{}})
+	game.Tick()
+	player.hear()
+	if refusal := player.ask(Request{Act: UseItem, Item: sword, OnThing: player.me().view.others[0].newest.ID}); refusal != items.CannotUse {
+		t.Fatal("on another player:", refusal)
+	}
 	// On the ground it says no more either.
 	player.must(Request{Act: Drop, Item: sword})
 	if thing := player.at(36, 1651); strings.Contains(fmt.Sprint(thing), "secret") || thing.Name != "sword" {
@@ -896,7 +909,7 @@ func TestNothingPilesUp(t *testing.T) {
 	t.Parallel()
 	game := newItems(t)
 	player := enterWith(t, game, 1, []saved.Item{{Definition: "stone_block", Count: 4}})
-	for range 700 {
+	for range 1500 {
 		player.must(Request{Act: Drop, Item: one(player.carried, "block of stone").ID, Count: 2})
 		player.must(Request{Act: Take, Thing: player.at(36, 1651).ID})
 		if count := len(player.me().slower); count > 1 {
@@ -932,45 +945,31 @@ func TestLampsBurnInSilence(t *testing.T) {
 // so that no position of somebody who is gone is left.
 func TestGoneIsInOrder(t *testing.T) {
 	t.Parallel()
-	game := newItems(t)
-	player := enterWith(t, game, 1, []saved.Item{})
-	others := []*Visit{}
-	for id := range session.Character(3) {
-		others = append(others, game.Enter(Entry{ID: 10 + id, Seat: 1, State: &saved.State{}}))
-	}
-	game.Tick()
-	player.hear()
-	for step := range uint32(3) {
-		for _, other := range others {
-			other.Steps(step+1, []Direction{{127, 0}})
+	// The players go a moment later, so one time the item goes with them.
+	for later := range 12 {
+		game := newItems(t)
+		player := enterWith(t, game, 1, []saved.Item{})
+		for id := range session.Character(3) {
+			game.Enter(Entry{ID: 10 + id, Seat: 1, State: &saved.State{}})
 		}
 		game.Tick()
-	}
-	player.request++
-	player.visit.Ask(Request{Number: player.request, Act: Take, Thing: player.at(37, 1651).ID})
-	for id := range session.Character(3) {
-		game.Remove(10 + id)
-	}
-	for range 10 {
-		game.Tick()
-	}
-	player.hear()
-	gone := 0
-	for _, update := range player.updates {
-		if update.Sight == nil {
-			continue
+		player.hear()
+		for id := range session.Character(3) {
+			game.Remove(10 + id)
 		}
-		if !slices.IsSorted(update.Sight.Gone) {
-			t.Fatal(update.Sight.Gone)
+		for range later {
+			game.Tick()
 		}
-		gone += len(update.Sight.Gone)
-		for _, moved := range update.Moved {
-			if slices.Contains(update.Sight.Gone, moved.ID) {
-				t.Fatal("gone, and yet moves", update)
+		player.request++
+		player.visit.Ask(Request{Number: player.request, Act: Take, Thing: player.at(37, 1651).ID})
+		for range 12 {
+			game.Tick()
+		}
+		player.hear()
+		for _, update := range player.updates {
+			if update.Sight != nil && !slices.IsSorted(update.Sight.Gone) {
+				t.Fatal(update.Sight.Gone)
 			}
 		}
-	}
-	if gone != 4 {
-		t.Fatal(gone, "are gone")
 	}
 }

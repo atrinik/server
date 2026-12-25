@@ -208,6 +208,11 @@ func (view *view) thing(id uint32) *shownPile {
 	return &view.piles[index]
 }
 
+// sees says whether a number is that of anything in sight, or of the player.
+func (view *view) sees(id uint32) bool {
+	return !view.arrives && (id == view.own || view.thing(id) != nil || slices.ContainsFunc(view.others, func(one other) bool { return one.newest.ID == id }))
+}
+
 // do does what a request asks for. Whatever moves is worked out first and then
 // moved at once, so that a mistake can neither lose nor double it.
 func (game *Game) do(character *character, request *Request, answer *Answer) items.Refusal {
@@ -287,7 +292,7 @@ func (game *Game) do(character *character, request *Request, answer *Answer) ite
 			after, refusal = carried.Refill(keys, key, itemOf(character.holding.stacks, request.OnItem))
 		case request.OnThing == 0 && !request.OnTile:
 			after, answer.Title, answer.Text, refusal = carried.Use(keys, key, startLevel)
-		case carried.Find(key) == nil || request.OnThing != 0 && character.view.thing(request.OnThing) == nil ||
+		case carried.Find(key) == nil || request.OnThing != 0 && !character.view.sees(request.OnThing) ||
 			request.OnTile && (character.view.arrives || request.Arrival != character.view.arrival):
 			refusal = items.Gone
 		default:
