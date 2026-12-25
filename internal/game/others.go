@@ -24,7 +24,7 @@ const (
 	apartStep  = 0.04
 	apartTicks = 5 * ticksPerSecond
 
-	// mostLookers is how many goroutines find who sees whom, at most.
+	// mostLookers is how many goroutines find who sees whom and tell of others, at most.
 	mostLookers = 4
 )
 
@@ -253,39 +253,50 @@ func abs(value int32) int32 { return max(value, -value) }
 // nothing, so a few goroutines share it while the loop waits. What they found is
 // then noted in the usual order, so it does not matter how many they are.
 func (game *Game) look() {
-	const least = 32 // players for more than one goroutine
 	for len(game.glances) < len(game.characters) {
 		game.glances = append(game.glances, nil)
 	}
-	game.failed = append(game.failed[:0], make([]bool, len(game.characters))...)
-	var next atomic.Int64
-	work := func(grid **sightGrid) {
-		for index := int(next.Add(1)) - 1; index < len(game.characters); index = int(next.Add(1)) - 1 {
-			game.tryGlance(grid, index)
+	game.share(func(looker, index int) {
+		grid := &game.grid
+		if looker > 0 {
+			grid = &game.grids[looker-1]
 		}
-	}
-	var workers sync.WaitGroup
-	if len(game.characters) >= least {
-		for index := range game.lookers - 1 {
-			workers.Go(func() { work(&game.grids[index]) })
-		}
-	}
-	work(&game.grid)
-	workers.Wait()
+		game.glancePiles(grid, game.characters[index])
+		game.glances[index] = game.glance(grid, game.characters[index], game.glances[index][:0])
+	})
 	for _, character := range game.characters {
 		game.contain(character, game.noteSight)
 	}
 }
 
-// tryGlance does the work for one player. A mistake is left to noteSight,
-// which makes it again where it is contained.
-func (game *Game) tryGlance(grid **sightGrid, index int) {
-	defer func() { game.failed[index] = recover() != nil }()
-	game.glancePiles(grid, game.characters[index])
-	game.glances[index] = game.glance(grid, game.characters[index], game.glances[index][:0])
+// share lets a few goroutines work for all players, by their index, while the
+// loop waits. The work for one must change nothing that is not that player's or
+// that looker's own. Where it made a mistake, failed says so.
+func (game *Game) share(work func(looker, index int)) {
+	const least = 32 // players for more than one goroutine
+	game.failed = append(game.failed[:0], make([]bool, len(game.characters))...)
+	try := func(looker, index int) {
+		defer func() { game.failed[index] = recover() != nil }()
+		work(looker, index)
+	}
+	var next atomic.Int64
+	workAs := func(looker int) {
+		for index := int(next.Add(1)) - 1; index < len(game.characters); index = int(next.Add(1)) - 1 {
+			try(looker, index)
+		}
+	}
+	var workers sync.WaitGroup
+	if len(game.characters) >= least {
+		for looker := 1; looker < game.lookers; looker++ {
+			workers.Go(func() { workAs(looker) })
+		}
+	}
+	workAs(0)
+	workers.Wait()
 }
 
-// noteSight notes whom a player sees, and who sees them.
+// noteSight notes whom a player sees, and who sees them. A mistake is made again
+// here, where it is contained.
 func (game *Game) noteSight(one *character) {
 	if game.failed[one.index] {
 		game.glancePiles(&game.grid, one)
@@ -397,8 +408,18 @@ func onLine(from, to walk.Position, part, parts int64) (at walk.TileXY, isInside
 	return at, insideX != 0 && insideY != 0
 }
 
-// tellOthers tells who came into sight, moved, and went out of sight.
-func (game *Game) tellOthers(player *character, update *Update) {
+// desk is room to work for tellOthers. Each looker has its own. In late are the
+// players who are new, and in waiting those whose new figures wait.
+type desk struct {
+	known   []int32
+	moved   []Other
+	late    []*character
+	waiting []int
+}
+
+// tellOthers tells who came into sight, moved, and went out of sight. It runs for
+// several players at once: only what is the player's own may change here.
+func (game *Game) tellOthers(player *character, update *Update, desk *desk) {
 	view := &player.view
 	hasNewLevel := player.seesFights && view.level != player.fighter.level
 	view.level = player.fighter.level
@@ -408,7 +429,7 @@ func (game *Game) tellOthers(player *character, update *Update) {
 		known.names, known.isLoose = one.names, false
 		told.CanTalk = player.seesTalks && one.talks()
 		if player.seesFights {
-			known.health, known.danger = one.percent(), game.dangerOf(player, one)
+			known.health, known.danger = one.health, game.dangerOf(player, one)
 			told.Health, told.Danger, told.CanBeAttacked = known.health, known.danger, one.isPrey()
 		}
 		if player.seesFigures {
@@ -428,16 +449,16 @@ func (game *Game) tellOthers(player *character, update *Update) {
 	}
 	// known has for everybody in the world, by index, which of view.others
 	// they are, counted from 1.
-	known := slices.Grow(game.known[:0], len(game.everybody))[:len(game.everybody)]
+	known := slices.Grow(desk.known[:0], len(game.everybody))[:len(game.everybody)]
 	clear(known)
-	game.known = known
+	desk.known = known
 	for index := range view.others {
 		// Whoever has left the world has an index that is not theirs any more.
 		if one := view.others[index].character; one.index < len(known) && game.everybody[one.index] == one {
 			known[one.index] = int32(index + 1)
 		}
 	}
-	late, waiting := game.late[:0], game.waiting[:0]
+	late, waiting := desk.late[:0], desk.waiting[:0]
 	for _, one := range player.inSight {
 		index := known[one.index]
 		if index == 0 {
@@ -459,8 +480,8 @@ func (game *Game) tellOthers(player *character, update *Update) {
 		if isDifferent && hasNewLevel {
 			view.level = 0 // The rest follows in the next tick.
 		}
-		if player.seesFights && known.health != one.percent() && (update.Sight == nil || len(update.Sight.Health) < game.mostOthers) {
-			known.health = one.percent()
+		if player.seesFights && known.health != one.health && (update.Sight == nil || len(update.Sight.Health) < game.mostOthers) {
+			known.health = one.health
 			update.sight().Health = append(update.sight().Health, Health{known.newest.ID, known.health})
 		}
 		if !player.seesFigures {
@@ -487,12 +508,16 @@ func (game *Game) tellOthers(player *character, update *Update) {
 		known := &view.others[index]
 		if figure := known.character.figure; !view.isBehind && view.takes(FigureBytes(figure)) {
 			known.print, known.waits = figure.Print, 0
-			update.sight().Figures = append(update.sight().Figures, NewFigure{known.newest.ID, figure})
+			sight := update.sight()
+			if sight.Figures == nil {
+				sight.Figures = make([]NewFigure, 0, len(waiting))
+			}
+			sight.Figures = append(sight.Figures, NewFigure{known.newest.ID, figure})
 		}
 	}
 	clear(late)
-	game.late, game.waiting = late[:0], waiting[:0]
-	moved, stay := game.moved[:0], 0
+	desk.late, desk.waiting = late[:0], waiting[:0]
+	moved, stay := desk.moved[:0], 0
 	for index := range view.others {
 		known := &view.others[index]
 		one := known.character
@@ -518,7 +543,7 @@ func (game *Game) tellOthers(player *character, update *Update) {
 	}
 	clear(view.others[stay:])
 	view.others = view.others[:stay]
-	game.moved = moved
+	desk.moved = moved
 	if len(moved) > 0 {
 		update.Moved = slices.Clone(moved)
 	}

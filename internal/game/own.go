@@ -183,8 +183,12 @@ func (game *Game) tellFight(own *character, update *Update) {
 				happened.Shots = append(happened.Shots, own.flight.shot())
 			}
 		}
-		for index := range view.others {
-			if known := &view.others[index]; known.character.struck == game.tick && known.seen+1 >= game.tick && len(happened.Acts) < mostHits {
+		others := view.others
+		if game.struckAt != game.tick {
+			others = nil // This is asked for every pair in a crowd.
+		}
+		for index := range others {
+			if known := &others[index]; known.character.struck == game.tick && known.seen+1 >= game.tick && len(happened.Acts) < mostHits {
 				happened.Acts = append(happened.Acts, Acted{known.newest.ID, known.character.act})
 				if flight := known.character.flight; flight != nil && len(happened.Shots) < mostShots {
 					if shot, isSeen := game.shotFor(own, flight); isSeen {

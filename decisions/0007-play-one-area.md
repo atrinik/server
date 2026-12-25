@@ -654,6 +654,10 @@ enchantment but none. And the part of an item that is not identified must be tha
 - **Three more looks** than counted above belong to special things alone: Yendor's amulet, a wizard's cloak and an ankh shield, which lie at single places.
   G1 found them, so the content's list has 24.
 - **Items on the ground that change** are held back for a slow connection like new ones. That they are gone is told at once.
+- **Telling of others is shared**, as finding who sees whom has been since S1: up to four goroutines each work for one player at a time,
+  read the world, and change only what is that player's own. The loop waits for them and does all the rest itself, in the old order. What
+  players are told does not depend on it.
+- **What an item does and how it looks** is worked out once for each kind of item, and a figure is written once for all who see it.
 
 ## Talking, trade and quests
 

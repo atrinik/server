@@ -2,7 +2,11 @@ package game
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"math/rand/v2"
 	"sync"
 	"testing"
 
@@ -560,5 +564,110 @@ func TestWorldsWithoutLooksTellNoFigures(t *testing.T) {
 	pass(3, one)
 	if one.me().seesFigures || one.known[one.own] != nil {
 		t.Fatal("has a figure")
+	}
+}
+
+// It makes no difference how many goroutines tell of the others, whatever these
+// wear, have, and do.
+func TestTellersAgree(t *testing.T) {
+	t.Parallel()
+	play := func(lookers int) string {
+		game := newGallery(t)
+		game.lookers = lookers
+		random := rand.New(rand.NewPCG(5, 5))
+		visits := make([]*Visit, 70)
+		for index := range visits {
+			id := session.Character(index + 1)
+			state := at(archer(saved.Item{Definition: "cape", Slot: "cloak", Count: 1}, saved.Item{Definition: "ice_blade", Slot: "weapon", Count: 1}), gallery)
+			visits[index] = game.Enter(Entry{ID: id, Seat: 1, State: state, Strength: 100, Name: fmt.Sprint("Hero ", id), Fighter: game.options.World.PlayerLook("human_male").Fighter,
+				SeesItems: true, SeesFights: index%5 != 0, SeesFigures: index%3 != 0})
+		}
+		all, figures, health, conditions, acts := sha256.New(), 0, 0, 0, 0
+		for tick := range uint32(150) {
+			for index, visit := range visits {
+				visit.Steps(tick+1, []Direction{{int8(random.IntN(255) - 127), int8(random.IntN(255) - 127)}})
+				one := game.find(session.Character(index + 1))
+				if one == nil {
+					continue // It enters with the first tick.
+				}
+				switch stack := random.IntN(2); random.IntN(12) {
+				case 0:
+					request := Request{Number: tick, Act: TakeOff, Item: one.holding.stacks[stack].id}
+					if one.carried.Stacks[stack].Slot == items.NoSlot {
+						request.Act = Wear
+					}
+					visit.Ask(request)
+				case 1:
+					one.fighter.health = 1 + random.Int64N(one.fighter.MaxHealth)
+				case 2:
+					one.hero.weak = random.IntN(2) * 1000
+				case 3:
+					one.struck, one.act, game.struckAt = game.tick+1, casts, game.tick+1 // In the coming tick.
+				}
+			}
+			game.Tick()
+			for _, visit := range visits {
+				said, err := visit.Take()
+				if err != nil {
+					t.Fatal(err)
+				}
+				visit.Answered()
+				for _, update := range said {
+					if update.Sight != nil {
+						figures, health, conditions = figures+len(update.Sight.Figures), health+len(update.Sight.Health), conditions+len(update.Sight.Conditions)
+					}
+					if update.Fight != nil {
+						acts += len(update.Fight.Acts)
+					}
+				}
+				told, err := json.Marshal(said)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, _ = all.Write(told)
+			}
+		}
+		if min(figures, health, conditions, acts) < 1000 {
+			t.Error("too little happens:", figures, health, conditions, acts)
+		}
+		return string(all.Sum(nil))
+	}
+	if one := play(1); one != play(2) || one != play(mostLookers) {
+		t.Error("they do not agree")
+	}
+}
+
+// Several goroutines tell of the others. A mistake in one of them costs only the
+// player that is told.
+func TestMistakeWhileTelling(t *testing.T) {
+	t.Parallel()
+	usesNil(t)
+	game, mistakes := newGallery(t), 0
+	game.options.Panicked = func() { mistakes++ }
+	var all []*onlooker
+	for id := range session.Character(40) {
+		all = append(all, game.comes(t, id+1, true, dressed()))
+	}
+	game.Tick()
+	for _, one := range all {
+		one.hear()
+	}
+	broken := all[20]
+	broken.me().view.others[3].character = nil
+	game.Tick()
+	for _, one := range all {
+		if one == broken {
+			if _, err := one.visit.Take(); !errors.Is(err, ErrBroken) || one.me() != nil {
+				t.Error(err)
+			}
+			continue
+		}
+		one.hear()
+		if len(one.me().view.others) != 39 {
+			t.Error(one.id, len(one.me().view.others))
+		}
+	}
+	if mistakes != 1 {
+		t.Error(mistakes)
 	}
 }

@@ -30,7 +30,7 @@ const (
 // dress finds out what somebody looks like after all that has happened in this
 // tick. For players that is what they wear, too.
 func (game *Game) dress(one *character) {
-	one.conditions = 0
+	one.conditions, one.health = 0, one.percent()
 	if one.hero != nil && one.hero.weak > 0 {
 		one.conditions |= IsWeak
 	}

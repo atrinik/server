@@ -86,7 +86,8 @@ func (flight *flight) shot() Shot {
 
 // acts begins the time until somebody can act again.
 func (one *character) acts(game *Game, act ActKind, delay uint32) {
-	one.fighter.ready, one.struck, one.act = game.tick+delay, game.tick, act
+	one.fighter.ready = game.tick + delay
+	game.shows(one, act)
 	if one.hero != nil {
 		one.hero.busy = int(delay)
 	}

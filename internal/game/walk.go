@@ -47,6 +47,7 @@ type character struct {
 	// matter with the character.
 	print      uint64
 	conditions Conditions
+	health     uint8  // percent() in this tick, once everybody is dressed
 	struck     uint32 // the last tick in which the character struck, shot or cast
 	act        ActKind
 	// flight is what the character has shot in this tick.

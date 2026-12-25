@@ -241,8 +241,36 @@ type view struct {
 	closed     uint32 // the thing that was closed, until the player knows
 }
 
-// tell says what has changed for a player since the last tick.
-func (game *Game) tell(character *character) {
+// tell says to every player what has changed since the last tick. In a crowd
+// the longest part is about the others, so a few goroutines share that one.
+func (game *Game) tell() {
+	game.updates = slices.Grow(game.updates[:0], len(game.characters))[:len(game.characters)]
+	for index, player := range game.characters {
+		if player.visit != nil {
+			game.contain(player, func(player *character) { game.updates[index] = game.tellPlace(player) })
+		}
+	}
+	game.share(func(looker, index int) {
+		if player := game.characters[index]; player.visit != nil && !player.broken {
+			game.tellOthers(player, &game.updates[index], &game.desks[looker])
+		}
+	})
+	for index, player := range game.characters {
+		if player.visit != nil {
+			game.contain(player, func(player *character) {
+				if game.failed[index] {
+					panic("a player could not be told about the others")
+				}
+				game.tellRest(player, &game.updates[index])
+			})
+		}
+	}
+	clear(game.updates)
+}
+
+// tellPlace begins an update with what has happened to a player, and where the
+// player is.
+func (game *Game) tellPlace(character *character) Update {
 	view, update := &character.view, Update{Tick: game.tick}
 	position := character.position()
 	game.tellFight(character, &update)
@@ -285,18 +313,23 @@ func (game *Game) tell(character *character) {
 		view.told = position
 	}
 	game.tellOwnLook(character, &update)
-	game.tellOthers(character, &update)
-	game.tellPiles(character, &update)
+	return update
+}
+
+// tellRest ends the update after all that is about others, and hands it over.
+func (game *Game) tellRest(character *character, update *Update) {
+	view := &character.view
+	game.tellPiles(character, update)
 	if update.Sight != nil {
 		slices.Sort(update.Sight.Gone) // keep searches in it.
 	}
 	if character.newSpeed != nil {
 		update.sight().Speed, character.newSpeed = character.newSpeed, nil
 	}
-	game.tellItems(character, &update)
-	game.tellOwn(character, &update)
-	game.tellTrade(character, &update)
-	game.tellStory(character, &update)
+	game.tellItems(character, update)
+	game.tellOwn(character, update)
+	game.tellTrade(character, update)
+	game.tellStory(character, update)
 	if update.Sight != nil {
 		view.sights++
 	}
@@ -306,7 +339,7 @@ func (game *Game) tell(character *character) {
 	}
 	update.Arrival, update.Sights = view.arrival, view.sights
 	if !update.isEmpty() {
-		character.visit.give(update)
+		character.visit.give(*update)
 		character.isTold = true
 	}
 }

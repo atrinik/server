@@ -99,6 +99,8 @@ type Game struct {
 	// everybody has the players of this tick, and after them the creatures
 	// that are awake.
 	everybody []*character
+	// struckAt is the last tick in which anybody struck, shot or cast.
+	struckAt uint32
 	// doors has the tick in which each open door closes.
 	doors        map[*world.Spot]uint32
 	doorsChanged bool
@@ -106,10 +108,6 @@ type Game struct {
 	mostTiles int
 	// mostOthers is how many come, stop or go in one update, each.
 	mostOthers int
-	// waiting are those in sight of a player whose new figures wait, and late
-	// the players who have come into sight. Both are for a single player.
-	waiting []int
-	late    []*character
 	// areas has everybody by where they are, in this tick, players first.
 	areas map[area][]*character
 
@@ -130,7 +128,7 @@ type Game struct {
 	glances [][]glance
 	failed  []bool
 	grids   [mostLookers - 1]*sightGrid
-	// lookers is how many goroutines look.
+	// lookers is how many goroutines look, and tell of others.
 	lookers int
 	wants   []*character
 
@@ -140,9 +138,9 @@ type Game struct {
 	gone     []saving.Saved
 	syncs    []chan struct{}
 
-	// known and moved are room to work for tellOthers.
-	known []int32
-	moved []Other
+	// updates are what the players are told in this tick, by their index.
+	updates []Update
+	desks   [mostLookers]desk
 }
 
 // New creates a game with nobody in it.
@@ -234,11 +232,7 @@ func (game *Game) Tick() {
 		game.contain(character, game.dress)
 	}
 	game.look()
-	for _, character := range game.characters {
-		if character.visit != nil {
-			game.contain(character, game.tell)
-		}
-	}
+	game.tell()
 	// Connections wake up only now, so that their work does not slow down the
 	// tick.
 	for _, character := range game.characters {
