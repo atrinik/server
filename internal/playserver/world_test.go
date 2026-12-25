@@ -27,10 +27,11 @@ const featureWorld = playv1alpha1.Feature_FEATURE_WORLD
 func (harness *harness) seeing() *browser {
 	harness.Helper()
 	browser := harness.connect()
-	browser.send(hello(featureWorld, playv1alpha1.Feature_FEATURE_WALKING))
-	if features := browser.next().GetHello().GetFeatures(); !slices.Equal(features, []playv1alpha1.Feature{featureWorld, playv1alpha1.Feature_FEATURE_WALKING}) {
+	browser.send(hello(playv1alpha1.Feature_FEATURE_WALKING))
+	if features := browser.next().GetHello().GetFeatures(); !slices.Equal(features, []playv1alpha1.Feature{featureWorld, playv1alpha1.Feature_FEATURE_WALKING, playv1alpha1.Feature_FEATURE_CHARACTERS}) {
 		harness.Fatal(features)
 	}
+	browser.leavesOutLists, browser.plays = true, true
 	return browser
 }
 

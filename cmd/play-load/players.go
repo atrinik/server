@@ -53,9 +53,9 @@ func playOne(ctx context.Context, settings settings, number int) error {
 	defer func() { _ = socket.CloseNow() }()
 	socket.SetReadLimit(play.MaximumServerMessageBytes)
 	group, ctx := errgroup.WithContext(ctx)
-	features := []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING}
+	features := []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING, playv1alpha1.Feature_FEATURE_CHARACTERS}
 	if settings.items || settings.fights {
-		features = append(features, playv1alpha1.Feature_FEATURE_CHARACTERS, playv1alpha1.Feature_FEATURE_ITEMS, playv1alpha1.Feature_FEATURE_SPEED)
+		features = append(features, playv1alpha1.Feature_FEATURE_ITEMS, playv1alpha1.Feature_FEATURE_SPEED)
 	}
 	if settings.fights {
 		features = append(features, playv1alpha1.Feature_FEATURE_FIGHTING)

@@ -35,6 +35,7 @@ func (harness *harness) offering(features ...playv1alpha1.Feature) (*browser, []
 	harness.Helper()
 	browser := harness.connect()
 	browser.send(hello(features...))
+	browser.leavesOutLists, browser.plays = true, true
 	return browser, browser.next().GetHello().GetFeatures()
 }
 

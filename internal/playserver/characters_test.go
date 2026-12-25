@@ -8,6 +8,7 @@ import (
 	"time"
 
 	playv1alpha1 "github.com/atrinik/protocol/gen/go/atrinik/play/v1alpha1"
+	"github.com/atrinik/server/internal/accounts"
 	"github.com/atrinik/server/internal/character"
 	"github.com/atrinik/server/internal/session"
 )
@@ -261,15 +262,14 @@ func TestMessagesAtTheWrongTime(t *testing.T) {
 		player  func() *browser
 		message *playv1alpha1.ClientMessage
 	}{
-		"registering without the feature": {harness.seeing, register("secret-code", "four", testPassword)},
-		"entering before the login":       {harness.choosing, enter(1, 1)},
-		"staying before the login":        {harness.choosing, stay(1)},
-		"registering twice":               {atList, register("secret-code", "four", testPassword)},
-		"leaving at the list":             {atList, leave(1)},
-		"an exit before any arrival":      {atList, exit},
-		"making in the world":             {inWorld, makeCharacter(3, "Other", 1)},
-		"naming in the world":             {inWorld, nameCharacter(3, 1, "Other")},
-		"entering in the world":           {inWorld, enter(3, 1)},
+		"entering before the login":  {harness.choosing, enter(1, 1)},
+		"staying before the login":   {harness.choosing, stay(1)},
+		"registering twice":          {atList, register("secret-code", "four", testPassword)},
+		"leaving at the list":        {atList, leave(1)},
+		"an exit before any arrival": {atList, exit},
+		"making in the world":        {inWorld, makeCharacter(3, "Other", 1)},
+		"naming in the world":        {inWorld, nameCharacter(3, 1, "Other")},
+		"entering in the world":      {inWorld, enter(3, 1)},
 	} {
 		player := test.player()
 		player.send(test.message)
@@ -294,19 +294,39 @@ func TestMessagesAtTheWrongTime(t *testing.T) {
 	player.comes()
 }
 
-// A page from before there was a list enters at once, and the player names the
-// character later.
-func TestPagesWithoutTheList(t *testing.T) {
+// A page from before there was a list has to be reloaded.
+func TestPagesWithoutTheList(t *testing.T) { bothWays(t, testPagesWithoutTheList) }
+
+func testPagesWithoutTheList(t *testing.T, way string) {
+	harness := start(t, nil).over(way)
+	for _, test := range []struct{ known, missing []playv1alpha1.Feature }{
+		{nil, requiredFeatures},
+		{[]playv1alpha1.Feature{featureWorld, playv1alpha1.Feature_FEATURE_WALKING}, []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_CHARACTERS}},
+		{[]playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_CHARACTERS}, []playv1alpha1.Feature{featureWorld}},
+	} {
+		page := harness.connect()
+		page.send(&playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Hello{Hello: &playv1alpha1.ClientHello{Features: test.known}}})
+		goodbye := page.next().GetGoodbye()
+		if goodbye.GetReason() != playv1alpha1.Goodbye_REASON_FEATURE_MISSING || !slices.Equal(goodbye.GetMissingFeatures(), test.missing) {
+			t.Fatal(goodbye)
+		}
+	}
+	harness.waitFor("they are counted", func() bool {
+		return harness.metric(`atrinik_connections_ended_total{way="`+way+`",reason="feature-missing"}`)+harness.metric(`atrinik_connections_ended_total{reason="feature-missing",way="`+way+`"}`) == 3
+	})
+}
+
+// A character from before there were names has to get one first.
+func TestCharactersWithoutAName(t *testing.T) {
 	t.Parallel()
 	harness := start(t, nil)
-	page := harness.seeing()
-	page.login("one")
-	page.arrives()
-	at := page.walkEast(1, 4)
+	harness.fake.mu.Lock()
+	harness.fake.owners, harness.fake.all = []session.Account{1}, []accounts.Character{{ID: 1}}
+	harness.fake.mu.Unlock()
 	player := harness.choosing()
 	player.login("one")
 	list := player.characters(0)
-	if one := list.GetCharacters()[0]; len(list.GetCharacters()) != 1 || one.GetName() != "" || !one.GetInWorld() || one.GetLook().GetImage() != "human.111" {
+	if one := list.GetCharacters()[0]; len(list.GetCharacters()) != 1 || one.GetName() != "" || one.GetInWorld() || one.GetLook().GetImage() != "human.111" {
 		t.Fatal(list)
 	}
 	player.send(enter(1, 1))
@@ -316,58 +336,7 @@ func TestPagesWithoutTheList(t *testing.T) {
 		t.Fatal(list)
 	}
 	player.send(enter(3, 1))
-	if arrived := player.comes(); arrived.GetSelf().GetPosition().GetX() != at.GetPosition().GetX() {
-		t.Fatal(arrived)
-	}
-	// Of several it takes the one in the world, or the one played last.
-	player.send(leave(4))
-	player.characters(4)
-	player.send(makeCharacter(5, "Second", 1))
-	player.characters(5)
-	player.send(enter(6, 2))
 	player.comes()
-	for range 2 {
-		page = harness.seeing()
-		page.login("one")
-		page.comes()
-		if own := page.until("the player", func(message *playv1alpha1.ServerMessage) bool { return message.GetSight() != nil }).GetSight().GetThings()[0]; own.GetName() != "Second" {
-			t.Fatal(own)
-		}
-		player = harness.choosing()
-		player.login("one")
-		if list := player.characters(0); !list.GetCharacters()[1].GetInWorld() || list.GetCharacters()[0].GetInWorld() {
-			t.Fatal(list)
-		}
-		player.send(enter(1, 2))
-		player.comes()
-		player.send(leave(2))
-		player.characters(2)
-		harness.waitFor("it is saved", func() bool {
-			_, isWaiting := harness.server.options.Saver.Latest(2)
-			return !isWaiting
-		})
-		harness.fake.mu.Lock()
-		harness.fake.all[0].Saved = time.Unix(1, 0)
-		harness.fake.mu.Unlock()
-	}
-}
-
-// Somebody comes back with another page than the one that had the token.
-func TestComesBackWithoutAName(t *testing.T) {
-	t.Parallel()
-	harness := start(t, nil)
-	page := harness.seeing()
-	token := page.login("one")
-	page.arrives()
-	player := harness.choosing()
-	player.send(resume(token))
-	player.loggedIn()
-	if list := player.characters(0); !list.GetCharacters()[0].GetInWorld() {
-		t.Fatal(list)
-	}
-	if _, _, playing := harness.server.sessions.Count(); playing != 0 {
-		t.Fatal("nobody plays it")
-	}
 }
 
 func TestAnotherCharacterLeavesFirst(t *testing.T) {
@@ -436,9 +405,6 @@ func TestSavingFails(t *testing.T) {
 	newcomer.refused(playv1alpha1.LoginRefused_REASON_WRONG_INVITE)
 	newcomer.send(register("secret-code", "four", testPassword))
 	newcomer.refused(playv1alpha1.LoginRefused_REASON_CANNOT_SAVE)
-	page := harness.seeing()
-	page.send(login("two", testPassword))
-	page.refused(playv1alpha1.LoginRefused_REASON_UNSPECIFIED)
 	// All works again, and nothing was forgotten.
 	harness.fake.setFull(false)
 	player.until("the good news", isSaving(false))

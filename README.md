@@ -114,8 +114,6 @@ In the world it says where you are, and fetches the pieces of the world around y
 Meanwhile the client says which other players and creatures come into sight, walk past, stop and
 go, and how far away they are. Start it twice, with two accounts, to see that.
 
-`-without-characters` does as pages did before there was a list: it enters at once.
-
 To see rats run after you in Brynknot, type `go 29 1653` and `use`, which leads down into the
 sewers. A new character beats a big rat there most times, but not two at once. Wait there for half a minute, because creatures appear only after a while when the server
 has just started. Then `go 41 1651`, and when the rats have come, `go 34 1652`.
@@ -172,8 +170,7 @@ The messages are those of
   character's name and look, and nobody the login name. `-refused-names FILE` names a file with words, one in each line, that no
   new name may contain.
 - **The looks** are the definitions of the kind `player` in the world.
-- **A page that does not know the list** enters at once: with the character that is in the world, or the one
-  saved last, or a new one without a name.
+- **A page that does not know the list** cannot play here, and is told to reload.
 - **Saving.** Every 10 seconds, and whenever somebody comes or goes, the game copies all who have changed, as they are at
   the end of the same tick. A goroutine of its own writes the copy in one transaction, at most once a second. After a
   crash everybody is back at one earlier moment. An orderly stop saves everything.

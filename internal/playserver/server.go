@@ -96,7 +96,6 @@ type Accounts interface {
 	CheckInvite(ctx context.Context, code string) error
 	Register(ctx context.Context, code, name, password string) (session.Account, error)
 	Characters(context.Context, session.Account) ([]accounts.Character, error)
-	FirstCharacter(context.Context, session.Account) (session.Character, error)
 	MakeCharacter(ctx context.Context, account session.Account, name, look string) (session.Character, error)
 	NameCharacter(ctx context.Context, account session.Account, id session.Character, name string) error
 }

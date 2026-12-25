@@ -215,10 +215,10 @@ func TestItemsNeedTheirFeature(t *testing.T) { bothWays(t, testItemsNeedTheirFea
 
 func testItemsNeedTheirFeature(t *testing.T, way string) {
 	harness := startItems(t, way)
-	// Items without characters are nothing, nor is speed without walking.
+	// Speed without walking is nothing.
 	browser := harness.connect()
-	browser.send(hello(featureWorld, playv1alpha1.Feature_FEATURE_ITEMS, playv1alpha1.Feature_FEATURE_SPEED))
-	if told := browser.next().GetHello().GetFeatures(); !slices.Equal(told, []playv1alpha1.Feature{featureWorld}) {
+	browser.send(hello(playv1alpha1.Feature_FEATURE_SPEED))
+	if told := browser.next().GetHello().GetFeatures(); !slices.Equal(told, requiredFeatures) {
 		t.Fatal(told)
 	}
 	player := harness.choosing()
