@@ -141,9 +141,12 @@ func TestFiguresSayNothingElse(t *testing.T) {
 				// Whatever its plain kind looks like, with the magic of this one.
 				want := seen(world, wears(bases[id], slot, character.Fields{"is_identified": false, "enchantment": 1.0}))
 				bare := func(figure *items.Figure) []items.Part {
-					parts := slices.Clone(figure.Parts)
-					for index := range parts {
-						parts[index].Glow = items.NoGlow
+					var parts []items.Part
+					for _, part := range figure.Parts {
+						// One that only glows says nothing of what it is, and nobody can wear some plain kinds.
+						if part.Glow = items.NoGlow; part.Name != "" {
+							parts = append(parts, part)
+						}
 					}
 					return parts
 				}
