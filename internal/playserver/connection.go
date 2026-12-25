@@ -101,6 +101,7 @@ type connection struct {
 	// connection.
 	stepRate, stepFlood limit.Bucket
 
+	heardEnd      bool // the reader has said why it ended, which it does once
 	greeted       bool
 	seat          *session.Seat
 	tokenReceived bool
@@ -197,7 +198,7 @@ func (connection *connection) serve() {
 			go connection.read(lane)
 		}
 		end = connection.run()
-		if end == endUnsure {
+		if end == endUnsure && !connection.heardEnd {
 			end = connection.readEnd()
 		}
 		if (end == endBroken || end == endUnsure) && connection.flooded.Load() {
@@ -482,6 +483,7 @@ func (connection *connection) run() *ending {
 			}
 		case next := <-connection.messages:
 			if next.end != nil {
+				connection.heardEnd = true
 				return next.end
 			}
 			greeted := connection.greeted
