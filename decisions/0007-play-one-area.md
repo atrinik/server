@@ -424,6 +424,21 @@ player. Health and mana come back by themselves.
 
 *Until S7*, shooting, casting and quick slots are refused.
 
+**Measured** on 2026-12-24 with `cmd/play-load`, 500 players in the converted world, saving on, the server on 7 of 28 processor
+cores. Each kind ran three times for 20 seconds, before and after in turns, while other programs used
+less than 4 cores. The range is over the three runs.
+
+| 500 players | Before S4: half within, 99 of 100 within | Now |
+| --- | --- | --- |
+| Spread out, walking | 3.5–3.7 ms, 6.1–9.3 ms | 3.8–5.1 ms, 6.3–9.8 ms |
+| All in one place (`-crowd`) | 5.9–6.9 ms, 11.1–18.0 ms | 5.9–6.2 ms, 9.2–11.0 ms |
+| Standing where creatures appear, and fighting (`-fights`) | | 3.7–3.8 ms, 4.6–5.3 ms |
+
+- Fighting itself takes 0.1 to 0.3 ms of a tick. In the runs with fights, 47 creatures and 15 players died in 20 seconds each.
+- 99 of 100 ticks stay below 10 ms, except in the crowd, which missed that before as well. The crowd differs so much from run to
+  run that its better numbers now mean nothing.
+- New levels and deaths save early: 14 times in 20 seconds instead of 2. No save took longer than 8.3 ms there, beside the ticks.
+
 ## Talking, trade and quests
 
 ### Talking
