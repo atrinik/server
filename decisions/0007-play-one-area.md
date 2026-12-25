@@ -540,7 +540,7 @@ fit together. An item made at random gets the line of its picture.
   hands would mean a new figure, and new pictures for everybody in sight, with many shots.
 - **Of two parts at one place** the browser draws the first. So the server sends a cloak before armour and leg armour before
   boots, as the content's `docs/FIGURES.md` says.
-- **Of several talismans** that are worn at once one part is told, and that of a magical one first. An item gives at most two parts, which the content checks. Whatever
+- **Of several talismans** that are worn at once one part is told, in a fixed order: flames, frost, sparks, gleam, no magic. An item gives at most two parts, which the content checks. Whatever
   still goes beyond 20 parts is left out. It never ends a connection.
 - **What a browser does not know** it leaves out, and draws plain clothes there, as where nothing is
   worn. These, skin and hair follow from the character's name, by a rule in the content, until players can choose them. The
@@ -597,10 +597,9 @@ Worked out and measured on 2026-12-25 with messages of this form, not yet in the
 - **A new limit is needed.** Today one update can have 200 newcomers. With figures these could be 276 KB, but a message may have 64 KiB,
   and only 256 KiB may wait for a player. So newcomers, items on the ground and changed figures share 32 KiB in one update, by their real size, and the rest
   follow in the next ticks. All else in `Sight` needs less than 24 KiB with the limits it has. 500 people of 360 bytes then take 6 ticks, 0.3 seconds.
-- **Slow connections.** Once 64 KiB wait for a player, the server holds back newcomers and changed figures until less waits. So a
-  crowd appears more slowly there, instead of ending the connection again and again.
-- **In the tick**, each pair that sees each other costs one more comparison of two numbers. G3 measures it as before, 500 players in one place and all with
-  full gear, with and without changing it. The goal stays 99 of 100 ticks below 10 ms.
+- **Slow connections.** Once 64 KiB wait for a player, the server holds back new players, items on the ground and changed figures until less waits. So a
+  crowd appears more slowly there, instead of ending the connection again and again. Creatures are never held back, because they have no figure and can attack, and
+  in each update they come before the players.
 
 ### Dyes
 
@@ -611,7 +610,8 @@ Worked out and measured on 2026-12-25 with messages of this form, not yet in the
   places. The content's check watches over it from G5 on.
 - A missing or unknown dye means the colour of the look, and is kept. So does one with a number that the look does not have.
 - Items with different dyes are not equal and do not form one stack. So that a player knows why, each item in a list or a chest, and what
-  one learns by looking closer, names its dyes. That is true of items that are not identified, too, because dyes can be seen. G2 adds the field.
+  one learns by looking closer, names its dyes. That is true of items that are not identified, too, because dyes can be seen. G2 adds the field, which
+  belongs to `FEATURE_FIGURES`. An item on the ground has its ordinary picture, so its dyes show when one opens what lies there.
 - Barter never takes a dyed item, as it takes no magical one.
 - Until dyes can be found (G5), nothing has any. G3 already reads and shows them.
 
@@ -627,9 +627,10 @@ loses nothing. G3 tests this with a dyed item.
 
 - **That somebody wears a special item, and at times which.** In the converted world 157 different looks show 220 pictures of items; 55 more pictures show nothing. 21 of the looks belong to
   special items alone, 43 items in all. For 14 of these the look tells exactly which one it is, such as Drula's Gloves. The owner decided that they may show.
-- **What the content says about such an item**, because the content is public: its usual numbers, and the level that it needs. So the character has at least
+- **Which ordinary item somebody wears, for many.** The server never sends a name, but for 127 of the 157 looks only one picture comes into question, and the
+  content is public. 94 ordinary items have a look of their own, such as crystal mail.
+- **What the content says about a recognised item**: its name, its usual numbers, and the level that it needs. So the character has at least
   this level. What differs from the usual stays unknown.
-- **Which picture an ordinary item has.** For 127 of the 157 looks only one comes into question.
 - **That somebody died** within the last 5 minutes of playing, from the weakness.
 - **That an item was just identified**, when its look changes. Nothing shows by whom.
 - **That something not identified is worth identifying**, by wearing it. Prices of traders do not change with that.
@@ -923,8 +924,8 @@ Someone with a changed client can see everything the server has sent.
 | They could learn | They cannot learn |
 | --- | --- |
 | Of a creature in sight: look, name, health in steps of 5 %, whether it is easy or deadly for them, its conditions. From that and their own hits, roughly its health | Its level, protections, what it carries, whom it is after |
-| Of a player in sight: look, name, health in steps of 5 %, conditions, how worn gear and its dyes look, and that it is magical, by fire, cold or lightning if it does such harm | Login name, level, money, quests; which items they have, their names, numbers, strength and curses; how long a condition still lasts and whose work it is |
-| Which special item somebody wears, if it looks like no other and is identified, and with it what the public content says: its usual numbers, and the least level of whoever wears it | How this one differs from the usual |
+| Of a player in sight: look, name, health in steps of 5 %, conditions, how worn gear and its dyes look, and that it is magical, by fire, cold or lightning if it does such harm | Login name, exact level, money, quests; what they carry, and of what they wear quality, strength and curses; how long a condition still lasts and whose work it is |
+| Which item somebody wears, if its look is like no other, and with it what the public content says: its name, its usual numbers, and the least level of whoever wears it. Of a special item only once it is identified | Which one it is where several look the same, and how it differs from the usual |
 | How much they hit for, and what hits them | How much others hit for |
 | That there is a corpse, and whether it opens for them | What is in it before it is open, and who else may open it |
 | The answers they can give now | Answers that are hidden from them, and why |
