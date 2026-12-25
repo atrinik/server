@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	playv1alpha1 "github.com/atrinik/protocol/gen/go/atrinik/play/v1alpha1"
 	"github.com/atrinik/server/internal/accounts"
 	"github.com/atrinik/server/internal/certificate"
 	"github.com/atrinik/server/internal/game"
@@ -418,5 +419,51 @@ func TestItemsStayWithTheirOwner(t *testing.T) {
 	if strings.Contains(again, "helmet") || !strings.Contains(again, "You carry 4 copper") || !strings.Contains(again, "5 apples") ||
 		!strings.Contains(again, "sword (") || strings.Count(again, "worn: ") != 1 {
 		t.Fatal(again)
+	}
+}
+
+// What is carried comes after what is in sight. Whoever asks in between gets
+// all of it, and not what a client without it knows.
+func TestItemsAreShownOnceAllAreTold(t *testing.T) {
+	t.Parallel()
+	inventory := func(isStart, hasMore bool, id uint32, name string) *playv1alpha1.ServerMessage {
+		return &playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Inventory{Inventory: &playv1alpha1.Inventory{
+			IsStart: isStart, HasMore: hasMore, Items: []*playv1alpha1.Item{{Id: id, Name: name, Count: 1}},
+		}}}
+	}
+	var output bytes.Buffer
+	client := &client{output: &output, ended: make(chan struct{})}
+	client.news = make(chan struct{}, 1)
+	client.forget()
+	client.carried, client.serverHasItems, client.arrived = make(map[uint32]*playv1alpha1.Item), true, &playv1alpha1.Arrived{}
+	shown := make(chan error, 1)
+	show := func() {
+		_, err := client.handle([]string{"items"})
+		shown <- err
+	}
+	isWaiting := func() {
+		t.Helper()
+		select {
+		case err := <-shown:
+			t.Fatal("not all is told yet:", output.String(), err)
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+	go show()
+	isWaiting()
+	client.hear(inventory(true, true, 1, "sword"))
+	isWaiting()
+	client.hear(inventory(false, false, 2, "helmet"))
+	if err := <-shown; err != nil || !strings.Contains(output.String(), "2 items") {
+		t.Fatal(output.String(), err)
+	}
+	// The next character has a list of its own.
+	client.hear(&playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Characters{Characters: &playv1alpha1.Characters{}}})
+	client.arrived = &playv1alpha1.Arrived{}
+	go show()
+	isWaiting()
+	close(client.ended)
+	if err := <-shown; !errors.Is(err, errBroke) {
+		t.Fatal(err)
 	}
 }

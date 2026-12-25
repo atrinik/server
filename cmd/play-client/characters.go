@@ -155,7 +155,7 @@ func (client *client) hearChoice(message *playv1alpha1.ServerMessage) {
 	switch kind := message.GetMessage().(type) {
 	case *playv1alpha1.ServerMessage_Characters:
 		client.list = kind.Characters
-		client.arrived, client.place, client.waiting = nil, nil, nil
+		client.arrived, client.place, client.waiting, client.isWhole = nil, nil, nil, false
 		client.clear()
 	case *playv1alpha1.ServerMessage_Refused:
 		client.refused = kind.Refused
