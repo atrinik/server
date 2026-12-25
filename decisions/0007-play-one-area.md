@@ -435,7 +435,8 @@ less than 4 cores. The range is over the three runs.
 | Standing where creatures appear, and fighting (`-fights`) | | 3.7–3.8 ms, 4.6–5.3 ms |
 
 - Fighting itself takes 0.1 to 0.3 ms of a tick. In the runs with fights, 47 creatures and 15 players died in 20 seconds each.
-- 99 of 100 ticks stay below 10 ms, except in the crowd, which missed that before as well. The crowd differs so much from run to
+- 99 of 100 ticks stay below 10 ms, except in the crowd. There the server from before S4 missed it as well, though it
+  had kept it when S3 was measured, so the computer was slower this time. The crowd differs so much from run to
   run that its better numbers now mean nothing.
 - New levels and deaths save early: 14 times in 20 seconds instead of 2. No save took longer than 8.3 ms there, beside the ticks.
 
