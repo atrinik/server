@@ -20,11 +20,11 @@ func TestMain(m *testing.M) {
 
 func TestMeasure(t *testing.T) {
 	t.Parallel()
-	for _, crowd := range []string{"-crowd=true", "-crowd=false"} {
-		t.Run(crowd, func(t *testing.T) {
+	for name, arguments := range map[string][]string{"crowd": {"-crowd"}, "free": nil, "items": {"-crowd", "-items"}} {
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			var output, problems strings.Builder
-			err := run(t.Context(), []string{"-pack", "../../internal/world/testdata/town.twpack", "-players", "5", "-time", "1s", crowd}, &output, &problems)
+			err := run(t.Context(), append([]string{"-pack", "../../internal/world/testdata/items.twpack", "-players", "5", "-time", "1s"}, arguments...), &output, &problems)
 			if err != nil {
 				t.Fatal(err, problems.String())
 			}
@@ -35,6 +35,9 @@ func TestMeasure(t *testing.T) {
 			}
 			if strings.Contains(output.String(), " 0.0 kB/s") {
 				t.Error("nobody was told anything:", output.String())
+			}
+			if name == "items" && (!strings.Contains(output.String(), "requests about items") || strings.Contains(output.String(), ": 0 done")) {
+				t.Error("nobody has taken or dropped anything:", output.String())
 			}
 		})
 	}

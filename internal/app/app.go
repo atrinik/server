@@ -111,17 +111,28 @@ func (application *App) SetReady(what string) { application.health.SetReady(true
 // Ticked records one tick of the game and how long its parts took.
 func (application *App) Ticked(ticked game.Ticked) {
 	application.health.Tick(time.Now())
-	for part, took := range map[string]time.Duration{"walking": ticked.Walking, "creatures": ticked.Creatures,
+	for part, took := range map[string]time.Duration{"walking": ticked.Walking, "creatures": ticked.Creatures, "items": ticked.Items,
 		"paths": ticked.Paths, "telling": ticked.Telling, "saving": ticked.Saving, "all": ticked.All()} {
 		_ = application.metrics.Observe("atrinik_tick_seconds", took.Seconds(), map[string]string{"part": part})
 	}
 	for kind, count := range map[string]int{"calm": ticked.Awake - ticked.Hunting, "hunting": ticked.Hunting} {
 		_ = application.metrics.SetGauge("atrinik_creatures_awake", uint64(count), map[string]string{"kind": kind})
 	}
+	_ = application.metrics.SetGauge("atrinik_dropped_items", uint64(ticked.Dropped), nil)
+	if ticked.Early > 0 {
+		_ = application.metrics.AddCounter("atrinik_limits_reached_total", uint64(ticked.Early), map[string]string{"limit": "dropped-items"})
+	}
 	for name, count := range map[string]int{"atrinik_path_searches_total": ticked.Searches, "atrinik_path_places_total": ticked.Places,
 		"atrinik_path_searches_waited_total": ticked.Waited} {
 		_ = application.metrics.AddCounter(name, uint64(count), nil)
 	}
+}
+
+// Unknown records items that a character has and the world does not know.
+func (application *App) Unknown(count int) {
+	_ = application.metrics.AddCounter("atrinik_unknown_items_total", uint64(count), nil)
+	application.logger.Event(context.Background(), slog.LevelWarn, "content", "items.unknown",
+		"a character has items that this world does not know; they are kept, but cannot be used")
 }
 
 // Saved records one try to save characters.

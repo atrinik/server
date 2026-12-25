@@ -11,6 +11,7 @@ import (
 	"time"
 
 	saved "github.com/atrinik/server/internal/character"
+	"github.com/atrinik/server/internal/items"
 	"github.com/atrinik/server/internal/saving"
 	"github.com/atrinik/server/internal/session"
 	"github.com/atrinik/server/internal/world"
@@ -44,6 +45,9 @@ type Options struct {
 	// Save gets the characters that have changed, all as they are at the end of
 	// the same tick. It must not wait. Without it nothing is saved.
 	Save func([]saving.Saved)
+	// Unknown is called with how many stacks of a character the world does not
+	// know any more. They are kept.
+	Unknown func(count int)
 	// Ticked is called after each tick. It must not wait.
 	Ticked func(Ticked)
 	// Panicked is called from a deferred function while a mistake is being
@@ -53,20 +57,25 @@ type Options struct {
 
 // Ticked says how long the parts of a tick took, and what creatures did in it.
 type Ticked struct {
-	Walking, Creatures, Telling, Saving time.Duration
+	Walking, Creatures, Items, Telling, Saving time.Duration
 	// Effort has the time for finding ways, which is not part of Creatures.
 	Effort
+	// Dropped is how many stacks lie on the ground for a while, and Early how
+	// many of them have vanished before their time, because there were too many.
+	Dropped, Early int
 }
 
 // All is how long the whole tick took.
 func (ticked *Ticked) All() time.Duration {
-	return ticked.Walking + ticked.Creatures + ticked.Paths + ticked.Telling + ticked.Saving
+	return ticked.Walking + ticked.Creatures + ticked.Paths + ticked.Items + ticked.Telling + ticked.Saving
 }
 
 // Game is the world and everybody in it.
 type Game struct {
 	options Options
-	walker  walk.Walker
+	// walkers and speeds are for each slowness.
+	walkers [items.SlowSteps + 1]walk.Walker
+	speeds  [items.SlowSteps + 1]float64
 	pusher  walk.Walker // for those who stand too close together
 
 	mu       sync.Mutex
@@ -91,6 +100,7 @@ type Game struct {
 
 	// dens has the places of creatures by area, and awake those where
 	// somebody is near, by number.
+	piles   piles
 	dens    map[area][]*den
 	awake   []*den
 	gaits   map[float64]*gait
@@ -119,16 +129,19 @@ type Game struct {
 
 // New creates a game with nobody in it.
 func New(options Options) *Game {
-	walker, err := walk.New(walk.Body{Radius: BodyRadius, Speed: StepTiles, MaxClimb: MaximumStep})
+	pusher, err := walk.New(walk.Body{Radius: BodyRadius, Speed: apartStep, MaxClimb: MaximumStep})
 	if err != nil {
 		panic(err) // The values are written above.
 	}
-	pusher, err := walk.New(walk.Body{Radius: BodyRadius, Speed: apartStep, MaxClimb: MaximumStep})
-	if err != nil {
-		panic(err)
-	}
-	game := &Game{options: options, walker: walker, pusher: pusher, mostOthers: 200, areas: make(map[area][]*character), doors: make(map[*world.Spot]uint32), mostTiles: 512,
+	game := &Game{options: options, pusher: pusher, mostOthers: 200, areas: make(map[area][]*character), doors: make(map[*world.Spot]uint32), mostTiles: 512,
 		dens: make(map[area][]*den), gaits: make(map[float64]*gait), lookers: min(runtime.GOMAXPROCS(0), mostLookers)}
+	for slow := range game.walkers {
+		game.speeds[slow] = StepTiles * (1 - float64(slow)/(2*items.SlowSteps))
+		if game.walkers[slow], err = walk.New(walk.Body{Radius: BodyRadius, Speed: game.speeds[slow], MaxClimb: MaximumStep}); err != nil {
+			panic(err)
+		}
+	}
+	game.furnish()
 	game.populate(options.World.Spawns())
 	return game
 }
@@ -190,6 +203,8 @@ func (game *Game) Tick() {
 	}
 	game.closeDoors()
 	stood := time.Now()
+	game.handle()
+	handled := time.Now()
 	game.look()
 	for _, character := range game.characters {
 		if character.visit != nil {
@@ -204,12 +219,20 @@ func (game *Game) Tick() {
 			character.visit.signal()
 		}
 	}
+	game.piles.changed = game.piles.changed[:0]
+	for _, character := range game.characters {
+		if character.broken {
+			game.rescue(character)
+		}
+	}
 	game.characters = slices.DeleteFunc(game.characters, func(character *character) bool { return character.broken })
 	told := time.Now()
 	game.save()
 	if game.options.Ticked != nil {
 		game.options.Ticked(Ticked{Walking: walked.Sub(start) + stood.Sub(lived), Creatures: lived.Sub(walked) - game.effort.Paths,
-			Telling: told.Sub(stood), Saving: time.Since(told), Effort: game.effort})
+			Items: handled.Sub(stood), Telling: told.Sub(handled), Saving: time.Since(told), Effort: game.effort,
+			Dropped: game.piles.dropped, Early: game.piles.early})
+		game.piles.early = 0
 	}
 }
 
@@ -261,15 +284,36 @@ type Entry struct {
 	// nil if the character must still be in the world. Whoever is there goes on
 	// as they are now.
 	State *saved.State
-	// LastStep, Arrivals and Things are the highest numbers that the connection
-	// has used so far, for steps, for Arrived and for things.
-	LastStep, Arrivals, Things uint32
+	// Strength is that of the character without items, and StartingItems the
+	// treasure list for one that never had any.
+	Strength      int64
+	StartingItems string
+	// SeesItems and KnowsSpeed say whether the page knows about items, and that
+	// the speed can change.
+	SeesItems, KnowsSpeed bool
+	// LastStep, Arrivals, Things and Items are the highest numbers that the
+	// connection has used so far, for steps, for Arrived, for things and for
+	// items.
+	LastStep, Arrivals, Things, Items uint32
+
+	carried *items.Carried
 }
 
 // Enter shows the world to a connection.
 func (game *Game) Enter(entry Entry) *Visit {
 	visit := newVisit()
 	visit.received = entry.LastStep
+	if entry.State != nil {
+		// That can be a lot, so the loop does not do it.
+		var money int64
+		if entry.State.Self != nil {
+			money = entry.State.Self.Money
+		}
+		entry.carried = items.Bring(game.options.World.Items(), entry.State.Items, money, entry.Strength)
+		if count := entry.carried.Unusable(); count > 0 && game.options.Unknown != nil {
+			game.options.Unknown(count)
+		}
+	}
 	game.later(func() {
 		current := game.find(entry.ID)
 		if current == nil {
@@ -289,6 +333,9 @@ func (game *Game) Enter(entry Entry) *Visit {
 		}
 		current.visit, current.seat, current.use = visit, entry.Seat, nil
 		current.view = view{arrives: true, arrival: entry.Arrivals, lastID: entry.Things}
+		current.holding = holding{last: entry.Items}
+		current.seesItems, current.knowsSpeed = entry.SeesItems, entry.KnowsSpeed
+		current.settleSpeed()
 		current.lastStep = entry.LastStep
 		current.mustSave, game.mustSave = true, true
 	})

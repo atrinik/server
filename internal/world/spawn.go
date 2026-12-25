@@ -47,7 +47,7 @@ type Creature struct {
 	OpensDoors  bool
 }
 
-// Look is what a creature or a player looks like, by the names in the art. The
+// Look is what a creature, a player or a chest looks like, by the names in the art. The
 // Name of a player's is empty, because each player has one of their own.
 type Look struct{ Name, Image, Animation string }
 
@@ -141,7 +141,7 @@ func (surveyor *surveyor) look(look Look) (uint16, error) {
 		return number, nil
 	}
 	if max(len(look.Name), len(look.Image), len(look.Animation)) > play.MaximumTextBytes || len(look.Name)+len(look.Image)+len(look.Animation) > MostLookBytes {
-		return 0, errors.New("the name or picture of a creature or player is longer than browsers can be told")
+		return 0, errors.New("the name or picture of a creature, player or chest is longer than browsers can be told")
 	}
 	number := len(surveyor.world.looks)
 	if number > 1<<16-1 {

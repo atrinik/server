@@ -14,11 +14,12 @@ func (connection *connection) tell() *ending {
 	updates, err := connection.visit.Take()
 	connection.server.dropped.Add(uint64(connection.visit.TakeDropped()))
 	for index := range updates {
+		if connection.visit == nil {
+			return nil // The player has left after an answer.
+		}
 		if end := connection.sendUpdate(&updates[index]); end != nil {
 			return end
 		}
-		connection.known.add(&updates[index])
-		connection.isThere = connection.isThere || updates[index].Arrived != nil
 	}
 	switch {
 	case err == nil:
@@ -43,10 +44,16 @@ func (connection *connection) sendUpdate(update *game.Update) *ending {
 	if listed > 0 {
 		connection.server.count("atrinik_pieces_listed_total", listed)
 	}
+	connection.known.add(update)
+	connection.isThere = connection.isThere || update.Arrived != nil
 	for _, message := range messages(update, connection.server.options.World) {
 		if end := connection.send(message); end != nil {
 			return end
 		}
+	}
+	if update.Answer != nil {
+		// Nothing about items comes after it, so the positions can be sooner.
+		return connection.sendAnswer(update.Answer)
 	}
 	return nil
 }
@@ -64,7 +71,7 @@ func messages(update *game.Update, places *world.World) []*playv1alpha1.ServerMe
 			Tick: update.Tick, Arrival: arrived.Self.Arrival, Plane: arrived.Self.Position.Plane, ChunkTiles: world.ChunkTiles,
 			OwnId: arrived.Own, Self: self(&arrived.Self),
 			Walking: &playv1alpha1.Walking{
-				Radius: game.BodyRadius, Speed: game.StepTiles, MaxClimb: game.MaximumStep, ThingRadius: uint32(walk.Units(game.ThingRadius)),
+				Radius: game.BodyRadius, Speed: arrived.Speed, MaxClimb: game.MaximumStep, ThingRadius: uint32(walk.Units(game.ThingRadius)),
 			},
 		}}})
 	}
@@ -85,6 +92,7 @@ func messages(update *game.Update, places *world.World) []*playv1alpha1.ServerMe
 	if update.Sight != nil {
 		messages = append(messages, &playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Sight{Sight: sight(update.Tick, update.Sight, places)}})
 	}
+	messages = append(messages, itemMessages(update)...)
 	moved, isFirst := others(update.Moved), true
 	for ; isFirst && update.Self != nil || len(moved) > 0; isFirst = false {
 		count := min(len(moved), mostMoved)
@@ -145,6 +153,17 @@ func sight(tick uint32, sight *game.Sight, places *world.World) *playv1alpha1.Si
 			thing.Kind, thing.Name = playv1alpha1.Thing_KIND_PLAYER, other.Name
 		}
 		message.Things = append(message.Things, thing)
+	}
+	for _, one := range sight.Things {
+		look := world.Look{Name: one.Name, Image: one.Image, Animation: one.Animation}
+		if one.Kind != game.LooseItem {
+			look = places.Look(one.Look)
+		}
+		message.Things = append(message.Things, &playv1alpha1.Thing{Id: one.ID, Kind: pileKinds[one.Kind], Position: point(one.Position), Facing: uint32(one.Facing),
+			Name: look.Name, Image: look.Image, Animation: look.Animation, Opens: true, Count: one.Count, Others: one.Others})
+	}
+	if speed := sight.Speed; speed != nil {
+		message.Speed = &playv1alpha1.SpeedChange{FromStep: speed.From, Speed: speed.Speed}
 	}
 	message.Moved = append(message.Moved, others(sight.Moved)...)
 	for _, state := range sight.Tiles {

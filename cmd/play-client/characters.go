@@ -21,6 +21,8 @@ type choice struct {
 	news chan struct{}
 	// serverHasList: the server has one, and the client asked for it.
 	serverHasList bool
+	// serverHasItems: the same for items.
+	serverHasItems bool
 }
 
 var genders = map[playv1alpha1.Look_Gender]string{playv1alpha1.Look_GENDER_MALE: " male", playv1alpha1.Look_GENDER_FEMALE: " female"}

@@ -44,10 +44,14 @@ type Visit struct {
 	received uint32 // the newest step that has come
 	asked    bool   // steps have come since the last answer
 	wish     *wish
-	updates  []Update
-	waiting  int // bytes, about
-	dropped  int // positions, since the last TakeDropped
-	err      error
+	requests []Request
+	// isAnswering: the game has answered a request, and the player does not have
+	// the answer yet.
+	isAnswering bool
+	updates     []Update
+	waiting     int // bytes, about
+	dropped     int // positions, since the last TakeDropped
+	err         error
 }
 
 func newVisit() *Visit { return &Visit{wake: make(chan struct{}, 1)} }
@@ -99,6 +103,13 @@ func (visit *Visit) TakeDropped() int {
 	dropped := visit.dropped
 	visit.dropped = 0
 	return dropped
+}
+
+// newest is the number of the newest step that has come.
+func (visit *Visit) newest() uint32 {
+	visit.mu.Lock()
+	defer visit.mu.Unlock()
+	return visit.received
 }
 
 func (visit *Visit) takeWish() *wish {

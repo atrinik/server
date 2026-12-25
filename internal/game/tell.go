@@ -27,6 +27,13 @@ type Update struct {
 	Chunks []world.Chunk
 	Place  *world.Place
 	Sight  *Sight
+	// Inventory is what has changed about what the player has. Closed is the
+	// number of what is not open any more, or 0, and Contents what has changed
+	// in what is open now.
+	Inventory *Inventory
+	Closed    uint32
+	Contents  *Contents
+	Answer    *Answer
 	// Self is where the player's character is.
 	Self *Self
 	// Moved is where others are who have moved.
@@ -40,6 +47,8 @@ type Arrived struct {
 	Self Self
 	// Own is the number of the player's character.
 	Own uint32
+	// Speed is in tiles a step.
+	Speed float64
 }
 
 // Self is where the player's character is, and after which step.
@@ -63,6 +72,10 @@ type Sight struct {
 	// Tiles are doors, tiles that stop this player, and exits that take players
 	// along.
 	Tiles []TileState
+	// Things are chests and items that are new or have changed.
+	Things []Thing
+	// Speed is there if it changes.
+	Speed *SpeedChange
 }
 
 // Own is the player's character.
@@ -87,7 +100,8 @@ type TileState struct {
 }
 
 func (update *Update) isEmpty() bool {
-	return update.Arrived == nil && len(update.Chunks) == 0 && update.Place == nil && update.Sight == nil && !update.hasPositions()
+	return update.Arrived == nil && len(update.Chunks) == 0 && update.Place == nil && update.Sight == nil &&
+		update.Inventory == nil && update.Closed == 0 && update.Contents == nil && update.Answer == nil && !update.hasPositions()
 }
 
 func (update *Update) hasPositions() bool { return update.Self != nil || len(update.Moved) > 0 }
@@ -107,7 +121,12 @@ func (update *Update) size() int {
 	}
 	if update.Sight != nil {
 		// Whoever is new comes with names.
-		bytes += 32 + 20*len(update.Sight.Tiles) + 96*len(update.Sight.Others) + 32*len(update.Sight.Moved) + 4*len(update.Sight.Gone)
+		bytes += 32 + 20*len(update.Sight.Tiles) + 96*len(update.Sight.Others) + 32*len(update.Sight.Moved) + 4*len(update.Sight.Gone) + 96*len(update.Sight.Things)
+	}
+	// A player gets a whole list, or many items at once, only for an answer, and
+	// there is only one answer at a time.
+	if update.Contents != nil && update.Answer == nil {
+		bytes += 32 + 96*len(update.Contents.Items) + 4*len(update.Contents.Gone)
 	}
 	if update.Arrived != nil || update.Place != nil {
 		bytes += 256
@@ -132,6 +151,16 @@ type view struct {
 	hasMore bool
 
 	others []other // by number
+
+	// piles are those in sight, by the number of the pile. morePiles: there are
+	// more to tell of. All were looked at from pilesFrom, with pilesRooms rooms
+	// found.
+	piles      []shownPile
+	pilesFrom  Tile
+	pilesRooms int
+	morePiles  bool
+	open       *opened
+	closed     uint32 // the thing that was closed, until the player knows
 }
 
 // tell says what has changed for a player since the last tick.
@@ -141,7 +170,8 @@ func (game *Game) tell(character *character) {
 	if view.arrives {
 		*view = viewAfter(view)
 		view.told = position
-		update.Arrived = &Arrived{Self: character.self(), Own: view.own}
+		character.settleSpeed()
+		update.Arrived = &Arrived{Self: character.self(), Own: view.own, Speed: game.speeds[character.slow]}
 		update.sight().Own = &Own{ID: view.own, New: true, Position: position, Facing: character.facing, Name: character.name, Look: character.look}
 	}
 	corner := position
@@ -170,6 +200,14 @@ func (game *Game) tell(character *character) {
 		view.told = position
 	}
 	game.tellOthers(character, &update)
+	game.tellPiles(character, &update)
+	if update.Sight != nil {
+		slices.Sort(update.Sight.Gone) // keep searches in it.
+	}
+	if character.newSpeed != nil {
+		update.sight().Speed, character.newSpeed = character.newSpeed, nil
+	}
+	game.tellItems(character, &update)
 	if update.Sight != nil {
 		view.sights++
 	}

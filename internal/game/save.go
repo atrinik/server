@@ -45,12 +45,12 @@ func (game *Game) save() {
 func (game *Game) copyOf(character *character) saving.Saved {
 	at := saved.Place(character.position())
 	self := character.state.Self
-	if self == nil || self.At != at || self.Facing != character.facing || character.unsavedRooms > 0 {
+	if self == nil || self.At != at || self.Facing != character.facing || character.unsavedRooms > 0 || self.Money != character.carried.Money {
 		now := saved.Self{}
 		if self != nil {
 			now = *self
 		}
-		now.At, now.Facing = at, character.facing
+		now.At, now.Facing, now.Money = at, character.facing, character.carried.Money
 		for _, room := range character.found[len(character.found)-character.unsavedRooms:] {
 			// Nobody who has the shorter list sees what is added to it.
 			now.Rooms = append(now.Rooms, game.options.World.RoomTile(room))
@@ -58,7 +58,25 @@ func (game *Game) copyOf(character *character) saving.Saved {
 		character.unsavedRooms = 0
 		character.state.Self = &now
 	}
+	if character.savedItems != character.carried {
+		character.state.Items = character.carried.Saved()
+		character.savedItems = character.carried
+	}
 	return saving.Saved{ID: character.id, State: character.state, Changed: character.state.Changed(&character.saved)}
+}
+
+// rescue saves a character with which there was a mistake: as it was, but with
+// what it has now. Otherwise what it has given away since would be there twice,
+// and what it was given would be lost.
+func (game *Game) rescue(character *character) {
+	if character.saved.Self == nil {
+		return // It has just come and has done nothing yet.
+	}
+	state, self := character.saved, *character.saved.Self
+	self.Money = character.carried.Money
+	state.Self, state.Items = &self, character.carried.Saved()
+	game.gone = append(game.gone, saving.Saved{ID: character.id, State: state, Changed: state.Changed(&character.saved)})
+	game.mustSave = true
 }
 
 // bring makes a character of what was saved. If nobody can stand any more where
@@ -80,6 +98,7 @@ func (game *Game) bring(entry *Entry) *character {
 	x, y := at.Tile()
 	made.plane, made.level = at.Plane, at.Level
 	made.at = walk.Position{X: int64(at.X), Y: int64(at.Y), Z: game.options.World.Level(at.Plane, at.Level).Cell(x, y).Height}
+	game.carry(made, entry)
 	return made
 }
 

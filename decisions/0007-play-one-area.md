@@ -190,6 +190,53 @@ read, light), and look at the details. Reach is 1.5 tiles, with nothing in betwe
   says only what everyone sees. Merchants buy such an item at the price of its plain
   definition.
 
+**As built in S3.** What the text above leaves open, or says otherwise:
+
+- The limit is 5 kg for each point of strength. Beyond it a character gets slower in ten even
+  steps. The browser is told from which step on, so that both walk alike.
+- Items that weigh nothing, quest items and money always go in.
+- Everybody is level 1 until S4, so what needs a higher level cannot be worn yet.
+- An item that is not identified is its plain kind to its owner: no magic, no quality, no text.
+  A cursed one can be put on, but not taken off. Only trying that shows the curse.
+- A two-handed weapon and a shield push each other off. A lamp is lit exactly while it is worn as
+  the light. It burns down, and oil refills it.
+- The world's artifacts are used as they are. Treasure lists that ask for a magical bonus give one to weapons
+  and clothing only, of which one in twenty is negative and cursed. Potions, scrolls and jewellery get a real effect of
+  the world instead. Wands, rods and spell books that name no spell are left out until S7.
+- **A chest is not storage.** An hour after the last change it is filled as new, once nobody
+  looks into it. It holds at most 100 stacks and the weight that the world says. Items that belong to the
+  world come back an hour after they were taken.
+- What the world marks as impossible to pick up is shown in a chest and can be looked at, but not
+  taken. In the converted world that is most of what chests hold, above all the books in libraries.
+  Reading them there needs a change of the protocol, because only what one carries can be used.
+- A chest whose content depends on an event or quest is locked until S6. A key opens a chest
+  while it is carried, and is kept. A trap goes off once and does nothing until S4.
+- Quest items, and those that the world lets vanish, are gone when dropped. Nothing can be dropped in a
+  secret passage, because it would show where that is, and what the world has there is not shown.
+- At most 500 stacks lie on a tile and 20,000 in the world. Beyond that the oldest go early, which is counted.
+- Food is eaten without effect until S4. Potions and scrolls cannot be used until S7. Locked doors
+  do not open with keys yet.
+- New characters get the starting items of their look, identified and with the clothes on. Characters from before S3 get
+  them once.
+- Nothing is ever there twice: a save has all characters at the end of the same tick, and what
+  lies in the world is never saved. So a crash can take back a trade, but for both sides. What lay on the
+  ground is lost. Tested with 18 killed servers while two players handed things to each other,
+  and with a full disk.
+
+**Measured** on 2026-12-24 with `cmd/play-load`, 500 players in the converted world, saving on, the
+servers before and after S3 in turns. Three runs of 20 seconds each count. A rule set beforehand left out
+three more, in which other programs used more than 4 of the computer's 28 processor cores.
+
+| 500 players | Before S3: half within, 99 of 100 within | Now |
+| --- | --- | --- |
+| Walking around | 3.4 to 3.5 ms, 6.1 to 8.9 ms | 3.5 to 3.7 ms, 6.1 to 8.4 ms |
+| All on one spot | 5.3 to 5.6 ms, 7.3 to 7.8 ms | 5.7 to 5.9 ms, 7.5 to 8.8 ms |
+| All on one spot, each taking or dropping something twice a second | | 7.8 to 8.3 ms, 10.6 to 12.0 ms |
+
+The last row is slightly over the 10 ms, but far below the 50 ms that a tick has. Nearly 800 things a second changed
+hands there, and most of the time goes into telling everybody. Moving the items themselves took at most
+0.3 ms in 99 of 100 ticks.
+
 ## Creatures
 
 **Where they come from.** The 82 spawn points on the first level of the sewers, and all

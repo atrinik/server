@@ -353,7 +353,7 @@ func TestFreeSight(t *testing.T) {
 			one.at.X, one.at.Y = one.at.X&^(unit-1), two.at.Y&^(unit-1) // along the edges of tiles
 		}
 		want := sight.Clear(game.gridOf("overworld"), sight.Point{Layer: one.level, X: one.at.X, Y: one.at.Y}, sight.Point{Layer: two.level, X: two.at.X, Y: two.at.Y})
-		if grid.isFree(one, two) != want {
+		if grid.isFree(one.level, one.at, two.level, two.at) != want {
 			t.Fatal(one.position(), two.position(), !want)
 		}
 		if want {

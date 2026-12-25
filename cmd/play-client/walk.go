@@ -44,6 +44,7 @@ type picture struct {
 	arrived *playv1alpha1.Arrived
 	place   *playv1alpha1.Place
 	walker  walk.Walker
+	speeds  []speed                 // that begin later
 	chunks  map[tile][]twpiece.Name // by level and chunk
 	tiles   map[tile]*playv1alpha1.Tile
 	// opened has the doors that a step has opened which the server has not
@@ -100,9 +101,11 @@ func (client *client) hear(message *playv1alpha1.ServerMessage) {
 		}
 	}()
 	client.hearChoice(message)
+	client.hearItems(message)
 	switch kind := message.GetMessage().(type) {
 	case *playv1alpha1.ServerMessage_Arrived:
 		client.clear()
+		client.lying, client.contents, client.open, client.speeds = make(map[uint32]*playv1alpha1.Thing), make(map[uint32]*playv1alpha1.Item), 0, nil
 		client.last = max(client.last, kind.Arrived.GetSelf().GetLastStep())
 		client.arrived = kind.Arrived
 		rule := kind.Arrived.GetWalking()
@@ -130,8 +133,18 @@ func (client *client) hear(message *playv1alpha1.ServerMessage) {
 		for _, told := range kind.Sight.GetTiles() {
 			client.tiles[tile{told.GetLevel(), int64(told.GetX()), int64(told.GetY())}] = told
 		}
+		if change := kind.Sight.GetSpeed(); change != nil {
+			rule := client.arrived.GetWalking()
+			walker, _ := walk.New(walk.Body{Radius: rule.GetRadius(), Speed: change.GetSpeed(), MaxClimb: rule.GetMaxClimb()})
+			client.speeds = append(client.speeds, speed{change.GetFromStep(), walker})
+			fmt.Fprintf(client.output, "You walk %.2f tiles with each step now.\n", change.GetSpeed())
+		}
 		tick := kind.Sight.GetTick()
 		for _, thing := range kind.Sight.GetThings() {
+			if kind := thing.GetKind(); kind == playv1alpha1.Thing_KIND_ITEM || kind == playv1alpha1.Thing_KIND_CHEST || kind == playv1alpha1.Thing_KIND_CORPSE {
+				client.lying[thing.GetId()] = thing
+				continue
+			}
 			client.heard[thing.GetId()] = tick
 			if thing.GetId() != client.arrived.GetOwnId() {
 				client.others[thing.GetId()] = spotOf(thing.GetPosition())
@@ -140,6 +153,7 @@ func (client *client) hear(message *playv1alpha1.ServerMessage) {
 			}
 		}
 		for _, id := range kind.Sight.GetGone() {
+			delete(client.lying, id)
 			if _, isKnown := client.others[id]; isKnown {
 				client.report(id, "goes, last seen at")
 				delete(client.others, id)
@@ -225,6 +239,9 @@ func (client *client) compare(self *playv1alpha1.Self, isNew bool) {
 		return
 	}
 	client.confirmed = self.GetLastStep()
+	for len(client.speeds) > 0 && client.speeds[0].from <= client.confirmed+1 {
+		client.walker, client.speeds = client.speeds[0].walker, client.speeds[1:]
+	}
 	expected := client.base
 	for len(client.waiting) > 0 && client.waiting[0].number <= client.confirmed {
 		expected = client.waiting[0].after
@@ -254,7 +271,7 @@ func (client *client) moveTo(now, expected spot, isNew bool) {
 
 // foresee makes a step by the shared rule.
 func (client *client) foresee(step *step) {
-	after, touched := client.walker.Step(client, client.at, step.x, step.y)
+	after, touched := client.walkerFor(step.number).Step(client, client.at, step.x, step.y)
 	client.at = after
 	step.after = client.spot
 	for _, at := range touched {

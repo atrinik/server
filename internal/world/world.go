@@ -14,6 +14,7 @@ import (
 
 	"github.com/atrinik/protocol/play"
 	"github.com/atrinik/server/internal/character"
+	"github.com/atrinik/server/internal/items"
 	"github.com/seraphinastudios/tilewright-world/go/twpack"
 	"github.com/seraphinastudios/tilewright-world/go/twpiece"
 	"github.com/seraphinastudios/tilewright-world/go/walk"
@@ -90,6 +91,9 @@ type World struct {
 	planes map[string]Plane
 	places []Place
 	spawns []Spawn
+	items  *items.Catalog
+	chests []Chest
+	loose  []Loose
 	looks  []Look // by number; the first is empty
 	// players are what a player can look like, by name.
 	players []PlayerLook
@@ -170,6 +174,9 @@ func arrange(ctx context.Context, pack *twpack.Pack, rules *twpiece.Rules, cut *
 	surveyor := &surveyor{ctx: ctx, pack: pack, rules: rules, world: world, strings: make(map[uint32]string),
 		definitions: make(map[string]*definition), zones: make(map[levelZone]uint16), placeIndex: make(map[Place]uint16),
 		lookIndex: make(map[Look]uint16), factions: make(map[string]*bool)}
+	if err := surveyor.readItems(); err != nil {
+		return nil, err
+	}
 	if err := surveyor.survey(); err != nil {
 		return nil, err
 	}
