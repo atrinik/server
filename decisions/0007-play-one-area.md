@@ -220,8 +220,22 @@ read, light), and look at the details. Reach is 1.5 tiles, with nothing in betwe
   them once.
 - Nothing is ever there twice: a save has all characters at the end of the same tick, and what
   lies in the world is never saved. So a crash can take back a trade, but for both sides. What lay on the
-  ground is lost. Tested with nine killed servers while two players handed things to each other,
+  ground is lost. Tested with 18 killed servers while two players handed things to each other,
   and with a full disk.
+
+**Measured** on 2026-12-24 with `cmd/play-load`, 500 players in the converted world, saving on, the
+servers before and after S3 in turns. Three runs of 20 seconds each count. A rule set beforehand left out
+three more, in which other programs used more than 4 of the computer's 28 processor cores.
+
+| 500 players | Before S3: half within, 99 of 100 within | Now |
+| --- | --- | --- |
+| Walking around | 3.4 to 3.5 ms, 6.1 to 8.9 ms | 3.5 to 3.7 ms, 6.1 to 8.4 ms |
+| All on one spot | 5.3 to 5.6 ms, 7.3 to 7.8 ms | 5.7 to 5.9 ms, 7.5 to 8.8 ms |
+| All on one spot, each taking or dropping something twice a second | | 7.8 to 8.3 ms, 10.6 to 12.0 ms |
+
+The last row is slightly over the 10 ms, but far below the 50 ms that a tick has. Nearly 800 things a second changed
+hands there, and most of the time goes into telling everybody. Moving the items themselves took at most
+0.3 ms in 99 of 100 ticks.
 
 ## Creatures
 
