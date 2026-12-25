@@ -325,7 +325,7 @@ func (client *client) enter(way *playv1alpha1.ClientMessage) error {
 	}
 	entered, hasWorld := false, false
 	client.forget()
-	client.carried, client.money, client.load = make(map[uint32]*playv1alpha1.Item), nil, nil
+	client.carried, client.money, client.load, client.isWhole = make(map[uint32]*playv1alpha1.Item), nil, nil, false
 	features := []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING}
 	if client.knowsCharacters {
 		features = append(features, playv1alpha1.Feature_FEATURE_CHARACTERS, playv1alpha1.Feature_FEATURE_ITEMS, playv1alpha1.Feature_FEATURE_SPEED)

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	playv1alpha1 "github.com/atrinik/protocol/gen/go/atrinik/play/v1alpha1"
 	"github.com/seraphinastudios/tilewright-world/go/walk"
@@ -29,6 +30,9 @@ type belongings struct {
 	money    *playv1alpha1.Money
 	load     *playv1alpha1.Load
 	done     uint32 // the newest request that has worked
+	// isWhole: all that the server says about what the character carries was
+	// told. It comes after what is in sight, in one or more messages.
+	isWhole bool
 }
 
 // hearItems takes in a message about items. The caller has the mutex.
@@ -47,6 +51,7 @@ func (client *client) hearItems(message *playv1alpha1.ServerMessage) {
 	switch kind := message.GetMessage().(type) {
 	case *playv1alpha1.ServerMessage_Inventory:
 		take(client.carried, kind.Inventory.GetIsStart(), kind.Inventory.GetItems(), kind.Inventory.GetGone())
+		client.isWhole = !kind.Inventory.GetHasMore()
 		client.money, client.load = cmp.Or(kind.Inventory.GetMoney(), client.money), cmp.Or(kind.Inventory.GetLoad(), client.load)
 	case *playv1alpha1.ServerMessage_Contents:
 		client.open = kind.Contents.GetThing()
@@ -115,6 +120,32 @@ func (client *client) showItems(all map[uint32]*playv1alpha1.Item) {
 	}
 }
 
+// showWhole shows what the character carries once all of it was told.
+func (client *client) showWhole() error {
+	late := time.After(patience)
+	for {
+		client.mu.Lock()
+		isThere, isWhole := client.arrived != nil, client.isWhole || !client.serverHasItems
+		if isThere && isWhole {
+			client.showInventory()
+		}
+		client.mu.Unlock()
+		if !isThere {
+			return errNotThere
+		}
+		if isWhole {
+			return nil
+		}
+		select {
+		case <-client.news:
+		case <-client.ended:
+			return errBroke
+		case <-late:
+			return errors.New("the server does not answer")
+		}
+	}
+}
+
 func (client *client) showInventory() {
 	fmt.Fprintf(client.output, "You carry %d copper and %d items, %d g of %d g:\n", client.money.GetCopper(), len(client.carried), client.load.GetGrams(), client.load.GetLimitGrams())
 	client.showItems(client.carried)
@@ -148,7 +179,10 @@ func numbered(values map[string]int32, prefix, name string) (int32, error) {
 	return value, nil
 }
 
-var errItemUsage = errors.New("type help for the commands")
+var (
+	errItemUsage = errors.New("type help for the commands")
+	errNotThere  = errors.New("you are not in the world")
+)
 
 // handle does the commands about items. It says whether it was one.
 func (client *client) handle(words []string) (bool, error) {
@@ -173,17 +207,15 @@ func (client *client) handle(words []string) (bool, error) {
 	case "help":
 		fmt.Fprintln(client.output, itemHelp)
 		return true, nil
-	case "items", "things":
+	case "items":
+		return true, client.showWhole()
+	case "things":
 		client.mu.Lock()
 		defer client.mu.Unlock()
 		if client.arrived == nil {
-			return true, errors.New("you are not in the world")
+			return true, errNotThere
 		}
-		if words[0] == "items" {
-			client.showInventory()
-		} else {
-			client.showThings()
-		}
+		client.showThings()
 		return true, nil
 	case "take":
 		take := &playv1alpha1.Take{What: &playv1alpha1.Take_Thing{Thing: first}, Count: second}
