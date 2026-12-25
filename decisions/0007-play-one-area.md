@@ -113,16 +113,13 @@ belongs to a character:
    the rule in 4, and waits for it.
 4. A message to leave leads back to the list. Leaving takes 30 seconds if something has
    attacked the character in the last 10; the player sees the time and can stop it.
-5. This feature is required once W2 is built. An older page then gets `REASON_FEATURE_MISSING`
-   and asks the player to reload. All later features are optional. Until then, an older page
-   enters at once; see below.
+5. This feature is required, now that W2 is built. An older page gets `REASON_FEATURE_MISSING`
+   and asks the player to reload. All later features are optional.
 
 **As built in S2.** What the text above leaves open, or says otherwise:
 
-- **Pages without the list keep working**, so that the browser can be used between S2 and W2. Such a
-  page enters with the character that is in the world, or the one saved last. An account without
-  one gets a character without a name, with the look of a human man. W2 or a later row turns this
-  off by requiring the feature.
+- **Pages without the list** entered at once between S2 and W2, so that the browser could be used.
+  Since 2026-12-24 the server requires the list.
 - **Characters from step 2** lose their name instead of keeping it until the next login. It
   is the login name, which nobody else should see. They get a new one in the list.
 - **Nobody waits before leaving** yet, because nothing can attack. `Leaving` comes with S4.

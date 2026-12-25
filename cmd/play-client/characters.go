@@ -22,9 +22,7 @@ type choice struct {
 	leaves time.Duration
 	// news receives when anything was heard.
 	news chan struct{}
-	// serverHasList: the server has one, and the client asked for it.
-	serverHasList bool
-	// serverHasItems: the same for items.
+	// serverHasItems: the server has items, and the client asked for them.
 	serverHasItems bool
 }
 
@@ -104,15 +102,12 @@ func (client *client) hasList() bool { return client.list.GetRequest() == client
 // choose handles the commands about characters. It says whether it was one.
 func (client *client) choose(words []string) (bool, error) {
 	client.mu.Lock()
-	isThere, hasChoice := client.arrived != nil, client.serverHasList
+	isThere := client.arrived != nil
 	client.mu.Unlock()
 	switch words[0] {
 	case "make", "name", "enter", "leave":
 	default:
 		return false, nil
-	}
-	if !hasChoice {
-		return true, errors.New("there is no list of characters here")
 	}
 	if isThere != (words[0] == "leave") {
 		if isThere {

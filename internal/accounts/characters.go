@@ -98,23 +98,6 @@ func (store *Store) Characters(ctx context.Context, account session.Account) ([]
 	return all, nil
 }
 
-// FirstCharacter creates a character without a name for an account that has none,
-// for a page that knows nothing of names. If there is one by now, it returns that.
-func (store *Store) FirstCharacter(ctx context.Context, account session.Account) (session.Character, error) {
-	var first session.Character
-	err := store.change(ctx, func(transaction *sql.Tx) error {
-		err := transaction.QueryRowContext(ctx, "SELECT id FROM character WHERE account_id = ? ORDER BY id LIMIT 1", account).Scan(&first)
-		if !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		return transaction.QueryRowContext(ctx, "INSERT INTO character (account_id, look, created_at) VALUES (?, '', ?) RETURNING id", account, time.Now().Unix()).Scan(&first)
-	})
-	if err != nil {
-		return 0, wrap("make character", err)
-	}
-	return first, nil
-}
-
 // MakeCharacter creates a character.
 func (store *Store) MakeCharacter(ctx context.Context, account session.Account, name, look string) (session.Character, error) {
 	if err := store.checkName(name); err != nil {

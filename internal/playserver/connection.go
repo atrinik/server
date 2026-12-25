@@ -22,6 +22,9 @@ import (
 var knownFeatures = []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING, playv1alpha1.Feature_FEATURE_CORRECTIONS, playv1alpha1.Feature_FEATURE_CHARACTERS,
 	playv1alpha1.Feature_FEATURE_ITEMS, playv1alpha1.Feature_FEATURE_SPEED, playv1alpha1.Feature_FEATURE_FIGHTING}
 
+// requiredFeatures are those without which a page cannot play here.
+var requiredFeatures = []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_CHARACTERS}
+
 // ending is why a connection ends. With a goodbye the browser is told.
 type ending struct {
 	reason  string // the label in the metrics
@@ -39,6 +42,7 @@ var (
 	endServerFull   = &ending{"server-full", playv1alpha1.Goodbye_REASON_SERVER_FULL}
 	endLoginTimeout = &ending{"login-timeout", playv1alpha1.Goodbye_REASON_LOGIN_TIMEOUT}
 	endBadMessage   = &ending{"bad-message", playv1alpha1.Goodbye_REASON_BAD_MESSAGE}
+	endOldPage      = &ending{"feature-missing", playv1alpha1.Goodbye_REASON_FEATURE_MISSING}
 	endInternal     = &ending{reason: "internal-error"}
 	endTooMany      = &ending{"too-many-messages", playv1alpha1.Goodbye_REASON_TOO_MANY_MESSAGES}
 )
@@ -100,14 +104,13 @@ type connection struct {
 	greeted       bool
 	seat          *session.Seat
 	tokenReceived bool
-	seesWorld     bool        // the browser knows the messages about the world
-	visit         *game.Visit // what the player sees, for such a browser
-	isThere       bool        // the browser was told that this visit has begun
-	corrects      bool        // the browser reports corrections
-	hasList       bool        // the browser can choose a character
-	hasItems      bool        // the browser knows about items
-	knowsSpeed    bool        // the browser knows that the speed can change
-	seesFights    bool        // the browser can show a fight
+	visit         *game.Visit            // what the player sees, for such a browser
+	isThere       bool                   // the browser was told that this visit has begun
+	corrects      bool                   // the browser reports corrections
+	hasItems      bool                   // the browser knows about items
+	missing       []playv1alpha1.Feature // what the page would have to know to play here
+	knowsSpeed    bool                   // the browser knows that the speed can change
+	seesFights    bool                   // the browser can show a fight
 	// waitingRequests counts the requests about items without an answer. The
 	// player wants to leave after beforeLeaving more answers, if leaving is set.
 	waitingRequests int
@@ -206,7 +209,7 @@ func (connection *connection) serve() {
 	}
 	server.count("atrinik_connections_ended_total", 1, "way", connection.way.name(), "reason", end.reason)
 	if end.goodbye != 0 && connection.send(&playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Goodbye{
-		Goodbye: &playv1alpha1.Goodbye{Reason: end.goodbye}}}) == nil {
+		Goodbye: &playv1alpha1.Goodbye{Reason: end.goodbye, MissingFeatures: connection.missing}}}) == nil {
 		// Closing in order lets the goodbye arrive before the end.
 		connection.closing.Store(true)
 		giveUp := time.AfterFunc(goodbyeTime, connection.cancel)
@@ -495,7 +498,7 @@ func (connection *connection) handle(message *playv1alpha1.ClientMessage) *endin
 		}
 		return connection.resume(kind.Resume)
 	case *playv1alpha1.ClientMessage_Register:
-		if connection.seat != nil || !connection.hasList {
+		if connection.seat != nil {
 			return connection.unexpected()
 		}
 		return connection.register(kind.Register)
@@ -521,12 +524,12 @@ func (connection *connection) handle(message *playv1alpha1.ClientMessage) *endin
 		}
 		return connection.enterFromList(kind.Enter)
 	case *playv1alpha1.ClientMessage_Leave:
-		if !connection.hasList || !connection.isThere {
+		if !connection.isThere {
 			return connection.unexpected()
 		}
 		return connection.askToLeave(kind.Leave)
 	case *playv1alpha1.ClientMessage_Stay:
-		if !connection.hasList || connection.seat == nil {
+		if connection.seat == nil {
 			return connection.unexpected()
 		}
 		return connection.stay(kind.Stay)
@@ -596,13 +599,14 @@ func (connection *connection) greet(hello *playv1alpha1.ClientHello) *ending {
 	connection.greeted = true
 	connection.limit.Store(int64(limits.MessageBytes))
 	features := play.SharedFeatures(knownFeatures, hello.GetFeatures())
-	connection.seesWorld = slices.Contains(features, playv1alpha1.Feature_FEATURE_WORLD)
+	if missing := slices.DeleteFunc(slices.Clone(requiredFeatures), func(feature playv1alpha1.Feature) bool { return slices.Contains(features, feature) }); len(missing) > 0 {
+		connection.missing = missing
+		return endOldPage
+	}
 	// Some features need another one, which comes earlier here.
 	for _, needs := range [...][2]playv1alpha1.Feature{
 		{playv1alpha1.Feature_FEATURE_CORRECTIONS, playv1alpha1.Feature_FEATURE_WALKING},
 		{playv1alpha1.Feature_FEATURE_SPEED, playv1alpha1.Feature_FEATURE_WALKING},
-		{playv1alpha1.Feature_FEATURE_CHARACTERS, playv1alpha1.Feature_FEATURE_WORLD},
-		{playv1alpha1.Feature_FEATURE_ITEMS, playv1alpha1.Feature_FEATURE_CHARACTERS},
 		{playv1alpha1.Feature_FEATURE_FIGHTING, playv1alpha1.Feature_FEATURE_ITEMS},
 	} {
 		if !slices.Contains(features, needs[1]) {
@@ -612,7 +616,6 @@ func (connection *connection) greet(hello *playv1alpha1.ClientHello) *ending {
 	connection.hasItems = slices.Contains(features, playv1alpha1.Feature_FEATURE_ITEMS)
 	connection.seesFights = slices.Contains(features, playv1alpha1.Feature_FEATURE_FIGHTING)
 	connection.knowsSpeed = slices.Contains(features, playv1alpha1.Feature_FEATURE_SPEED)
-	connection.hasList = slices.Contains(features, playv1alpha1.Feature_FEATURE_CHARACTERS)
 	connection.corrects = slices.Contains(features, playv1alpha1.Feature_FEATURE_CORRECTIONS)
 	return connection.send(&playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Hello{Hello: &playv1alpha1.ServerHello{
 		Features: features,
@@ -655,11 +658,6 @@ func (connection *connection) login(login *playv1alpha1.Login) *ending {
 	default:
 		result("error")
 		server.options.Logger.Event(connection.ctx, slog.LevelError, "network", "login.error", "a login could not be checked")
-		return connection.refuse(playv1alpha1.LoginRefused_REASON_UNSPECIFIED, 0)
-	}
-	if connection.seesWorld && !connection.hasList && server.sessions.Present(account) == 0 && server.options.Saver.IsFailing() {
-		// The page would enter at once, but nobody new comes in now.
-		result("error")
 		return connection.refuse(playv1alpha1.LoginRefused_REASON_UNSPECIFIED, 0)
 	}
 	result("accepted")

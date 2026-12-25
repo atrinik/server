@@ -151,11 +151,11 @@ func TestChangeTheWay(t *testing.T) {
 	for index, way := range []string{overSocket, overTransport, overSocket, overTransport, overTransport} {
 		browser := harness.over(way).seeing()
 		if index == 0 {
-			browser.send(login("one", testPassword))
+			token = browser.login("one")
 		} else {
 			browser.send(resume(token))
+			token = browser.loggedIn()
 		}
-		token = browser.loggedIn()
 		browser.arrives()
 		if before != nil {
 			before.goodbye(playv1alpha1.Goodbye_REASON_TAKEN_OVER)
@@ -564,10 +564,18 @@ func TestSmallestLimitsAllowPlaying(t *testing.T) {
 		}).over(way)
 		browser := harness.connect()
 		time.Sleep(1200 * time.Millisecond) // The first count comes after a second.
-		browser.send(hello(featureWorld, playv1alpha1.Feature_FEATURE_WALKING))
+		browser.send(hello(playv1alpha1.Feature_FEATURE_WALKING))
 		browser.next()
-		time.Sleep(300 * time.Millisecond)
-		browser.login("one")
+		for number, message := range []*playv1alpha1.ClientMessage{login("one", testPassword), makeCharacter(1, "Mira", 2), enter(2, 1)} {
+			time.Sleep(300 * time.Millisecond)
+			browser.send(message)
+			if number == 0 {
+				browser.loggedIn()
+			}
+			if number < 2 {
+				browser.characters(uint32(number))
+			}
+		}
 		time.Sleep(300 * time.Millisecond)
 		browser.arrives()
 		go func() {
@@ -649,6 +657,7 @@ func TestWhoeverHasLeftSightStaysUnknown(t *testing.T) {
 		watcher.arrives()
 		walker := harness.over(overTransport).seeing()
 		walker.login("two")
+		walker.next() // It has arrived.
 		go func() {
 			for last := uint32(1); last < 200; last++ {
 				if walker.sendBytes(websocket.MessageBinary, encoded(t, steps(last))) != nil {

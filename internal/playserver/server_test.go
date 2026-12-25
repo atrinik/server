@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -140,22 +141,6 @@ func (fake *fakeAccounts) Characters(_ context.Context, account session.Account)
 		}
 	}
 	return all, err
-}
-
-func (fake *fakeAccounts) FirstCharacter(_ context.Context, account session.Account) (session.Character, error) {
-	unlock, err := fake.lock()
-	defer unlock()
-	if err != nil {
-		return 0, err
-	}
-	for index, one := range fake.all {
-		if fake.owners[index] == account {
-			return one.ID, nil
-		}
-	}
-	id := session.Character(len(fake.all) + 1)
-	fake.owners, fake.all = append(fake.owners, account), append(fake.all, accounts.Character{ID: id})
-	return id, nil
 }
 
 func (fake *fakeAccounts) MakeCharacter(_ context.Context, account session.Account, name, look string) (session.Character, error) {
@@ -378,6 +363,9 @@ type browser struct {
 	// One of these.
 	socket    *websocket.Conn
 	transport *transportClient
+	// Lists of characters are left out. After a login, one that plays enters with
+	// its first character, and makes it if there is none.
+	leavesOutLists, plays bool
 }
 
 func (harness *harness) dial(origin string) (*websocket.Conn, *http.Response, error) {
@@ -407,6 +395,7 @@ func (harness *harness) greeted() *browser {
 	if browser.next().GetHello() == nil {
 		harness.Fatal("no hello")
 	}
+	browser.leavesOutLists = true
 	return browser
 }
 
@@ -457,6 +446,9 @@ func (browser *browser) next() *playv1alpha1.ServerMessage {
 			_ = browser.sendBytes(websocket.MessageBinary, data)
 			continue
 		}
+		if message.GetCharacters() != nil && browser.leavesOutLists {
+			continue
+		}
 		return message
 	}
 }
@@ -474,7 +466,27 @@ func (browser *browser) ordered() *playv1alpha1.ServerMessage {
 func (browser *browser) login(name string) []byte {
 	browser.Helper()
 	browser.send(login(name, testPassword))
-	return browser.loggedIn()
+	token := browser.loggedIn()
+	if browser.leavesOutLists {
+		browser.choose(name)
+	}
+	return token
+}
+
+// choose enters with the first character, and makes it if there is none, unless
+// the browser does not play.
+func (browser *browser) choose(name string) {
+	browser.Helper()
+	browser.leavesOutLists = false
+	list := browser.characters(0)
+	if browser.plays {
+		if len(list.GetCharacters()) == 0 {
+			browser.send(makeCharacter(1, "Some"+strings.ToLower(strings.TrimSpace(name)), 2))
+			browser.characters(1)
+		}
+		browser.send(enter(2, 1))
+	}
+	browser.leavesOutLists = true
 }
 
 func (browser *browser) loggedIn() []byte {
@@ -507,7 +519,9 @@ func (browser *browser) goodbye(reason playv1alpha1.Goodbye_Reason) {
 	}
 }
 
+// hello names what the server requires, and these features.
 func hello(features ...playv1alpha1.Feature) *playv1alpha1.ClientMessage {
+	features = append(slices.Clone(requiredFeatures), features...)
 	return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Hello{Hello: &playv1alpha1.ClientHello{Features: features}}}
 }
 
@@ -784,6 +798,7 @@ func testBadMessages(t *testing.T, way string) {
 			if test.state != "new" {
 				browser.send(hello())
 				browser.next()
+				browser.leavesOutLists = true
 			}
 			if test.state == "playing" || test.state == "received" {
 				browser.login("one")

@@ -112,12 +112,7 @@ func (connection *connection) register(register *playv1alpha1.Register) *ending 
 // goOn leads to the world or to the list after the player has got the account.
 func (connection *connection) goOn() *ending {
 	id, isPlaying := connection.seat.Character()
-	switch {
-	case !connection.seesWorld:
-		return nil
-	case !connection.hasList:
-		return connection.enterAtOnce(id)
-	case isPlaying && id != 0:
+	if isPlaying && id != 0 {
 		end, reason := connection.enter(id)
 		if end != nil || reason == noRefusal {
 			return end
@@ -127,37 +122,10 @@ func (connection *connection) goOn() *ending {
 	return connection.sendList(0)
 }
 
-// enterAtOnce chooses for a page that does not know that there can be several
-// characters: the one in the world, or the one played last. If there is none it
-// makes one, whose name the player chooses in a page that can do that.
-func (connection *connection) enterAtOnce(id session.Character) *ending {
-	server := connection.server
-	if id == 0 {
-		all, err := server.options.Accounts.Characters(connection.open, connection.seat.Account())
-		if err == nil && len(all) == 0 {
-			id, err = server.options.Accounts.FirstCharacter(connection.open, connection.seat.Account())
-		}
-		if err != nil {
-			return connection.storageFailed()
-		}
-		var saved time.Time
-		for index := range all {
-			if index == 0 || all[index].Saved.After(saved) {
-				id, saved = all[index].ID, all[index].Saved
-			}
-		}
-	}
-	end, reason := connection.enter(id)
-	if end == nil && reason != noRefusal {
-		return endInternal // Such a page has no words for it.
-	}
-	return end
-}
-
 // storageFailed ends the connection, unless it has ended.
 func (connection *connection) storageFailed() *ending {
 	if connection.open.Err() != nil {
-		return endBroken
+		return endUnsure
 	}
 	connection.server.report("character.error", "characters could not be read")
 	return endInternal
@@ -187,7 +155,7 @@ func (connection *connection) enter(id session.Character) (*ending, playv1alpha1
 	if chosen == nil {
 		return nil, playv1alpha1.Refused_REASON_UNSPECIFIED
 	}
-	if chosen.Name == "" && connection.hasList {
+	if chosen.Name == "" {
 		return nil, playv1alpha1.Refused_REASON_NAME_MISSING
 	}
 	look := server.options.World.PlayerLook(chosen.Look)
@@ -210,7 +178,7 @@ func (connection *connection) enter(id session.Character) (*ending, playv1alpha1
 			state, err := server.options.Saver.Load(connection.open, id)
 			if err != nil {
 				if connection.open.Err() != nil {
-					return endBroken, 0
+					return endUnsure, 0
 				}
 				server.report("character.unreadable", "a character could not be read, so it cannot play")
 				return nil, playv1alpha1.Refused_REASON_UNSPECIFIED
@@ -238,7 +206,7 @@ func (connection *connection) sync() *ending {
 	case <-connection.server.stopping:
 		return endShuttingDown
 	case <-connection.open.Done():
-		return endBroken
+		return endUnsure
 	}
 }
 
@@ -290,7 +258,7 @@ func (connection *connection) look(number int, look world.PlayerLook) *playv1alp
 
 // atList says whether the player is at the list and nothing else is going on.
 func (connection *connection) atList() bool {
-	return connection.hasList && connection.seat != nil && connection.visit == nil
+	return connection.seat != nil && connection.visit == nil
 }
 
 func (connection *connection) makeCharacter(wish *playv1alpha1.MakeCharacter) *ending {
@@ -435,7 +403,7 @@ func refusalLabel(reason playv1alpha1.Refused_Reason) string {
 
 // tellSaving says that saving fails, or works again.
 func (connection *connection) tellSaving() *ending {
-	if !connection.hasList || connection.seat == nil {
+	if connection.seat == nil {
 		return nil
 	}
 	fails := connection.server.options.Saver.IsFailing()
