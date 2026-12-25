@@ -498,6 +498,27 @@ func TestDyesAreTold(t *testing.T) {
 	}
 }
 
+// Only pages that can show dyes hear of an item that was dyed.
+func TestDyeingIsToldOnce(t *testing.T) {
+	t.Parallel()
+	places, err := loadLooks()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cape := func(fields saved.Fields) []items.Stack {
+		list := saved.Items{List: []saved.Item{{Definition: "cape", Count: 1, Fields: fields}}}
+		return items.Bring(places.Items(), &list, 0, 100).Stacks // All with the same key.
+	}
+	for _, seesDyes := range []bool{true, false} {
+		holding := &holding{seesDyes: seesDyes}
+		before, _, _ := holding.compare(nil, cape(nil))
+		_, changed, gone := holding.compare(before, cape(saved.Fields{"dye.1": "black"}))
+		if (len(changed) == 1) != seesDyes || len(gone) != 0 {
+			t.Error(seesDyes, changed, gone)
+		}
+	}
+}
+
 // The same goes for shops and for talks.
 func TestDyesInShopsAndTalks(t *testing.T) {
 	t.Parallel()
