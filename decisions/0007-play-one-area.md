@@ -376,7 +376,7 @@ player. Health and mana come back by themselves.
   among those which the table of levels gives this colour at its difficulty.
 - It keeps its target while it sees it, and otherwise turns to whoever strikes it. When its target
   dies, it goes for the nearest of those who have hurt it, or gives up. Nobody can hurt it on its way back.
-- Creatures do not strike players whose page cannot show a fight. Nor do such players open
+- Creatures, traps and bad food do no harm to players whose page cannot show a fight. Nor do such players open
   corpses that are kept for others. A creature that follows such a player turns to whoever attacks it.
   Changing to such a page in a fight is no way out: it goes on for 10 seconds, and leaving takes as long as before.
 - Nothing protects those who just came into the world.

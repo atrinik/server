@@ -841,6 +841,8 @@ func TestPagesWithoutFights(t *testing.T) {
 			}
 		}
 	}
+	game.eat(carrier.me(), items.Meal{Health: -1000})
+	game.Tick()
 	if me := carrier.me(); me.fighter.health != me.fighter.MaxHealth {
 		t.Error("struck")
 	}
@@ -1031,16 +1033,29 @@ func TestDyingAgainRenewsTheWeakness(t *testing.T) {
 	die := func() { game.contain(hero.me(), func(one *character) { game.die(one, nil) }) }
 	die()
 	hero.tick()
-	delete(hero.effects, Weakness)
 	for range 100 * ticksPerSecond {
 		hero.tick()
 	}
-	if len(hero.effects) != 0 {
-		t.Fatal("told that time passes")
-	}
 	die()
-	if hero.tick(); hero.effects[Weakness].Seconds != 300 {
+	delete(hero.effects, Weakness)
+	hero.tick()
+	if hero.effects[Weakness].Seconds != 300 {
 		t.Errorf("%+v", hero.effects)
+	}
+	// Whatever else changes, that time passes is not told, of poison neither.
+	hero.me().fighter.poison = poison{each: 1, left: poisonSeconds}
+	hero.me().changeState()
+	hero.tick()
+	for kind, effect := range hero.effects {
+		effect.Name = "known"
+		hero.effects[kind] = effect
+	}
+	for range (poisonSeconds - 1) * ticksPerSecond {
+		hero.me().changeState()
+		hero.tick()
+		if len(hero.effects) != 2 || hero.effects[Weakness].Name != "known" || hero.effects[Poisoned].Name != "known" {
+			t.Fatalf("%+v", hero.effects)
+		}
 	}
 }
 
@@ -1110,5 +1125,21 @@ func TestChangingThePageInAFight(t *testing.T) {
 	}
 	if last == 0 || last >= fought+dangerTicks {
 		t.Errorf("struck last at %d after a fight at %d", last, fought)
+	}
+}
+
+// Who walked out of a secret passage in this tick can strike in it.
+func TestWhereSomebodyIsCountsAtOnce(t *testing.T) {
+	t.Parallel()
+	game := newArena(t, spawnAt(beside(1, 0), kindOf(t, "big rat")))
+	hero := fightWith(t, game, 1, arena, nil)
+	hero.tick()
+	hero.attack()
+	for range 100 {
+		hero.me().inWall = true
+		hero.tick()
+	}
+	if hero.me().struck == 0 {
+		t.Error("strikes only a tick later")
 	}
 }

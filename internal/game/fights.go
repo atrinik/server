@@ -547,7 +547,10 @@ func (game *Game) embody(one *character) {
 // die lets the character of a player wake up at its safe place.
 func (game *Game) die(one, by *character) {
 	hero := one.hero
-	hero.died, hero.weak, hero.hurts = &death{by: by}, weakTicks, nil
+	hero.weak, hero.hurts = weakTicks, nil
+	if one.visit == nil || one.seesFights {
+		hero.died = &death{by: by}
+	}
 	hero.target, hero.attacks, hero.isAimless = nil, false, true
 	one.fighter.poison = poison{}
 	game.embody(one)
@@ -596,6 +599,9 @@ func (game *Game) leaveAlone(one, dead *character) {
 // next tick, when somebody can die of it.
 func (game *Game) eat(one *character, meal items.Meal) {
 	hero, fighter := one.hero, one.fighter
+	if meal.Health < 0 && !one.seesFights {
+		meal.Health = 0
+	}
 	if meal.Health < 0 {
 		// It is certain, whatever protects one from outside.
 		one.hero.hurts = append(hero.hurts, hurt{-meal.Health, fight.Percents{fight.Internal: 100}})
