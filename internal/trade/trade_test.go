@@ -17,6 +17,7 @@ func testBook(t *testing.T) *story.Book {
 	add("sword", items.Fields{"kind": "weapon", "group": "weapons", "name": "sword", "price": 100.0, "is_identified": true})
 	add("apple", items.Fields{"kind": "food", "group": "food", "name": "apple", "price": 3.0, "is_identified": true, "weight_kg": 0.1})
 	add("bad", items.Fields{"kind": "food", "group": "food", "name": "bad", "price": 3.0, "is_cursed": true})
+	add("wand", items.Fields{"kind": "misc", "group": "magic", "name": "wand", "price": 3.0, "is_magical": true, "is_identified": true})
 	add("free", items.Fields{"kind": "food", "group": "food", "name": "free"})
 	add("token", items.Fields{"kind": "misc", "group": "materials", "name": "token", "is_quest_item": true})
 	add("coin", items.Fields{"kind": "money", "name": "coin", "price": 1.0})
@@ -50,6 +51,11 @@ func TestWrongTrades(t *testing.T) {
 		"no quest":         `"offers": [{"id": "a", "item": "sword", "if": [{"check": "quest_completed", "quest": "none"}]}]`,
 		"no cost":          `"offers": [{"id": "a", "item": "sword", "costs": [{"item": "apple"}]}]`,
 		"money as cost":    `"offers": [{"id": "a", "item": "sword", "costs": [{"item": "coin", "count": 1}]}]`,
+		"magical cost":     `"offers": [{"id": "a", "item": "sword", "costs": [{"item": "wand", "count": 1}]}]`,
+		"cursed cost":      `"offers": [{"id": "a", "item": "sword", "costs": [{"item": "bad", "count": 1}]}]`,
+		"feeds too much":   `"offers": [{"id": "a", "service": {"kind": "feed", "name": "food", "feeds_up_to": 9000000000000000}}]`,
+		"feeds nothing":    `"offers": [{"id": "a", "service": {"kind": "feed", "name": "food", "feeds_up_to": -1}}]`,
+		"too many offers":  `"offers": [` + strings.Repeat(`{}, `, 1000) + `{}]`,
 		"negative percent": `"buys": {"percent": -1}`,
 		"high percent":     `"buys": {"percent": 101}`,
 		"no group":         `"buys": {"percent": 1, "groups": ["things"]}`,
@@ -66,6 +72,8 @@ func TestWrongTrades(t *testing.T) {
 		}
 		if err == nil {
 			t.Error(name, "is accepted")
+		} else if name == "too many offers" && !strings.Contains(err.Error(), "out of range") {
+			t.Error(err)
 		}
 	}
 }

@@ -49,7 +49,7 @@ func tradeMessages(update *game.Update) []*playv1alpha1.ServerMessage {
 		bytes := proto.Size(message)
 		for len(offers) > 0 && len(message.Offers) < play.MaximumOffers {
 			next := offer(&offers[0])
-			if bytes += proto.Size(next) + 8; bytes > mostListBytes {
+			if bytes += proto.Size(next) + 8; bytes > mostListBytes && len(message.Offers) > 0 {
 				break
 			}
 			message.Offers, offers = append(message.Offers, next), offers[1:]
@@ -61,7 +61,7 @@ func tradeMessages(update *game.Update) []*playv1alpha1.ServerMessage {
 				for count < len(prices) && prices[count].Item == prices[0].Item {
 					count++
 				}
-				if len(message.Prices)+count > play.MaximumPrices {
+				if len(message.Prices)+count > play.MaximumPrices && len(message.Prices) > 0 {
 					break
 				}
 				for _, price := range prices[:count] {

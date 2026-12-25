@@ -337,7 +337,8 @@ func (game *Game) tellTrade(one *character, update *Update) {
 		return
 	}
 	own := one.ownStory()
-	if shop.isTold && shop.version == shop.stock.Version && shop.level == one.fighter.level && shop.own == own {
+	// A condition can be about anything, such as whom the keeper fights.
+	if shop.isTold && !shop.stock.HasConditions() && shop.version == shop.stock.Version && shop.level == one.fighter.level && shop.own == own {
 		return
 	}
 	change := &TradeChange{Thing: shop.thing, IsStart: !shop.isTold}

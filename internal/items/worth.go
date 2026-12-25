@@ -130,6 +130,11 @@ func (item *Item) LooksLike(definition string) bool {
 // GroupNamed returns the group that the world calls so, or NoGroup.
 func GroupNamed(name string) Group { return Group(max(slices.Index(groupNames[:], name), 0)) }
 
+// CanPay says that PayWith can ever take an item like this one.
+func (item *Item) CanPay() bool {
+	return item.CanBeOwned() && !item.IsMoney() && !item.isMagical && !item.isCursed && !item.isDamned
+}
+
 // PayWith takes so many items away that are of the same kind as another one, the
 // worst first. It leaves out all of which the player could be mistaken: what is
 // not identified, magical or cursed. If there are not enough, it takes none.

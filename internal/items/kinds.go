@@ -36,7 +36,11 @@ func NewCatalog(definitions map[string]Definition, lists map[string]*List, mater
 	var ids []string
 	for _, id := range slices.Sorted(maps.Keys(definitions)) {
 		if all := definitions[id].All; all.text("kind") == "spell" && all.text("group") == "" {
-			catalog.spells[id] = newSpell(id, all)
+			spell := newSpell(id, all)
+			if len(spell.Image) > MostNameBytes {
+				return nil, errors.New("the picture of a spell has a longer name than browsers can be told")
+			}
+			catalog.spells[id] = spell
 			continue
 		}
 		ids = append(ids, id)

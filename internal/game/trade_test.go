@@ -10,6 +10,7 @@ import (
 	saved "github.com/atrinik/server/internal/character"
 	"github.com/atrinik/server/internal/items"
 	"github.com/atrinik/server/internal/session"
+	"github.com/atrinik/server/internal/trade"
 )
 
 // shopping is what a player was told of the trade window.
@@ -387,6 +388,14 @@ func TestTheWindowCloses(t *testing.T) {
 			player.game.harm(player.me(), nil, 1<<40, "", hit{on: player.me(), result: Hurt})
 			player.tick()
 		},
+		"dying where one wakes up": func(player *speaker) {
+			player.game.setSafe(player.me(), player.me().position())
+			player.game.harm(player.me(), nil, 1<<40, "", hit{on: player.me(), result: Hurt})
+			player.tick()
+			if player.me().talk != nil {
+				t.Error("the talk goes on")
+			}
+		},
 		"somebody has died": func(player *speaker) {
 			player.me().shop.keeper.hasLeft = true
 			player.tick()
@@ -590,6 +599,11 @@ func TestEndingCurses(t *testing.T) {
 	if refusal := other.buy("blessing", 1); refusal != items.None || list(other.carried) != before {
 		t.Fatal(refusal, list(other.carried))
 	}
+	for _, stack := range other.me().carried.Stacks {
+		if stack.Identified().Worth() == 0 {
+			t.Error("it is cursed still")
+		}
+	}
 }
 
 // Buying something and selling it again, in any number, never earns anything.
@@ -678,5 +692,34 @@ func TestHiddenOffers(t *testing.T) {
 	}
 	if player.offers[offer.Number].Number != 0 {
 		t.Error("still told")
+	}
+}
+
+// An offer that is there only while its keeper fights.
+func TestAnOfferInAFight(t *testing.T) {
+	t.Parallel()
+	game, _ := newTown(t)
+	player := customer(t, game, 1, 100)
+	player.goTo(39.5, 1648.5)
+	player.visitShop("priest")
+	keeper := player.me().shop.keeper
+	player.ask(Request{Act: EndTrade})
+	other, err := trade.Read([]byte(`{"fields": {"offers": [{"id": "a", "item": "sword"}, {"id": "b", "item": "sword", "if": [{"check": "speaker_fights"}]}]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := other.Prepare(game.options.World.Stories()); err != nil {
+		t.Fatal(err)
+	}
+	game.stocks[keeper.creature.kind.Trade] = other.NewStock(game.options.World.Items(), game.random())
+	player.visitShop("priest")
+	before := len(player.me().shop.offers)
+	keeper.creature.target = player.me()
+	player.tick()
+	during := len(player.me().shop.offers)
+	keeper.creature.target = nil
+	player.tick()
+	if after := len(player.me().shop.offers); before != 1 || during != 2 || after != 1 {
+		t.Error(before, during, after)
 	}
 }

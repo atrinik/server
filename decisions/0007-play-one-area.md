@@ -489,7 +489,7 @@ owner gives to someone. The empty rooms are changed later in the editor.
 
 *The window*
 
-- It opens with a talk or an answer, and closes when the player walks more than 3 tiles away, loses sight of the trader, dies, or the trader is gone. The trader stays there meanwhile.
+- It opens with a talk or an answer, and closes when the player walks more than 3 tiles away, loses sight of the trader, dies (also right there), or the trader is gone. The trader stays there meanwhile.
   Ending the talk leaves it open, and the other way round.
 - What a trader has to say about a purchase, a refusal or a sale is heard by the player alone. Most say nothing, as the world has no words for them.
 - An offer with a condition is not told while the condition does not hold. Accepting it then gets the same refusal as a number that was never given out.

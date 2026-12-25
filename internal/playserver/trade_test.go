@@ -140,3 +140,15 @@ func TestLargestWindow(t *testing.T) {
 		t.Fatal(offers, prices, gone, noPrices)
 	}
 }
+
+// Nothing that is too large for a message keeps the server busy for ever.
+func TestTooLargeForAWindow(t *testing.T) {
+	t.Parallel()
+	change := &game.TradeChange{Thing: 1, Offers: []game.OfferState{{Number: 1, Spell: &game.SpellState{Number: 1, Spell: &items.Spell{Name: "bolt", Image: strings.Repeat("n", 1<<17)}}}}}
+	for number := range uint32(play.MaximumPrices + 1) {
+		change.Prices = append(change.Prices, game.PriceState{Item: 1, Offer: number, Price: 1})
+	}
+	if messages := tradeMessages(&game.Update{Trade: change}); len(messages) > 3 {
+		t.Error(len(messages))
+	}
+}

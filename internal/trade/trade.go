@@ -115,6 +115,7 @@ const (
 	mostGoods   = 1000
 	mostPerOne  = 1 << 38
 	mostCosts   = 16
+	mostFood    = 1000000
 )
 
 // Read reads the fields of a definition.
@@ -149,7 +150,7 @@ func (trade *Trade) Items(visit func(definition string)) {
 // Prepare gets ready what is always offered, and finds mistakes in the world.
 func (trade *Trade) Prepare(book *story.Book) error {
 	catalog, seen := book.Catalog, make(map[string]bool)
-	if trade.Refills < 0 || trade.Refills > mostSeconds || trade.Buys.Percent < 0 || trade.Buys.Percent > 100 {
+	if trade.Refills < 0 || trade.Refills > mostSeconds || trade.Buys.Percent < 0 || trade.Buys.Percent > 100 || len(trade.Offers) > mostGoods {
 		return errors.New("a number is out of range")
 	}
 	for index := range trade.Offers {
@@ -182,6 +183,9 @@ func (trade *Trade) Prepare(book *story.Book) error {
 		if offer.Service != nil {
 			gets++
 			service := *offer.Service
+			if service.FeedsUpTo < 0 || service.FeedsUpTo > mostFood {
+				return fmt.Errorf("the offer %q feeds more than anybody can eat", offer.ID)
+			}
 			service.Name, service.Text = items.Short(service.Name), items.Cut(service.Text, items.MostTextBytes)
 			good.Service = &service
 			if service.IsForItem() && len(offer.Costs) > 0 {
@@ -193,7 +197,7 @@ func (trade *Trade) Prepare(book *story.Book) error {
 		}
 		for _, cost := range offer.Costs {
 			item := book.Given(cost.Item, named(cost.Named), 1, nil)[0].Item
-			if cost.Count < 1 || cost.Count > items.MostCount || item.IsMoney() || !item.CanBeOwned() {
+			if cost.Count < 1 || cost.Count > items.MostCount || !item.CanPay() {
 				return fmt.Errorf("the offer %q costs something that nobody can pay with", offer.ID)
 			}
 			good.Costs = append(good.Costs, items.Stack{Item: item, Count: cost.Count})
@@ -287,7 +291,8 @@ type Stock struct {
 	*Trade
 	Goods []*Good
 	// Version is another one after each change.
-	Version uint64
+	Version       uint64
+	hasConditions bool
 }
 
 // NewStock makes the first stock.
@@ -296,11 +301,15 @@ func (trade *Trade) NewStock(catalog *items.Catalog, random *rand.Rand) *Stock {
 	for index, good := range trade.fixed {
 		mine := *good
 		mine.IsLimited = trade.Offers[index].isLimited()
+		stock.hasConditions = stock.hasConditions || len(mine.If) > 0
 		stock.Goods = append(stock.Goods, &mine)
 	}
 	stock.Refill(catalog, random)
 	return stock
 }
+
+// HasConditions says that an offer can come or go while nothing is traded.
+func (stock *Stock) HasConditions() bool { return stock.hasConditions }
 
 // Refill makes the whole stock anew. What is left of the old one is gone.
 func (stock *Stock) Refill(catalog *items.Catalog, random *rand.Rand) {
