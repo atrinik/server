@@ -55,8 +55,8 @@ func TestLargestUpdate(t *testing.T) {
 	}
 }
 
-// Names for logging in are not told to others.
-func TestOthersHaveNoName(t *testing.T) {
+// Others see the name of the character, not the one for logging in.
+func TestOthersSeeTheCharactersName(t *testing.T) {
 	t.Parallel()
 	harness := start(t, nil)
 	first := harness.seeing()
@@ -69,7 +69,7 @@ func TestOthersHaveNoName(t *testing.T) {
 		if len(things) == 0 {
 			continue
 		}
-		if thing := things[0]; len(things) != 1 || thing.GetId() != 2 || thing.GetName() != "" || thing.GetImage() != "human.111" || thing.GetBody() != 0 || thing.GetKind() != playv1alpha1.Thing_KIND_PLAYER {
+		if thing := things[0]; len(things) != 1 || thing.GetId() != 2 || thing.GetName() != "Sometwo" || thing.GetImage() != "human.111" || thing.GetBody() != 0 || thing.GetKind() != playv1alpha1.Thing_KIND_PLAYER {
 			t.Fatal(things)
 		}
 		return

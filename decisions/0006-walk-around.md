@@ -352,8 +352,8 @@ piece are sent while in sight:
   they are.
 - Someone inside a secret passage sees nobody and is seen by nobody, because that would show where
   the passage is.
-- Characters have no names of their own yet. Their login names are not told to others (decided
-  by the owner, 2026-12-24).
+- Login names are not told to others (decided by the owner, 2026-12-24). Characters have names of
+  their own since [0007](0007-play-one-area.md), and others see those.
 - A door that changes out of sight looks as last seen, or as its author drew it.
 - For doors in sight the server says whether they are open and whether they **open
   for you**.

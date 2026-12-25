@@ -25,14 +25,14 @@ var loadTalks = sync.OnceValues(func() (*world.World, error) {
 // speaker is a player who talks, and keeps the journal like a browser.
 type speaker struct {
 	*warrior
-	speech       *Speech
-	hasEnded     bool
-	lines        []Line
-	quests       map[uint32]QuestState
-	parts        map[uint32]QuestPartState
-	lastQuest    uint32
-	lastSpeech   uint32
-	hasJournal   bool
+	speech     *Speech
+	hasEnded   bool
+	lines      []Line
+	quests     map[uint32]QuestState
+	parts      map[uint32]QuestPartState
+	lastQuest  uint32
+	lastSpeech uint32
+	hasJournal bool
 }
 
 // clock is a time that a test can set.

@@ -44,8 +44,7 @@ func listenOnBoth(t *testing.T) (net.Listener, net.PacketConn) {
 	return nil, nil
 }
 
-// The real accounts, the real server and the real client together, as before
-// there was a list of characters.
+// The real accounts, the real server and the real client together.
 func TestLogInCutTheLineAndComeBack(t *testing.T) {
 	t.Parallel()
 	store, err := accounts.Open(t.Context(), t.TempDir())
@@ -54,7 +53,10 @@ func TestLogInCutTheLineAndComeBack(t *testing.T) {
 	}
 	defer store.Close()
 	for _, name := range []string{"someone", "slow", "watcher", "walker"} {
-		if err := store.Add(t.Context(), name, "a long password"); err != nil {
+		err := store.Add(t.Context(), name, "a long password")
+		account, wrong := store.Authenticate(t.Context(), name, "a long password")
+		_, missing := store.MakeCharacter(t.Context(), account, "The "+name, "human_male")
+		if err := errors.Join(err, wrong, missing); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -92,7 +94,8 @@ func TestLogInCutTheLineAndComeBack(t *testing.T) {
 
 	try := func(input string, arguments ...string) (string, error) {
 		var output bytes.Buffer
-		err := run(append([]string{"-without-characters", "-server", "ws://" + address + playserver.Path}, arguments...), strings.NewReader(input), &output, &output)
+		input = strings.Replace(input, "\n", "\nenter 1\n", 1) // after the password
+		err := run(append([]string{"-server", "ws://" + address + playserver.Path}, arguments...), strings.NewReader(input), &output, &output)
 		return output.String(), err
 	}
 	for _, way := range []string{overSocket, overTransport} {

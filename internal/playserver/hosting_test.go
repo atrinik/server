@@ -77,6 +77,7 @@ func TestPlayWithACertificateThatIsRenewed(t *testing.T) {
 		}
 		browser.send(hello())
 		browser.next()
+		browser.leavesOutLists = true
 		browser.login(name)
 		return browser
 	}
@@ -92,6 +93,7 @@ func TestPlayWithACertificateThatIsRenewed(t *testing.T) {
 		browser := &browser{harness: harness, transport: client}
 		browser.send(hello())
 		browser.next()
+		browser.leavesOutLists = true
 		browser.login(name)
 		return browser
 	}
@@ -226,6 +228,7 @@ func TestPlayBehindAProxy(t *testing.T) {
 		browser := connect(fmt.Sprintf("192.0.2.%d", number))
 		browser.send(hello())
 		browser.next()
+		browser.leavesOutLists = true
 		if number < 2 {
 			browser.login([]string{"one", "two"}[number])
 		}

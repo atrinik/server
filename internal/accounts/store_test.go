@@ -262,12 +262,10 @@ func TestCharacterNames(t *testing.T) {
 	store := open(t, t.TempDir())
 	store.RefuseNames([]string{"Bad-Word", "", " "})
 	one, two := account(t, store, "Login"), account(t, store, "Other")
-	nameless, err := store.FirstCharacter(t.Context(), one)
-	if err != nil {
+	// As from before there were names.
+	var nameless session.Character
+	if err := store.database.QueryRowContext(t.Context(), "INSERT INTO character (account_id, look, created_at) VALUES (?, '', 1) RETURNING id", one).Scan(&nameless); err != nil {
 		t.Fatal(err)
-	}
-	if again, err := store.FirstCharacter(t.Context(), one); err != nil || again != nameless {
-		t.Fatal("a second one:", again, err)
 	}
 	first, err := store.MakeCharacter(t.Context(), one, "Mira O'Test", "dwarf_female")
 	if err != nil {

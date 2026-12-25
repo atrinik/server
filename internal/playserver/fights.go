@@ -108,7 +108,7 @@ func (connection *connection) waitToLeave(id session.Character) (time.Duration, 
 	case <-connection.server.stopping:
 		return 0, endShuttingDown
 	case <-connection.open.Done():
-		return 0, endBroken
+		return 0, endUnsure
 	}
 }
 

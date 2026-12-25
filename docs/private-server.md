@@ -80,17 +80,17 @@ The server looks once a minute and needs no restart. Its log says `certificate.r
 
 ## 3. Accounts
 
-The page cannot create accounts yet. Until it can, make one for each friend, as the user that runs the server
-and from the same folder; it asks for the password:
-
-```sh
-cd /srv/atrinik && sudo -u atrinik ./atrinik-server account add -state data someone
-```
-
-The server already takes registrations with an invite code. This makes one for one account, good for 7 days:
+A friend makes an account in the page with an invite code. This makes a code for one account, good for 7 days,
+as the user that runs the server and from the same folder:
 
 ```sh
 cd /srv/atrinik && sudo -u atrinik ./atrinik-server invite add -state data
+```
+
+Or make the account yourself; it asks for the password:
+
+```sh
+cd /srv/atrinik && sudo -u atrinik ./atrinik-server account add -state data someone
 ```
 
 Both also work while the server runs.
@@ -142,11 +142,11 @@ WantedBy=multi-user.target
 
 ## 5. Invite
 
-Send friends this link, their name and their password:
+Send friends this link and a code, or the name and password that you made for them:
 
 `https://play.example.org/?server=wss://play.example.org/v1/play`
 
-They choose "New test server" and log in. The page also tries to load the list of Classic servers and
+They choose "New test server", log in or make an account, and then make a character. The page also tries to load the list of Classic servers and
 says that it could not: a page from this server may only talk to this server.
 
 Try the link yourself first, from outside your own network, such as on a phone without Wi-Fi.
@@ -180,6 +180,9 @@ sudo sh -eu -c '
 If a step fails, the ones after it are left out, and the server stays stopped if it was stopped already. Before you start it
 again then, `data/accounts` needs either the backup, named `accounts.db` and with no other `accounts.db*` beside it, or all the
 files from the folder `before-…`. They must belong to `atrinik`. Without them the server begins with no accounts.
+
+Update the page, the server and the world together, as in step 1: a server may refuse a page that is too old, and
+reloading does not help while the same old page is in `page/`.
 
 Make a backup before you update the server. A newer server may change the form of the file at its first
 start. It then leaves a copy of the old one beside it, whose name begins with `accounts-version`, because older servers cannot read the new form.

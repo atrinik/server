@@ -44,12 +44,11 @@ func run(arguments []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	way := flags.String("way", "", "websocket or webtransport (default: WebTransport if it works, as browsers do)")
 	name := flags.String("name", "", "account name")
 	registers := flags.Bool("register", false, "create the account, with an invite code that is asked for")
-	direct := flags.Bool("without-characters", false, "do as pages did before there was a list of characters: enter the world at once")
 	if err := flags.Parse(arguments); err != nil {
 		return err
 	}
-	if *name == "" || flags.NArg() != 0 || *way != "" && *way != overSocket && *way != overTransport || *registers && *direct {
-		return errors.New("usage: play-client -name NAME [-register | -without-characters] [-server ADDRESS] [-origin PAGE] [-way websocket|webtransport]")
+	if *name == "" || flags.NArg() != 0 || *way != "" && *way != overSocket && *way != overTransport {
+		return errors.New("usage: play-client -name NAME [-register] [-server ADDRESS] [-origin PAGE] [-way websocket|webtransport]")
 	}
 	address, err := url.Parse(*server)
 	if err != nil || (address.Scheme != "wss" && address.Scheme != "ws") {
@@ -90,7 +89,7 @@ func run(arguments []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	pieces := *address
 	pieces.Scheme = "http" + strings.TrimPrefix(address.Scheme, "ws")
 	pieces.Path, pieces.RawQuery = "/v1/pieces/", ""
-	client := &client{way: *way, address: address.String(), pieces: pieces.String(), origin: *origin, output: stdout, kept: make(map[twpiece.Name]*twpiece.Piece), knowsCharacters: !*direct}
+	client := &client{way: *way, address: address.String(), pieces: pieces.String(), origin: *origin, output: stdout, kept: make(map[twpiece.Name]*twpiece.Piece)}
 	client.news = make(chan struct{}, 1)
 	defer client.cut()
 	if err := client.enter(first); err != nil {
@@ -193,8 +192,6 @@ type client struct {
 
 	// kept is what the browser's cache would hold.
 	kept map[twpiece.Name]*twpiece.Piece
-	// knowsCharacters: the client can show a list of characters.
-	knowsCharacters bool
 	picture
 	choice
 	belongings
@@ -342,11 +339,8 @@ func (client *client) enter(way *playv1alpha1.ClientMessage) error {
 	client.forgetTales()
 	client.mu.Unlock()
 	client.carried, client.money, client.load, client.isWhole = make(map[uint32]*playv1alpha1.Item), nil, nil, false
-	features := []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING}
-	if client.knowsCharacters {
-		features = append(features, playv1alpha1.Feature_FEATURE_CHARACTERS, playv1alpha1.Feature_FEATURE_ITEMS, playv1alpha1.Feature_FEATURE_FIGHTING, playv1alpha1.Feature_FEATURE_SPEED,
-			playv1alpha1.Feature_FEATURE_TALKING)
-	}
+	features := []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING, playv1alpha1.Feature_FEATURE_CHARACTERS,
+		playv1alpha1.Feature_FEATURE_ITEMS, playv1alpha1.Feature_FEATURE_FIGHTING, playv1alpha1.Feature_FEATURE_SPEED, playv1alpha1.Feature_FEATURE_TALKING}
 	defer func() {
 		if !entered {
 			line.cut()
@@ -364,15 +358,11 @@ func (client *client) enter(way *playv1alpha1.ClientMessage) error {
 		switch kind := message.GetMessage().(type) {
 		case *playv1alpha1.ServerMessage_Hello:
 			hasWorld = slices.Contains(kind.Hello.GetFeatures(), playv1alpha1.Feature_FEATURE_WORLD)
-			client.serverHasList = slices.Contains(kind.Hello.GetFeatures(), playv1alpha1.Feature_FEATURE_CHARACTERS)
 			client.serverHasItems = slices.Contains(kind.Hello.GetFeatures(), playv1alpha1.Feature_FEATURE_ITEMS)
 			client.serverHasFights = slices.Contains(kind.Hello.GetFeatures(), playv1alpha1.Feature_FEATURE_FIGHTING)
 			client.serverHasTalks = slices.Contains(kind.Hello.GetFeatures(), playv1alpha1.Feature_FEATURE_TALKING)
 			client.done = 0
 			client.list, client.refused, client.request = nil, nil, 0
-			if way.GetRegister() != nil && !client.serverHasList {
-				return errors.New("this server cannot create accounts")
-			}
 			err = write(ctx, line, way)
 		case *playv1alpha1.ServerMessage_LoggedIn:
 			client.token = kind.LoggedIn.GetToken()
