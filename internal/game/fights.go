@@ -88,6 +88,8 @@ type hero struct {
 
 	target  *character
 	attacks bool
+	// waiting is a shot or spell that waits until the last action is over.
+	waiting *wanted
 	// isAimless: the player has to be told that there is no target, even if it
 	// was so before.
 	isAimless bool
@@ -110,6 +112,11 @@ type hero struct {
 	// hits and busy are for the next update.
 	hits []hit
 	busy int
+
+	// quick has what is in the quick slots, for what was carried as slotted.
+	quick        [saved.QuickSlots + 1]quickSlot
+	slotted      *items.Carried
+	quickVersion uint64
 }
 
 type hurt struct {
@@ -203,13 +210,16 @@ func (one *character) giveUp() {
 func (game *Game) fights() {
 	isSecond := game.tick%ticksPerSecond == 0
 	for _, one := range game.characters {
+		one.flight = nil
 		game.contain(one, game.noteTile) // They have walked since it was noted.
 	}
+	game.landShots()
 	for _, one := range game.characters {
 		game.contain(one, game.takeHurts)
 		if isSecond {
 			game.contain(one, game.passSecond)
 		}
+		game.contain(one, game.takeTurn)
 		game.contain(one, game.strikeTarget)
 	}
 	for _, den := range game.awake {
@@ -244,7 +254,7 @@ func (game *Game) strikeTarget(one *character) {
 	}
 	blow := fight.Strike(&one.fighter.Body, &target.fighter.Body, target.creature.den.random)
 	delay := inTicks(one.fighter.Delay)
-	one.fighter.ready, hero.busy, one.struck = game.tick+delay, int(delay), game.tick
+	one.acts(game, strikes, delay)
 	hero.isFighting(game.tick)
 	if one.idle >= stoppedTicks {
 		one.turnTo(target.at)
@@ -260,7 +270,7 @@ func (game *Game) strikePlayer(one *character) {
 	if creature.mood != hunting || target == nil || !game.canBeStruck(target) || one.fighter.Damage <= 0 || game.tick < one.fighter.ready || !game.canStrike(one, target) {
 		return
 	}
-	one.fighter.ready, one.struck = game.tick+inTicks(one.fighter.Delay), game.tick
+	one.acts(game, strikes, inTicks(one.fighter.Delay))
 	one.turnTo(target.at)
 	game.strike(one, target, fight.Strike(&one.fighter.Body, &target.fighter.Body, creature.den.random), "")
 }
@@ -291,7 +301,9 @@ func (game *Game) strike(one, target *character, blow fight.Blow, skill string) 
 		target.changeState()
 	}
 	if target.hero == nil {
-		target.provoke(game, one)
+		if !one.hasLeft && one.plane == target.plane { // What flew can come late.
+			target.provoke(game, one)
+		}
 	} else {
 		if target.seesFights {
 			target.hero.isFighting(game.tick)
@@ -571,6 +583,7 @@ func (game *Game) die(one, by *character) {
 		hero.died = &death{by: by}
 	}
 	hero.target, hero.attacks, hero.isAimless = nil, false, true
+	one.interrupt()
 	one.fighter.poison = poison{}
 	game.embody(one)
 	one.fighter.health = one.fighter.MaxHealth
@@ -643,28 +656,39 @@ func (game *Game) springTrap(one *character, pile *pile) {
 	}
 }
 
+// inSightAs returns the creature or player that a player sees under a number.
+func (one *character) inSightAs(number uint32) (*character, items.Refusal) {
+	view := &one.view
+	if view.arrives {
+		return nil, items.Gone
+	}
+	var found *character
+	if number == view.own {
+		found = one
+	} else if index := slices.IndexFunc(view.others, func(known other) bool { return known.newest.ID == number }); index >= 0 {
+		found = view.others[index].character
+	}
+	switch {
+	case found == nil && view.thing(number) != nil:
+		return nil, items.WrongTarget
+	case found == nil || found.hasLeft || found.broken:
+		return nil, items.Gone
+	}
+	return found, items.None
+}
+
 // aim takes the target that a player has picked.
 func (game *Game) aim(one *character, request *Request) items.Refusal {
-	view, hero := &one.view, one.hero
+	hero := one.hero
 	if request.Thing == 0 {
 		hero.target, hero.attacks = nil, request.Attack
 		return items.None
 	}
-	if view.arrives {
-		return items.Gone
+	target, refusal := one.inSightAs(request.Thing)
+	if refusal != items.None {
+		return refusal
 	}
-	var target *character
-	if request.Thing == view.own {
-		target = one
-	} else if index := slices.IndexFunc(view.others, func(known other) bool { return known.newest.ID == request.Thing }); index >= 0 {
-		target = view.others[index].character
-	}
-	switch {
-	case target == nil && view.thing(request.Thing) != nil:
-		return items.WrongTarget
-	case target == nil || target.hasLeft || target.broken:
-		return items.Gone
-	case request.Attack && !target.isPrey():
+	if request.Attack && !target.isPrey() {
 		return items.WrongTarget
 	}
 	hero.target, hero.attacks = target, request.Attack
@@ -719,6 +743,7 @@ func (game *Game) prepare(one *character, entry *Entry) {
 			hero.mana = max(*self.Mana, 0)
 		}
 	}
+	game.bringSlots(one)
 	game.embody(one)
 	hero.savedVersion = hero.version
 }

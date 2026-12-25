@@ -44,7 +44,7 @@ func Bring(catalog *Catalog, saved *character.Items, money, strength int64) *Car
 	}
 	carried.Stacks = make([]Stack, 0, len(saved.List))
 	for _, one := range saved.List {
-		stack := Stack{Item: catalog.Item(one.Definition, one.Fields), Count: one.Count, quickSlot: one.QuickSlot}
+		stack := Stack{Item: catalog.Item(one.Definition, one.Fields), Count: one.Count, QuickSlot: one.QuickSlot}
 		if name, isBag := strings.CutPrefix(one.Slot, bagSlot); isBag {
 			group := Group(max(slices.Index(groupNames[:], name), 0))
 			if stack.bagPercent > 0 && stack.Count == 1 && carried.bags(group) < BagSlots(group) && (stack.bagOnlyFor == NoGroup || stack.bagOnlyFor == group) {
@@ -75,7 +75,7 @@ func (carried *Carried) Saved() *character.Items {
 		if stack.BagFor != NoGroup {
 			slot = bagSlot + groupNames[stack.BagFor]
 		}
-		saved.List[index] = character.Item{Definition: stack.definition, Count: stack.Count, Slot: slot, QuickSlot: stack.quickSlot, Fields: stack.fields}
+		saved.List[index] = character.Item{Definition: stack.definition, Count: stack.Count, Slot: slot, QuickSlot: stack.QuickSlot, Fields: stack.fields}
 	}
 	return saved
 }
@@ -393,6 +393,9 @@ func (carried *Carried) comeOff(index int) {
 	for other := range carried.Stacks {
 		if one := &carried.Stacks[other]; other != index && one.Takes(stack.Item, stack.Count) {
 			one.Count += stack.Count
+			if one.QuickSlot == 0 {
+				one.QuickSlot = stack.QuickSlot
+			}
 			carried.Stacks = slices.Delete(carried.Stacks, index, index+1)
 			return
 		}
@@ -459,12 +462,18 @@ func (carried *Carried) Use(keys *NewKeys, key uint64, level int64) (after *Carr
 	}
 	switch stack := &carried.Stacks[index]; stack.use {
 	case Eat, Drink:
+		if stack.kind == "potion" {
+			return carried, Used{}, CannotUse // See HeldSpell.
+		}
 		meal := stack.meal()
 		if after, _, refusal = carried.Remove(key, 1); refusal == None {
 			used.Meal = meal
 		}
 		return after, used, refusal
 	case Read:
+		if stack.kind == "scroll" {
+			return carried, Used{}, CannotUse
+		}
 		return carried, Used{Title: stack.shown().fullName(), Text: stack.text}, None
 	case Burn:
 		if stack.Slot == Light {

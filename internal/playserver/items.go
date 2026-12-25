@@ -75,15 +75,20 @@ func (connection *connection) ask(request *game.Request) *ending {
 // answered lets the game go on after an answer was sent. If the player wants to
 // leave and nothing from before that waits any more, it is time now.
 func (connection *connection) answered() *ending {
+	if end := connection.countAnswer(); end != nil || connection.visit == nil {
+		return end
+	}
+	connection.visit.Answered()
+	return nil
+}
+
+func (connection *connection) countAnswer() *ending {
 	connection.waitingRequests--
 	if connection.leaving != nil && connection.departure == nil {
 		if connection.beforeLeaving--; connection.beforeLeaving <= 0 {
-			if end := connection.leaveOrWait(); end != nil || connection.visit == nil {
-				return end
-			}
+			return connection.leaveOrWait()
 		}
 	}
-	connection.visit.Answered()
 	return nil
 }
 
@@ -247,22 +252,43 @@ var refusals = [items.RefusalCount]struct {
 	items.PriceChanged:   {playv1alpha1.Refused_REASON_PRICE_CHANGED, "price-changed"},
 	items.NotTaken:       {playv1alpha1.Refused_REASON_NOT_TAKEN, "not-taken"},
 	items.AlreadyKnown:   {playv1alpha1.Refused_REASON_ALREADY_KNOWN, "already-known"},
+	items.Interrupted:    {playv1alpha1.Refused_REASON_INTERRUPTED, "interrupted"},
+	items.TooLittleMana:  {playv1alpha1.Refused_REASON_TOO_LITTLE_MANA, "too-little-mana"},
+	items.NoAmmunition:   {playv1alpha1.Refused_REASON_NO_AMMUNITION, "no-ammunition"},
 }
 
 // sendAnswer answers a request about items.
 func (connection *connection) sendAnswer(answer *game.Answer) *ending {
+	if end := connection.writeAnswer(answer); end != nil {
+		return end
+	}
+	return connection.answered()
+}
+
+func (connection *connection) writeAnswer(answer *game.Answer) *ending {
 	if answer.Refusal != items.None {
-		if end := connection.refuseRequest(answer.Request, refusals[answer.Refusal].reason, 0); end != nil {
-			return end
-		}
-		return connection.answered()
+		return connection.refuseRequest(answer.Request, refusals[answer.Refusal].reason, 0)
 	}
 	for _, message := range answerMessages(answer) {
 		if end := connection.send(message); end != nil {
 			return end
 		}
 	}
-	return connection.answered()
+	return nil
+}
+
+// sendLater answers shots and spells that have waited. The game has gone on
+// with other requests meanwhile.
+func (connection *connection) sendLater(answers []game.Answer) *ending {
+	for index := range answers {
+		if end := connection.writeAnswer(&answers[index]); end != nil {
+			return end
+		}
+		if end := connection.countAnswer(); end != nil || connection.visit == nil {
+			return end
+		}
+	}
+	return nil
 }
 
 var pileKinds = [...]playv1alpha1.Thing_Kind{game.LooseItem: playv1alpha1.Thing_KIND_ITEM, game.Chest: playv1alpha1.Thing_KIND_CHEST, game.Corpse: playv1alpha1.Thing_KIND_CORPSE}

@@ -17,7 +17,8 @@ import (
 
 const (
 	fightHelp = `In a fight: foes, target THING (0 for nobody), attack THING, self, fight [THING] until one of you is dead (without a number, the nearest),
-and rest until you are well.`
+and rest until you are well. spells, shoot [THING] or shoot to DIRECTION from 0 to 255 with 0 to the north, cast SPELL [THING] or cast SPELL to DIRECTION,
+and slot NUMBER item ITEM, slot NUMBER spell SPELL or slot NUMBER for nothing.`
 	// longestFight is after how long the client gives up, or stops resting.
 	longestFight = 5 * time.Minute
 	// closeTiles is how near the client goes to somebody it fights.
@@ -31,6 +32,8 @@ type arms struct {
 	progress *playv1alpha1.Progress
 	skills   map[uint32]*playv1alpha1.Skill
 	effects  map[uint32]*playv1alpha1.Effect
+	spells   map[uint32]*playv1alpha1.Spell
+	slots    map[uint32]*playv1alpha1.QuickSlot
 	facts    map[string]*playv1alpha1.Fact
 	target   *playv1alpha1.Targeted
 	// foes are the creatures in sight that can be attacked.
@@ -44,6 +47,7 @@ func (client *client) forgetFights() {
 	client.vitals, client.progress, client.target = nil, nil, nil
 	client.skills, client.effects, client.facts = make(map[uint32]*playv1alpha1.Skill), make(map[uint32]*playv1alpha1.Effect), make(map[string]*playv1alpha1.Fact)
 	client.foes = make(map[uint32]*playv1alpha1.Thing)
+	client.spells, client.slots = make(map[uint32]*playv1alpha1.Spell), make(map[uint32]*playv1alpha1.QuickSlot)
 }
 
 // nameFor says what to call somebody in a fight. The caller has the mutex.
@@ -80,6 +84,9 @@ func (client *client) hearFights(message *playv1alpha1.ServerMessage) {
 			delete(client.foes, id)
 		}
 	case *playv1alpha1.ServerMessage_Fight:
+		for _, shot := range kind.Fight.GetShots() {
+			fmt.Fprintf(client.output, "It flies: %s, for %d ticks.\n", shot.GetImage(), shot.GetTicks())
+		}
 		for _, hit := range kind.Fight.GetHits() {
 			by, on := client.nameFor(hit.GetBy()), client.nameFor(hit.GetOn())
 			switch hit.GetResult() {
@@ -123,6 +130,15 @@ func (client *client) hearFights(message *playv1alpha1.ServerMessage) {
 		for _, id := range own.GetEffectsGone() {
 			delete(client.effects, id)
 		}
+		for _, spell := range own.GetSpells() {
+			client.spells[spell.GetId()] = spell
+		}
+		for _, id := range own.GetSpellsGone() {
+			delete(client.spells, id)
+		}
+		for _, slot := range own.GetQuickSlots() {
+			client.slots[slot.GetSlot()] = slot
+		}
 		for _, fact := range own.GetFacts() {
 			client.facts[fact.GetName()] = fact
 		}
@@ -151,10 +167,87 @@ func (client *client) aim(thing uint32, attacks bool) error {
 	})
 }
 
+func (client *client) showSpells() {
+	for _, id := range slices.Sorted(maps.Keys(client.spells)) {
+		spell := client.spells[id]
+		fmt.Fprintf(client.output, "  %d: %s, %d mana, %d tiles, %s\n", id, spell.GetName(), spell.GetMana(), spell.GetTiles(), shortName(spell.GetAim(), "AIM_"))
+	}
+	for _, number := range slices.Sorted(maps.Keys(client.slots)) {
+		switch slot := client.slots[number]; what := slot.GetWhat().(type) {
+		case *playv1alpha1.QuickSlot_Item:
+			fmt.Fprintf(client.output, "  slot %d: %s\n", number, client.carried[what.Item].GetName())
+		case *playv1alpha1.QuickSlot_Spell:
+			fmt.Fprintf(client.output, "  slot %d: the spell %s\n", number, client.spells[what.Spell].GetName())
+		default:
+			if slot.GetName() != "" {
+				fmt.Fprintf(client.output, "  slot %d: no %s left\n", number, slot.GetName())
+			}
+		}
+	}
+}
+
+// shootOrCast reads shoot [THING | to DIRECTION], cast SPELL [THING | to DIRECTION]
+// or slot NUMBER [item ITEM | spell SPELL].
+func (client *client) shootOrCast(words []string) error {
+	var numbers []uint32
+	word := ""
+	for _, one := range words[1:] {
+		if number, err := strconv.ParseUint(one, 10, 32); err == nil {
+			numbers = append(numbers, uint32(number))
+		} else if one == "to" || one == "item" || one == "spell" {
+			word = one
+		} else {
+			return errItemUsage
+		}
+	}
+	first := uint32(0)
+	if words[0] != "shoot" {
+		if len(numbers) == 0 {
+			return errItemUsage
+		}
+		first, numbers = numbers[0], numbers[1:]
+	}
+	if len(numbers) > 1 || len(numbers) == 0 && word != "" || words[0] == "slot" && len(numbers) == 1 && word != "item" && word != "spell" ||
+		words[0] != "slot" && (word == "item" || word == "spell") {
+		return errItemUsage
+	}
+	err := client.ask(func() bool { return client.done == client.request }, func(request uint32) *playv1alpha1.ClientMessage {
+		switch words[0] {
+		case "shoot":
+			shoot := &playv1alpha1.Shoot{Request: request}
+			if word == "to" {
+				shoot.At = &playv1alpha1.Shoot_Direction{Direction: numbers[0]}
+			} else if len(numbers) > 0 {
+				shoot.At = &playv1alpha1.Shoot_Thing{Thing: numbers[0]}
+			}
+			return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Shoot{Shoot: shoot}}
+		case "cast":
+			cast := &playv1alpha1.Cast{Request: request, Spell: first}
+			if word == "to" {
+				cast.At = &playv1alpha1.Cast_Direction{Direction: numbers[0]}
+			} else if len(numbers) > 0 {
+				cast.At = &playv1alpha1.Cast_Thing{Thing: numbers[0]}
+			}
+			return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Cast{Cast: cast}}
+		}
+		into := &playv1alpha1.SetQuickSlot{Request: request, Slot: first}
+		if word == "item" {
+			into.What = &playv1alpha1.SetQuickSlot_Item{Item: numbers[0]}
+		} else if word == "spell" {
+			into.What = &playv1alpha1.SetQuickSlot_Spell{Spell: numbers[0]}
+		}
+		return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_SetQuickSlot{SetQuickSlot: into}}
+	})
+	if err == nil {
+		fmt.Fprintln(client.output, "Done.")
+	}
+	return err
+}
+
 // handleFight does the commands about fights. It says whether it was one.
 func (client *client) handleFight(words []string) (bool, error) {
 	switch words[0] {
-	case "foes", "target", "attack", "self", "fight", "rest":
+	case "foes", "target", "attack", "self", "fight", "rest", "spells", "shoot", "cast", "slot":
 	default:
 		return false, nil
 	}
@@ -166,6 +259,15 @@ func (client *client) handleFight(words []string) (bool, error) {
 	}
 	if !isThere {
 		return true, errNotThere
+	}
+	switch words[0] {
+	case "shoot", "cast", "slot":
+		return true, client.shootOrCast(words)
+	case "spells":
+		client.mu.Lock()
+		defer client.mu.Unlock()
+		client.showSpells()
+		return true, nil
 	}
 	thing := uint32(0)
 	if len(words) > 1 {

@@ -4,6 +4,7 @@ import (
 	playv1alpha1 "github.com/atrinik/protocol/gen/go/atrinik/play/v1alpha1"
 	"github.com/atrinik/protocol/play"
 	"github.com/atrinik/server/internal/game"
+	"github.com/atrinik/server/internal/items"
 	"github.com/atrinik/server/internal/trade"
 	"google.golang.org/protobuf/proto"
 )
@@ -26,7 +27,7 @@ func tradeRequest(message *playv1alpha1.ClientMessage) *game.Request {
 
 var serviceKinds = map[string]playv1alpha1.Service_Kind{trade.EndWeakness: playv1alpha1.Service_KIND_END_WEAKNESS, trade.Identify: playv1alpha1.Service_KIND_IDENTIFY}
 
-var spellAims = map[string]playv1alpha1.Spell_Aim{"line": playv1alpha1.Spell_AIM_LINE, "player": playv1alpha1.Spell_AIM_PLAYER}
+var spellAims = map[string]playv1alpha1.Spell_Aim{items.AimLine: playv1alpha1.Spell_AIM_LINE, items.AimPlayer: playv1alpha1.Spell_AIM_PLAYER}
 
 // tradeMessages says what an update has about the trade window.
 func tradeMessages(update *game.Update) []*playv1alpha1.ServerMessage {
@@ -95,9 +96,7 @@ func offer(state *game.OfferState) *playv1alpha1.Offer {
 	case state.Item != nil:
 		message.Gets = &playv1alpha1.Offer_Item{Item: item(state.Item)}
 	case state.Spell != nil:
-		spell := state.Spell
-		message.Gets = &playv1alpha1.Offer_Spell{Spell: &playv1alpha1.Spell{Id: spell.Number, Name: spell.Name, Description: spell.Text, Image: spell.Image,
-			Mana: size32(spell.Mana), Aim: spellAims[spell.Aim], Tiles: size32(spell.Tiles)}}
+		message.Gets = &playv1alpha1.Offer_Spell{Spell: spell(state.Spell)}
 	default:
 		service := state.Service
 		message.Gets = &playv1alpha1.Offer_Service{Service: &playv1alpha1.Service{Kind: serviceKinds[service.Kind], Name: service.Name, Description: service.Text,

@@ -69,6 +69,7 @@ type settings struct {
 	fights  bool
 	talks   bool
 	trades  bool
+	shots   bool
 	profile string
 	connect string
 	state   string
@@ -90,6 +91,7 @@ func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) erro
 	flags.BoolVar(&settings.fights, "fights", false, "everybody stays beside a place where creatures appear, and attacks the nearest one")
 	flags.BoolVar(&settings.talks, "talks", false, "one in five stays beside somebody, and says something twice a second")
 	flags.BoolVar(&settings.trades, "trades", false, "like -talks with traders: they also buy or sell something twice a second")
+	flags.BoolVar(&settings.shots, "shots", false, "like -fights, but they shoot arrows or cast spells twice a second instead")
 	flags.StringVar(&settings.profile, "cpuprofile", "", "write what the server spends its time on to a `file` for go tool pprof")
 	flags.StringVar(&settings.state, "state", "", "`folder` on the disk to save to, for a while (default: that for temporary files)")
 	flags.StringVar(&settings.connect, "connect", "", "only for play-load itself: be the players of this server")
@@ -97,9 +99,10 @@ func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) erro
 		return err
 	}
 	if flags.NArg() != 0 || settings.players < 1 || settings.players > mostPlayers || settings.time <= 0 || (settings.pack == "") == (settings.connect == "") {
-		return errors.New("usage: play-load -pack FILE [-players NUMBER] [-time DURATION] [-crowd] [-items] [-fights] [-talks] [-trades] [-state FOLDER] [-cpuprofile FILE]")
+		return errors.New("usage: play-load -pack FILE [-players NUMBER] [-time DURATION] [-crowd] [-items] [-fights] [-talks] [-trades] [-shots] [-state FOLDER] [-cpuprofile FILE]")
 	}
 	settings.talks = settings.talks || settings.trades
+	settings.fights = settings.fights || settings.shots
 	if settings.connect != "" {
 		return playAll(ctx, settings)
 	}
@@ -275,7 +278,7 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 	}
 	others, stopPlayers := context.WithCancel(ctx)
 	defer stopPlayers()
-	command := exec.CommandContext(others, self, "-connect", listener.Addr().String(), "-players", fmt.Sprint(settings.players), fmt.Sprintf("-crowd=%t", settings.crowd), fmt.Sprintf("-items=%t", settings.items), fmt.Sprintf("-fights=%t", settings.fights), fmt.Sprintf("-talks=%t", settings.talks), fmt.Sprintf("-trades=%t", settings.trades))
+	command := exec.CommandContext(others, self, "-connect", listener.Addr().String(), "-players", fmt.Sprint(settings.players), fmt.Sprintf("-crowd=%t", settings.crowd), fmt.Sprintf("-items=%t", settings.items), fmt.Sprintf("-fights=%t", settings.fights), fmt.Sprintf("-talks=%t", settings.talks), fmt.Sprintf("-trades=%t", settings.trades), fmt.Sprintf("-shots=%t", settings.shots))
 	command.Stdout, command.Stderr = stderr, stderr
 	if err := command.Start(); err != nil {
 		return err
@@ -307,6 +310,8 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 	const sent = `atrinik_packet_bytes_total{direction="out"}`
 	const done, refused = `atrinik_messages_sent_total{kind="done"}`, `atrinik_messages_sent_total{kind="refused"}`
 	const speeches, journals = `atrinik_messages_sent_total{kind="speech"}`, `atrinik_messages_sent_total{kind="journal"}`
+	const shot, cast = `atrinik_messages_received_total{kind="shoot"}`, `atrinik_messages_received_total{kind="cast"}`
+	shotBefore, castBefore := count(metrics, shot), count(metrics, cast)
 	const bought, sold, windows = `atrinik_messages_received_total{kind="accept"}`, `atrinik_messages_received_total{kind="sell"}`, `atrinik_messages_sent_total{kind="trade"}`
 	tradesBefore, windowsBefore := count(metrics, bought)+count(metrics, sold), count(metrics, windows)
 	speechesBefore, journalsBefore := count(metrics, speeches), count(metrics, journals)
@@ -352,7 +357,10 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 	if settings.trades {
 		fmt.Fprintf(stdout, "trades: %d requests to buy or sell, %d messages about a trade window\n", count(metrics, bought)+count(metrics, sold)-tradesBefore, count(metrics, windows)-windowsBefore)
 	}
-	if settings.items || settings.talks {
+	if settings.shots {
+		fmt.Fprintf(stdout, "shots: %d with bows, %d spells\n", count(metrics, shot)-shotBefore, count(metrics, cast)-castBefore)
+	}
+	if settings.items || settings.talks || settings.shots {
 		fmt.Fprintf(stdout, "requests: %d done, %d refused\n", count(metrics, done)-doneBefore, count(metrics, refused)-refusedBefore)
 	}
 	if settings.fights {
@@ -386,6 +394,13 @@ func spread(running *game.Game, places *world.World, settings settings) error {
 		if len(dens) > 0 {
 			state.Self = &character.Self{At: character.Place(dens[index%len(dens)])}
 		}
+		if settings.shots {
+			bow, arrow, spell := shooting(places)
+			// Enough of all for as long as it takes.
+			state.Skills = &character.Skills{List: append(slices.Clone(skills.List), character.Skill{Name: "skill_wizardry_spells", Experience: strongExperience})}
+			state.Items = &character.Items{List: []character.Item{{Definition: bow, Count: 1, Slot: "ranged"}, {Definition: arrow, Count: 5000, Slot: "ammunition"}}}
+			state.Spells = &character.Spells{List: []character.Spell{{Name: spell}}}
+		}
 		if settings.talksTo(index+1) && len(people) > 0 {
 			state.Self = &character.Self{At: character.Place(people[index/5%len(people)]), Money: 10_000_000}
 		}
@@ -407,6 +422,16 @@ func spread(running *game.Game, places *world.World, settings settings) error {
 		running.Tick()
 	}
 	return nil
+}
+
+// shooting returns a bow, its arrows and a spell that flies, of the real world or
+// of the one for tests.
+func shooting(places *world.World) (bow, arrow, spell string) {
+	bow, arrow, spell = "bow_short", "arrow", "spell_magic_bullet"
+	if places.Items().Spell(spell) == nil {
+		bow, spell = "bow", "secret_magic_dart"
+	}
+	return bow, arrow, spell
 }
 
 // nearest returns the places near the start where such creatures appear: as many

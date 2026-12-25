@@ -45,7 +45,10 @@ type Update struct {
 	Speech     *Speech
 	// TalkEnded: the talk that was open is over.
 	TalkEnded bool
-	Answer    *Answer
+	// Later are answers to shots and spells that have waited. They come before
+	// Answer.
+	Later  []Answer
+	Answer *Answer
 	// Self is where the player's character is.
 	Self *Self
 	// Moved is where others are who have moved.
@@ -121,7 +124,7 @@ type TileState struct {
 
 func (update *Update) isEmpty() bool {
 	return update.Arrived == nil && len(update.Chunks) == 0 && update.Place == nil && update.Sight == nil &&
-		update.Fight == nil && update.Died == nil && update.Own == nil && update.Targeted == nil && update.Inventory == nil && update.Closed == 0 && update.Contents == nil && update.Answer == nil &&
+		update.Fight == nil && update.Died == nil && update.Own == nil && update.Targeted == nil && update.Inventory == nil && update.Closed == 0 && update.Contents == nil && update.Answer == nil && len(update.Later) == 0 &&
 		update.Journal == nil && len(update.Lines) == 0 && update.Speech == nil && !update.TalkEnded && update.Trade == nil && !update.TradeEnded && !update.hasPositions()
 }
 
@@ -145,10 +148,13 @@ func (update *Update) size() int {
 		bytes += 32 + 20*len(update.Sight.Tiles) + 96*len(update.Sight.Others) + 32*len(update.Sight.Moved) + 4*len(update.Sight.Gone) + 96*len(update.Sight.Things) + 8*len(update.Sight.Health)
 	}
 	if update.Fight != nil {
-		bytes += 24*len(update.Fight.Hits) + 12*len(update.Fight.Strikers)
+		bytes += 24*len(update.Fight.Hits) + 12*len(update.Fight.Acts) + 64*len(update.Fight.Shots)
 	}
 	if update.Own != nil {
-		bytes += 64 + 32*len(update.Own.Facts) + 128*(len(update.Own.Skills)+len(update.Own.Effects))
+		bytes += 64 + 32*len(update.Own.Facts) + 128*(len(update.Own.Skills)+len(update.Own.Effects)+len(update.Own.Slots))
+		for index := range update.Own.Spells {
+			bytes += 64 + len(update.Own.Spells[index].Text)
+		}
 	}
 	// A player gets a whole list, or many items at once, only for an answer, and
 	// there is only one answer at a time.

@@ -12,8 +12,15 @@ import (
 // Fight is what happened around the player in a tick.
 type Fight struct {
 	Hits []Hit
-	// Strikers are the numbers of those in sight who have struck.
-	Strikers []uint32
+	Acts []Acted
+	// Shots are what begins to fly.
+	Shots []Shot
+}
+
+// Acted says that somebody in sight has done something, by the number.
+type Acted struct {
+	Thing uint32
+	Kind  ActKind
 }
 
 // Hit is what the player's character did or got. By is 0 if nobody did it whom
@@ -45,6 +52,8 @@ type OwnState struct {
 	Skills   []SkillState
 	Effects  []EffectState
 	Gone     []uint32 // effects
+	Spells   []SpellState
+	Slots    []SlotState
 	Facts    []items.Fact
 }
 
@@ -98,6 +107,10 @@ type ownTold struct {
 	facts    []items.Fact
 	target   Target
 	spells   []string // by number, from 1
+	known    []SpellState
+	// slots are the quick slots as of slotsVersion.
+	slots        [saved.QuickSlots + 1]SlotState
+	slotsVersion uint64
 }
 
 // spell is the number of a spell for this connection.
@@ -165,15 +178,23 @@ func (game *Game) tellFight(own *character, update *Update) {
 	}
 	if !own.visit.isBehind() {
 		if own.struck == game.tick {
-			happened.Strikers = append(happened.Strikers, view.own)
+			happened.Acts = append(happened.Acts, Acted{view.own, own.act})
+			if own.flight != nil {
+				happened.Shots = append(happened.Shots, own.flight.shot())
+			}
 		}
 		for index := range view.others {
-			if known := &view.others[index]; known.character.struck == game.tick && known.seen+1 >= game.tick && len(happened.Strikers) < mostHits {
-				happened.Strikers = append(happened.Strikers, known.newest.ID)
+			if known := &view.others[index]; known.character.struck == game.tick && known.seen+1 >= game.tick && len(happened.Acts) < mostHits {
+				happened.Acts = append(happened.Acts, Acted{known.newest.ID, known.character.act})
+				if flight := known.character.flight; flight != nil && len(happened.Shots) < mostShots {
+					if shot, isSeen := game.shotFor(own, flight); isSeen {
+						happened.Shots = append(happened.Shots, shot)
+					}
+				}
 			}
 		}
 	}
-	if len(happened.Hits)+len(happened.Strikers) > 0 {
+	if len(happened.Hits)+len(happened.Acts) > 0 {
 		update.Fight = &happened
 	}
 	if died != nil {
@@ -184,8 +205,12 @@ func (game *Game) tellFight(own *character, update *Update) {
 	}
 }
 
-// mostHits is how many hits or strikes one update has at most.
-const mostHits = 200
+// mostHits is how many hits or acts one update has at most, and mostShots how
+// many shots.
+const (
+	mostHits  = 200
+	mostShots = 50
+)
 
 // tellOwn tells what has changed about the player's character.
 func (game *Game) tellOwn(character *character, update *Update) {
@@ -227,6 +252,7 @@ func (game *Game) tellOwn(character *character, update *Update) {
 			}
 		}
 		game.tellEffects(character, &own)
+		game.tellSpells(character, &own)
 		facts := character.facts()
 		for index, fact := range facts {
 			if own.IsStart && fact.Number != 0 || !own.IsStart && fact != told.facts[index] {
@@ -235,7 +261,8 @@ func (game *Game) tellOwn(character *character, update *Update) {
 		}
 		told.facts = facts
 	}
-	if own.IsStart || own.Vitals != nil || own.Busy > 0 || own.Progress != nil || len(own.Skills)+len(own.Effects)+len(own.Gone)+len(own.Facts) > 0 {
+	character.tellSlots(&own)
+	if own.IsStart || own.Vitals != nil || own.Busy > 0 || len(own.Spells)+len(own.Slots) > 0 || own.Progress != nil || len(own.Skills)+len(own.Effects)+len(own.Gone)+len(own.Facts) > 0 {
 		told.isTold = true
 		update.Own = &own
 	}

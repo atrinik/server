@@ -266,24 +266,3 @@ func (carried *Carried) Uncurse(isDamned bool) *Carried {
 	}
 	return after
 }
-
-// Spell is what the world says about a spell, as far as somebody who sells it
-// needs it.
-type Spell struct {
-	ID, Name, Text, Image string
-	// Level is what it needs, and Price what it is worth in copper.
-	Level, Price int64
-	Mana, Tiles  int64
-	// Aim is what the world calls it, such as "line" or "player".
-	Aim string
-}
-
-// Spell returns a spell, or nil.
-func (catalog *Catalog) Spell(id string) *Spell { return catalog.spells[id] }
-
-func newSpell(id string, all Fields) *Spell {
-	return &Spell{ID: id, Name: Short(cmp.Or(all.text(fieldName), "spell")), Text: Cut(all.text("text"), MostTextBytes), Image: all.text("image"),
-		Level: all.whole("requires.level", 0, 1000), Price: all.whole("price", 0, 1<<40),
-		// This is for the first level of who casts it.
-		Mana: all.whole("spell.mana", 0, 1e6), Tiles: all.whole("spell.tiles", 0, 1000), Aim: all.text("spell.aim")}
-}

@@ -66,7 +66,7 @@ func playOne(ctx context.Context, settings settings, number int) error {
 	if settings.trades {
 		features = append(features, playv1alpha1.Feature_FEATURE_TRADE)
 	}
-	hands := &hands{offers: make(map[uint32]*playv1alpha1.Offer), prices: make(map[uint32]uint64), isFighting: settings.fights, isTalking: settings.talksTo(number), people: make(map[uint32]bool), foes: make(map[uint32]*playv1alpha1.Position), random: rand.New(rand.NewPCG(4, uint64(number))), carried: make(map[uint32]bool), lying: make(map[uint32]bool), inside: make(map[uint32]bool)}
+	hands := &hands{offers: make(map[uint32]*playv1alpha1.Offer), prices: make(map[uint32]uint64), isFighting: settings.fights, isShooting: settings.shots, casts: number%2 == 0, isTalking: settings.talksTo(number), people: make(map[uint32]bool), foes: make(map[uint32]*playv1alpha1.Position), random: rand.New(rand.NewPCG(4, uint64(number))), carried: make(map[uint32]bool), lying: make(map[uint32]bool), inside: make(map[uint32]bool)}
 	group.Go(func() error {
 		if err := send(ctx, socket, &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Hello{Hello: &playv1alpha1.ClientHello{
 			Features: features}}}); err != nil {
@@ -158,6 +158,9 @@ type hands struct {
 	self           *playv1alpha1.Position // on arrival
 	isWaiting      bool
 	isFighting     bool
+	isShooting     bool
+	casts          bool // spells instead of arrows
+	spell          uint32
 	foes           map[uint32]*playv1alpha1.Position // creatures in sight that can be attacked
 	attacks        bool
 	isTalking      bool
@@ -229,6 +232,10 @@ func (hands *hands) hear(message *playv1alpha1.ServerMessage) {
 			delete(hands.foes, id)
 			delete(hands.people, id)
 		}
+	case *playv1alpha1.ServerMessage_Own:
+		for _, spell := range kind.Own.GetSpells() {
+			hands.spell = spell.GetId()
+		}
 	case *playv1alpha1.ServerMessage_Targeted:
 		hands.attacks = kind.Targeted.GetAttacks() && kind.Targeted.GetThing() != 0
 	case *playv1alpha1.ServerMessage_Done:
@@ -293,12 +300,18 @@ func (hands *hands) next() *playv1alpha1.ClientMessage {
 	if hands.isWaiting {
 		return nil
 	}
-	if hands.isFighting && (hands.attacks || len(hands.foes) == 0) || hands.isTalking && len(hands.people) == 0 {
+	if hands.isFighting && (hands.attacks && !hands.isShooting || len(hands.foes) == 0) || hands.isTalking && len(hands.people) == 0 {
 		return nil
 	}
 	hands.isWaiting = true
 	hands.request++
 	request := hands.request + 1 // 1 was for entering.
+	if hands.isShooting && hands.casts {
+		return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Cast{Cast: &playv1alpha1.Cast{Request: request, Spell: hands.spell, At: &playv1alpha1.Cast_Thing{Thing: hands.nearest()}}}}
+	}
+	if hands.isShooting {
+		return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Shoot{Shoot: &playv1alpha1.Shoot{Request: request, At: &playv1alpha1.Shoot_Thing{Thing: hands.nearest()}}}}
+	}
 	if hands.isFighting {
 		return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Target{Target: &playv1alpha1.Target{Request: request, Thing: hands.nearest(), Attack: true}}}
 	}

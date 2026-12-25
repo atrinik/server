@@ -93,6 +93,7 @@ type Condition struct {
 	Gender string `json:"gender"`
 	Race   string `json:"race"`
 	Option string `json:"option"`
+	Spell  string `json:"spell"`
 }
 
 // Step is one step of a topic. Exactly one of the first ones is there.
@@ -119,6 +120,7 @@ type Step struct {
 	Count         int64          `json:"count"`
 	Fields        map[string]any `json:"fields"`
 	Holds         []Holds        `json:"holds"`
+	Spell         string         `json:"spell"`
 	Texts         []string       `json:"texts"`
 	Help          string         `json:"help"`
 	Seconds       int64          `json:"seconds"`
@@ -260,6 +262,7 @@ func (book *Book) Speaks(talk string) bool {
 // it returns a new one, so that all of it counts or nothing.
 type Own struct {
 	Quests  *character.Quests
+	Spells  *character.Spells
 	Carried *items.Carried
 }
 
@@ -331,6 +334,8 @@ func (book *Book) holds(scene *Scene, condition *Condition) (bool, error) {
 		holds = part.missing(&scene.Own, condition.Quest) == condition.Count
 	case "carries":
 		holds = scene.Carried.CountOf(condition.Item, condition.Named) > 0
+	case "knows_spell":
+		holds = scene.Spells.Knows(condition.Spell)
 	case "gender":
 		holds = condition.Gender == "male" && scene.IsMale || condition.Gender == "female" && scene.IsFemale
 	case "speaker_fights":

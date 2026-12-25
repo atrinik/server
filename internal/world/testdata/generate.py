@@ -8,7 +8,8 @@ With `creatures` after the directory it writes the same world with creatures in
 it, for `creatures.twpack`, and with `items` the same with items, chests and
 treasure lists, for `items.twpack`. With `creatures items fights` it has both, and
 all that a fight needs, for `fights.twpack`. With `talks` after these three there
-are people to talk to, and quests, for `talks.twpack`.
+are people to talk to, and quests, for `talks.twpack`. With `shots` after these four
+there are bows, wands and spells, for `shots.twpack`.
 
 `tilewright` is the command of a tilewright-world release; 0.41.0 wrote the
 pack. Players start at tile 36,1651 of `overworld`, as rules.json says.
@@ -490,6 +491,73 @@ for x, name in ((34, "merchant"), (40, "priest")):
     PEOPLE.append(spawn(x, 1647, (name, {}), tries_per_second=5.0))
     PEOPLE[-1]["inventory"][0]["inventory"] = [talks("", f"secret_{name}")]
     PEOPLE[-1]["inventory"][0]["inventory"][0]["fields"]["event"]["trade"] = f"secret_{name}"
+
+# What flies, and what casts spells.
+DART = {"kind": "spell_bullet", "image": "dart.111", "animation": "dart", "has_directions": True, "is_animated": False, "is_invisible": True}
+SHOTS = {
+    "secret_dart": DART | {"attack": {"weapon_magic": 100}},
+    "secret_comet": DART | {"attack": {"fire": 100}, "effect": {"explodes_into": "secret_dart"}},
+    "secret_glow": {"kind": "effect", "image": "glow.111", "is_invisible": True},
+    "secret_magic_dart": {"kind": "spell", "name": "magic dart", "image": "icon_dart.111", "text": "It stings.", "price": 6000, "requires": {"level": 1},
+                          "spell": {"mana": 4, "mana_growth_levels": 9.0, "cast_seconds": 1.0, "aim": "line", "tiles": 12, "damage": 7.0,
+                                    "effect": "secret_dart", "found_in": ["wand", "rod"], "wand_charges_least": 2, "wand_charges_most": 3}},
+    "secret_mend": {"kind": "spell", "name": "mend", "image": "icon_mend.111", "text": "It helps.", "price": 5000, "requires": {"level": 1},
+                    "spell": {"mana": 4, "cast_seconds": 1.0, "aim": "player", "tiles": 3, "heals_least": 8, "heals_most": 11, "heals_per_level": 1,
+                              "effect": "secret_glow", "found_in": ["rod", "balm"]}},
+    "secret_antidote": {"kind": "spell", "name": "antidote", "image": "icon_antidote.111", "requires": {"level": 1},
+                        "spell": {"mana": 5, "cast_seconds": 1.0, "aim": "player", "tiles": 4, "cures": ["poison"], "effect": "secret_glow"}},
+    "secret_hard_dart": {"kind": "spell", "name": "hard dart", "image": "icon_dart.111", "price": 9000, "requires": {"level": 5},
+                         "spell": {"mana": 9, "cast_seconds": 1.0, "aim": "line", "tiles": 12, "damage": 20.0, "effect": "secret_dart"}},
+    "secret_comets": {"kind": "spell", "name": "comet", "image": "icon_dart.111", "price": 9000, "requires": {"level": 1},
+                      "spell": {"mana": 9, "cast_seconds": 1.0, "aim": "line", "tiles": 12, "damage": 20.0, "effect": "secret_comet"}},
+    "secret_fog": {"kind": "spell", "name": "fog", "image": "icon_dart.111", "price": 1, "requires": {"level": 1},
+                   "spell": {"mana": 0, "aim": "line", "tiles": 5, "damage": 1.0, "effect": "secret_dart", "is_unfinished": True}},
+    "bow": {"kind": "bow", "group": "weapons", "name": "bow", "plural_name": "bows", "image": "bow.111", "is_identified": True, "weight_kg": 1.0, "price": 90,
+            "requires": {"skill": "skill_bow_archery"},
+            "weapon": {"ammunition_type": "arrows", "is_two_handed": True, "hit_bonus": 4, "hit_range": 18, "range": 4, "attack_delay_seconds": 0.625}},
+    "arrow": ITEMS["arrow"] | {"price": 1, "animation": "arrow", "has_directions": True, "attack": {"pierce": 100},
+                               "weapon": {"ammunition_type": "arrows", "damage": 3, "hit_range": 20, "range": 5, "attack_delay_seconds": 0.875, "break_chance_one_in": 0}},
+    "bolt": ITEMS["arrow"] | {"name": "bolt", "plural_name": "bolts", "image": "bolt.111", "weapon": {"ammunition_type": "bolts", "damage": 3}},
+    "glass_arrow": ITEMS["arrow"] | {"name": "glass arrow", "plural_name": "glass arrows", "attack": {"pierce": 100},
+                                     "weapon": {"ammunition_type": "arrows", "damage": 3, "range": 5, "attack_delay_seconds": 0.875, "break_chance_one_in": 1}},
+    "star": {"kind": "ammunition", "group": "weapons", "name": "star", "plural_name": "stars", "image": "star.111", "is_identified": True, "weight_kg": 0.1,
+             "attack": {"pierce": 100}, "weapon": {"is_thrown": True, "damage": 3, "hit_range": 20, "range": 7, "attack_delay_seconds": 1.375}},
+    "returning_star": {"kind": "ammunition", "group": "weapons", "name": "returning star", "plural_name": "returning stars", "image": "star.111",
+                       "is_identified": True, "weight_kg": 0.1, "attack": {"pierce": 100}, "ammunition": {"returns_to_shooter": True},
+                       "weapon": {"is_thrown": True, "damage": 3, "hit_range": 20, "range": 7, "attack_delay_seconds": 1.375}},
+    "wand": {"kind": "wand", "group": "magic", "name": "wand", "plural_name": "wands", "image": "wand.111", "price": 19, "casts": {"use_delay_seconds": 1.5}},
+    "rod": {"kind": "rod", "group": "magic", "name": "rod", "plural_name": "rods", "image": "rod.111", "price": 1850,
+            "casts": {"use_delay_seconds": 4.375, "charges": 3, "max_charges": 3, "charges_per_second": 0.32}},
+    "dart_wand": {"kind": "wand", "group": "magic", "name": "wand", "image": "wand.111", "is_identified": True, "level": 3,
+                  "casts": {"use_delay_seconds": 1.5, "spell": "secret_magic_dart", "charges": 2}},
+    "mend_scroll": {"kind": "scroll", "group": "magic", "name": "scroll", "plural_name": "scrolls", "image": "scroll.111", "level": 1, "price": 27,
+                    "casts": {"spell": "secret_mend"}},
+    "dart_scroll": {"kind": "scroll", "group": "magic", "name": "scroll", "plural_name": "scrolls", "image": "scroll.111", "level": 1, "price": 20,
+                    "casts": {"spell": "secret_magic_dart"}},
+    "comet_scroll": {"kind": "scroll", "group": "magic", "name": "scroll", "plural_name": "scrolls", "image": "scroll.111", "level": 1,
+                     "is_identified": True, "casts": {"spell": "secret_comets"}},
+    "antidote_potion": {"kind": "potion", "group": "potions", "name": "potion", "plural_name": "potions", "image": "potion.111", "level": 1, "price": 170,
+                        "title": "of relief", "casts": {"spell": "secret_antidote"}},
+    "dull_potion": {"kind": "potion", "group": "potions", "name": "potion", "plural_name": "potions", "image": "potion.111", "is_identified": True},
+    "teacher": CREATURE | PERSON | {"name": "teacher", "image": "teacher.111", "is_animated": False},
+    "skill_bow_archery": {"kind": "skill", "name": "bow archery", "image": "icon_bow.111"},
+    "skill_throwing": {"kind": "skill", "name": "throwing", "image": "icon_throwing.111"},
+    "skill_magic_devices": {"kind": "skill", "name": "magic devices", "image": "icon_devices.111"},
+    "skill_wizardry_spells": {"kind": "skill", "name": "wizardry spells", "image": "icon_wizardry.111"},
+}
+LESSON = {"secret_teacher": {"openings": [{"talk": "all"}], "topics": [
+    topic("all", "hello", {"do": "open_trade"}, {"choose": [
+        {"if": [{"check": "knows_spell", "spell": "secret_mend"}], "steps": [{"say": "You know it."}]},
+        {"steps": [{"say": "Learn."}]}]}, answer("Teach me.", "teach"), answer("Help me.", "help"), answer("Comets?", "comets")),
+    topic("all", "teach", {"do": "teach", "spell": "secret_mend", "text": "You have learned to mend."}),
+    topic("all", "help", {"do": "cast", "spell": "secret_mend"}, {"say": "There."}),
+    topic("all", "comets", {"do": "teach", "spell": "secret_comets"}, {"say": "Secret."}),
+]}}
+SHOP = {"secret_teacher": {"offers": [
+    {"id": f"secret_offer_{name}", "spell": f"secret_{name}", "price": price}
+    for name, price in (("magic_dart", 6000), ("hard_dart", 9000), ("comets", 9000), ("mend", 5000))
+] + [{"id": "secret_offer_bow", "item": "bow", "price": 90}, {"id": "secret_offer_arrow", "item": "arrow", "price": 1}]}}
+
 HERBS = lies(37, 1649, "chest")
 HERBS["inventory"] = [{"proto": "apple", "fields": {}}, quest("herbs", quest("secret_gather", {"proto": "herb", "fields": {}}, kind="item")),
                       quest("secret_keepsake", {"proto": "keepsake", "fields": {}}, kind="item_drop")]
@@ -568,6 +636,15 @@ def main():
     if talking:
         SPAWNS[0] = PEOPLE
         LYING[0] = [HERBS]
+    shooting = "shots" in sys.argv[2:]
+    if shooting:
+        TALKS.update({name: ITEM | {"is_invisible": False} | values for name, values in SHOTS.items()})
+        DIALOGUES.update(LESSON)
+        TRADES.update(SHOP)
+        LISTS["wands"] = {"picks_one": False, "entries": [{"item": "wand"}, {"item": "rod"}]}
+        PEOPLE.append(spawn(43, 1649, ("teacher", {}), tries_per_second=5.0))
+        PEOPLE[-1]["inventory"][0]["inventory"] = [talks("", "secret_teacher")]
+        PEOPLE[-1]["inventory"][0]["inventory"][0]["fields"]["event"]["trade"] = "secret_teacher"
     alive = "creatures" in sys.argv[2:]
     if alive:
         DEFINITIONS["spawn_point"] = {"layer": "sys", "kind": "spawn_point", "is_hidden_from_players": True, **FIXED}
@@ -641,9 +718,11 @@ def main():
         def shape(value):
             if isinstance(value, dict):
                 return {"type": "object", "fields": {name: shape(one) for name, one in value.items()}}
+            if isinstance(value, list):
+                return {"type": "list", "items": shape(value[0])}
             return {bool: boolean, int: integer, float: number, str: text}[type(value)]
 
-        for values in [*ITEMS.values(), *(FIGHTS.values() if fighting else ())]:
+        for values in [*ITEMS.values(), *(FIGHTS.values() if fighting else ()), *(SHOTS.values() if shooting else ())]:
             for name, value in values.items():
                 if name in ("base", "terrain"):
                     continue
@@ -657,7 +736,8 @@ def main():
             fields["event"] = shape({"trigger": "", "dialogue": "", "option": "", "trade": ""})
             fields["quest"] = shape({"kind": ""})
             fields["drops_once_per_player"] = boolean
-            fields["spell"] = shape({"mana": 0, "aim": "", "tiles": 0})
+            if not shooting:
+                fields["spell"] = shape({"mana": 0, "aim": "", "tiles": 0})
             for kind, all_of_them in (("quest", QUESTS), ("dialogue", DIALOGUES), ("trade", TRADES)):
                 write(root / f"profile/schema/{kind}.jsonc", {
                     "format": "tilewright.schema/1", "fields": shape_of(list(all_of_them.values()))["items"]["fields"]})

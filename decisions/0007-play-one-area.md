@@ -198,7 +198,8 @@ read, light), and look at the details. Reach is 1.5 tiles, with nothing in betwe
   the light. It burns down, and oil refills it.
 - The world's artifacts are used as they are. Treasure lists that ask for a magical bonus give one to weapons
   and clothing only, of which one in twenty is negative and cursed. Potions, scrolls and jewellery get a real effect of
-  the world instead. Wands, rods and spell books that name no spell are left out until S7.
+  the world instead. Since S7, wands and rods that name no spell get one
+  that works here. Spell books are still left out.
 - **A chest is not storage.** An hour after the last change it is filled as new, once nobody
   looks into it. It holds at most 100 stacks and the weight that the world says. Items that belong to the
   world come back an hour after they were taken.
@@ -210,7 +211,7 @@ read, light), and look at the details. Reach is 1.5 tiles, with nothing in betwe
 - Quest items, and those that the world lets vanish, are gone when dropped. Nothing can be dropped in a
   secret passage, because it would show where that is, and what the world has there is not shown.
 - At most 500 stacks lie on a tile and 20,000 in the world. Beyond that the oldest go early, which is counted.
-- Potions and scrolls cannot be used until S7. Locked doors
+- Potions and scrolls can be used since S7, if they hold a spell that works here. Locked doors
   do not open with keys yet.
 - New characters get the starting items of their look, identified and with the clothes on. Characters from before S3 get
   them once.
@@ -419,7 +420,47 @@ player. Health and mana come back by themselves.
 - Whoever struck or was struck at in the last 10 seconds waits 30 seconds, and can go on playing meanwhile. The same
   holds for entering with another character while the first is in a fight.
 
-*Until S7*, shooting, casting and quick slots are refused.
+**As built in S7.** What the text above leaves open for shots, spells and quick slots:
+
+*Shots*
+
+- Everything flies 16 tiles a second, and hits the first enemy whose middle is at most half a tile beside its way. Who that is
+  is settled at the start, so nobody can step aside, and the harm is done when it arrives. Players, and creatures that are nobody's enemy, are
+  never hit. A shot flies at most 18 tiles.
+- One can shoot at somebody who is out of range. It then falls short. Without a target or a direction the request is refused.
+- What one can see through does not stop a shot. Nobody can shoot out of a wall or a secret passage, because it would show where that is.
+- A bow reaches as far as the world says for the bow and what it shoots together. Both also add up for harm, hitting and time.
+  The skill does not add to the range.
+- What has been shot breaks by the chance that the world gives, or lies where the way ended and can be picked up. A weapon that
+  returns is back in its slot when it arrives. A crash loses what is in the air, like all that lies on the ground, but nothing is ever there twice.
+- A press that comes too early waits for its turn, and goes before the next strike. A newer one replaces it. Other
+  requests are answered meanwhile. Death, or being taken to another place, ends the waiting.
+
+*Spells*
+
+- Which spells work is decided by what the world says about them, not by a list of names: those that fly in a line and hurt the first
+  enemy without bursting, and those that heal somebody or cure poison and do nothing else. In the converted world these are magic bullet, cause light wounds and minor healing, and
+  greater healing and cure poison, which nobody teaches. The other 47 are refused, also for sale, in talks, and in items.
+- Spells always hit. Protection counts as with weapons.
+- The mana is paid when the spell begins. If the target is gone, too far away for healing, or there is too little mana, nothing is paid.
+- Healing gives no experience. Whoever heals somebody else is told how much the spell heals, and not how much was missing.
+- A spell is known once and for good. Buying one twice is refused. Money and spell are saved in the same moment.
+
+*Items with spells*
+
+- Wands and rods are worn at the bow's place and used by shooting. They need no mana. A wand loses a charge each time and does
+  nothing without one. The charges of a rod come back before it can be used again, so they are not counted.
+- A scroll or potion that heals or cures works at once on whoever uses it. A scroll whose spell flies goes to the target, and takes its
+  turn like a shot, but is refused instead of waiting.
+- Once identified, a scroll or potion with a spell that does not work here is not shown as usable. Before that, trying says so, and it is kept.
+
+*Quick slots*
+
+- There are 32, saved with the character. Each item and spell is in one at most.
+- When an item is used up its slot stays, and shows its name. The next identified item of the same kind takes the place.
+
+*Still refused:* spell books, potions with an effect other than a spell, balm and dust, all other spells, and weapons that bounce off walls,
+which only fly on. Traps that would cast a spell do nothing.
 
 **Measured** on 2026-12-24 with `cmd/play-load`, 500 players in the converted world, saving on, the server on 7 of 28 processor
 cores. Each kind ran three times for 20 seconds, before and after in turns, while other programs used
@@ -493,7 +534,7 @@ owner gives to someone. The empty rooms are changed later in the editor.
   Ending the talk leaves it open, and the other way round.
 - What a trader has to say about a purchase, a refusal or a sale is heard by the player alone. Most say nothing, as the world has no words for them.
 - An offer with a condition is not told while the condition does not hold. Accepting it then gets the same refusal as a number that was never given out.
-- Spells are shown to pages that can show fights, and cannot be bought before S7.
+- Spells are shown to pages that can show fights. Those that do not work here yet cannot be bought.
 
 *Goods*
 

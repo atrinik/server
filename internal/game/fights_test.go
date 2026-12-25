@@ -132,8 +132,8 @@ func (warrior *warrior) hear() {
 					warrior.Fatalf("a hit between others: %+v", hit)
 				}
 			}
-			for _, one := range update.Fight.Strikers {
-				knows(one, "a strike of")
+			for _, one := range update.Fight.Acts {
+				knows(one.Thing, "an act of")
 			}
 		}
 		if update.Died != nil {
@@ -322,7 +322,7 @@ func TestAPlayerBeatsARat(t *testing.T) {
 						t.Fatal("strikes again after", game.tick-last)
 					}
 					last = game.tick
-					if !slices.Contains(happened.Strikers, hero.me_) {
+					if !slices.Contains(happened.Acts, Acted{hero.me_, strikes}) {
 						t.Fatal("nobody saw it")
 					}
 				}

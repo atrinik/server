@@ -50,6 +50,9 @@ func (surveyor *surveyor) readStories() error {
 
 // prepareTrades gets the trades ready. The items have to be there.
 func (surveyor *surveyor) prepareTrades() error {
+	if err := surveyor.world.stories.CheckSpells(); err != nil {
+		return err
+	}
 	for name, trade := range surveyor.world.trades {
 		if err := trade.Prepare(surveyor.world.stories); err != nil {
 			return fmt.Errorf("the trade %q: %w", name, err)

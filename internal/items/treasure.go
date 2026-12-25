@@ -239,7 +239,7 @@ func (roll *roll) addMoney(copper int64) {
 }
 
 // make decides what is special about an item. It returns nil for one that would
-// be useless for good: those that need a random spell come with the spells.
+// be useless for good.
 func (roll *roll) make(base *known, entry *Entry) *Item {
 	kind, fields := base.item.Kind, character.Fields{}
 	definition := base.item.definition
@@ -247,9 +247,13 @@ func (roll *roll) make(base *known, entry *Entry) *Item {
 	switch kind.kind {
 	case "potion", "scroll", "ring", "amulet":
 		needsArtifact = !kind.isMagical && base.All.text("casts.spell") == "" && kind.text == "" && isGeneric(base)
-	case "wand", "rod", "spell_book":
-		if base.All.text("casts.spell") == "" {
+	case "wand", "rod":
+		if base.All.text(fieldSpell) == "" && (roll.isPlain || !roll.enchant(kind.kind, fields)) {
 			return nil
+		}
+	case "spell_book":
+		if base.All.text(fieldSpell) == "" {
+			return nil // What reading one does is not built yet.
 		}
 	}
 	chance := int64(artifactPercent)
@@ -298,6 +302,21 @@ func (roll *roll) make(base *known, entry *Entry) *Item {
 		}
 	}
 	return roll.catalog.Item(definition, fields)
+}
+
+// enchant puts a random spell into a wand or rod, of those that can be cast. It
+// says whether there is one.
+func (roll *roll) enchant(kind string, fields character.Fields) bool {
+	able := roll.catalog.foundIn[kind]
+	if len(able) == 0 {
+		return false
+	}
+	spell := able[roll.random.IntN(len(able))]
+	fields[fieldSpell], fields[fieldLevel] = spell.ID, whole(1+roll.random.Int64N(max(roll.level, 1)))
+	if kind == "wand" {
+		fields[fieldCharges] = whole(spell.leastCharges + roll.random.Int64N(max(spell.mostCharges-spell.leastCharges, 0)+1))
+	}
+	return true
 }
 
 // isGeneric says whether something is only there to become something else.

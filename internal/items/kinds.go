@@ -27,7 +27,7 @@ var slots = map[string]Slot{
 // included. The
 // caller must not change anything in them later.
 func NewCatalog(definitions map[string]Definition, lists map[string]*List, materials map[string]int64) (*Catalog, error) {
-	catalog := &Catalog{definitions: make(map[string]*known, len(definitions)), lists: lists, materials: materials, spells: make(map[string]*Spell)}
+	catalog := &Catalog{definitions: make(map[string]*known, len(definitions)), lists: lists, materials: materials, spells: make(map[string]*Spell), foundIn: make(map[string][]*Spell)}
 	catalog.unusable = &Kind{name: "unknown item", group: Materials, isUnusable: true, cannotDrop: true}
 	catalog.unusable.plain = catalog.unusable
 	money := &Kind{kind: "money", name: "money", group: Valuables, isIdentified: true}
@@ -35,15 +35,28 @@ func NewCatalog(definitions map[string]Definition, lists map[string]*List, mater
 	catalog.money = &Item{Kind: money, identity: "money", catalog: catalog}
 	var ids []string
 	for _, id := range slices.Sorted(maps.Keys(definitions)) {
-		if all := definitions[id].All; all.text("kind") == "spell" && all.text("group") == "" {
-			spell := newSpell(id, all)
-			if len(spell.Image) > MostNameBytes {
-				return nil, errors.New("the picture of a spell has a longer name than browsers can be told")
-			}
-			catalog.spells[id] = spell
+		all := definitions[id].All
+		if kind := all.text("kind"); all.text("group") != "" || kind != "spell" && kind != flies {
+			ids = append(ids, id)
+			continue
+		} else if kind == flies {
 			continue
 		}
-		ids = append(ids, id)
+		spell := newSpell(id, all, definitions[all.text("spell.effect")].All)
+		if max(len(spell.Image), len(spell.Look.Image), len(spell.Look.Animation)) > MostNameBytes {
+			return nil, errors.New("the picture of a spell has a longer name than browsers can be told")
+		}
+		catalog.spells[id] = spell
+		if spell.CanBeCast {
+			for _, kind := range [...]string{"wand", "rod"} {
+				if slices.Contains(all.words("spell.found_in"), kind) {
+					catalog.foundIn[kind] = append(catalog.foundIn[kind], spell)
+				}
+			}
+		}
+	}
+	// What casts a spell needs them all.
+	for _, id := range ids {
 		kind := catalog.newKind(definitions[id].All)
 		if max(len(strings.TrimSpace(kind.name+" "+kind.title)), len(strings.TrimSpace(kind.plural+" "+kind.title)), len(kind.image), len(kind.animation), len(kind.identifiedImage)) > MostNameBytes {
 			return nil, errors.New("the name or picture of an item is longer than browsers can be told")
@@ -116,10 +129,18 @@ func (catalog *Catalog) newKind(all Fields) *Kind {
 	}
 	kind.slot = slots[kind.kind]
 	isThrown := all.flag("weapon.is_thrown")
-	if kind.kind == "weapon" && isThrown {
+	if isThrown && (kind.kind == "weapon" || kind.kind == "ammunition") {
 		kind.slot = Ranged
 	}
 	kind.wholeStack = isThrown || kind.kind == "ammunition"
+	if spell := catalog.spells[all.text(fieldSpell)]; spell != nil && casts[kind.kind] {
+		if spell.CanBeCast {
+			kind.spell = spell
+		}
+		if kind.title == "" && kind.kind != "spell_book" {
+			kind.title = "of " + spell.Name
+		}
+	}
 	kind.twoHanded = all.flag("weapon.is_two_handed")
 	switch kind.kind {
 	case "food", "flesh":
@@ -130,6 +151,10 @@ func (catalog *Catalog) newKind(all Fields) *Kind {
 		if kind.text != "" {
 			kind.use = Read
 		}
+	case "potion":
+		kind.use = Drink
+	case "scroll":
+		kind.use = Read
 	case "lamp":
 		if all.number("light.strength_when_lit") > 0 {
 			kind.use = Burn

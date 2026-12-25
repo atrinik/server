@@ -57,10 +57,12 @@ type OfferState struct {
 	Service   *trade.Service
 }
 
-// SpellState is a spell with its number.
+// SpellState is a spell with its number, and what it costs and how far it
+// reaches if this player casts it.
 type SpellState struct {
 	Number uint32
 	*items.Spell
+	Mana, Tiles int64
 }
 
 // PriceState is what one of a stack brings, or what a service costs for it if
@@ -175,9 +177,15 @@ func (game *Game) accept(one *character, request *Request) items.Refusal {
 		after, refusal = good.Buy(one.carried, &game.piles.keys, price, request.Count)
 	case good.Spell != nil:
 		name = good.Spell.Name
-		refusal = items.NotPossible // Nobody can cast it yet.
-		if one.knows(good.Spell.ID) {
+		switch {
+		case one.knows(good.Spell.ID):
 			refusal = items.AlreadyKnown
+		case !good.Spell.CanBeCast || request.Count != 1:
+			refusal = items.NotPossible
+		case good.Spell.Level > game.levelOf(one.hero, skillWizardry):
+			refusal = items.LevelTooLow
+		default:
+			after, refusal = good.Pay(one.carried, price, 1)
 		}
 	default:
 		name = good.Service.Name
@@ -193,23 +201,14 @@ func (game *Game) accept(one *character, request *Request) items.Refusal {
 		return refusal
 	}
 	one.carried = after
+	if good.Spell != nil {
+		one.state.Spells = one.state.Spells.With(good.Spell.ID)
+		one.changeState()
+	}
 	stock.Take(good, request.Count)
 	one.mustSave, game.mustSave = true, true
 	game.remark(one, story.Bought, good.ID, name)
 	return items.None
-}
-
-// knows says whether a character has learned a spell.
-func (one *character) knows(spell string) bool {
-	if one.state.Spells == nil {
-		return false
-	}
-	for index := range one.state.Spells.List {
-		if one.state.Spells.List[index].Name == spell {
-			return true
-		}
-	}
-	return false
 }
 
 // serveWith does a service for a price. If the player can see that it would do
@@ -382,7 +381,8 @@ func (game *Game) compareOffers(one *character, goods []*trade.Good, change *Tra
 			offer.Item = number(good.Item, 1)
 		}
 		if good.Spell != nil {
-			offer.Spell = &SpellState{one.own.spell(good.Spell.ID), good.Spell}
+			spell := game.spellFor(one, good.Spell)
+			offer.Spell = &spell
 		}
 		for _, cost := range good.Costs {
 			offer.Costs = append(offer.Costs, *number(cost.Item, cost.Count))

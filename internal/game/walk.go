@@ -43,7 +43,10 @@ type character struct {
 	visit  *Visit
 	look   uint16
 	names  uint32 // how often the name has changed
-	struck uint32 // the last tick in which the character struck
+	struck uint32 // the last tick in which the character struck, shot or cast
+	act    ActKind
+	// flight is what the character has shot in this tick.
+	flight *flight
 	// fighter is nil for whom nobody can hurt.
 	fighter *fighter
 	// creature is nil for the character of a player.
@@ -100,7 +103,9 @@ type character struct {
 	pilesFrom  Tile
 	pilesRooms int
 	answer     *Answer
-	talk       *talk
+	// later are answers to shots and spells that have waited.
+	later []Answer
+	talk  *talk
 	// speech, lines and talkEnded are what the player is to be told of talks.
 	speech    *story.Speech
 	lines     []line
@@ -284,6 +289,7 @@ func (game *Game) leaveBy(character *character, use func(world.Exit) bool) bool 
 func (character *character) arrive() {
 	character.view.arrives = true
 	character.hero.target, character.hero.attacks = nil, false
+	character.interrupt()
 }
 
 func (game *Game) open(spot *world.Spot) {

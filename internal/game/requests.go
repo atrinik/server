@@ -20,24 +20,24 @@ type Act uint8
 
 // The acts.
 const (
-	Take     Act = iota // a Thing from the ground, or an Item out of what is open
-	TakeAll             // out of Thing, which is open
-	Drop                // Item
-	DropCash            // Count copper
-	Put                 // Item into Thing, which is open
-	Wear                // Item in Slot
-	TakeOff             // Item
-	UseBag              // Item for Group
-	UseItem             // Item, by itself or on OnItem
-	Examine             // Item
-	Open                // Thing
-	Close               // Thing
-	Aim                 // at Thing or nobody, to Attack or not
-	Shoot               // not built yet, like the next two
-	Cast
-	SetQuickSlot
-	Talk       // to Thing
-	AnswerTalk // Choice of Speech, or in own words
+	Take         Act = iota // a Thing from the ground, or an Item out of what is open
+	TakeAll                 // out of Thing, which is open
+	Drop                    // Item
+	DropCash                // Count copper
+	Put                     // Item into Thing, which is open
+	Wear                    // Item in Slot
+	TakeOff                 // Item
+	UseBag                  // Item for Group
+	UseItem                 // Item, by itself or on OnItem
+	Examine                 // Item
+	Open                    // Thing
+	Close                   // Thing
+	Aim                     // at Thing or nobody, to Attack or not
+	Shoot                   // at Thing, in Direction or at the target
+	Cast                    // Spell, the same
+	SetQuickSlot            // Item or Spell or nothing in Quick
+	Talk                    // to Thing
+	AnswerTalk              // Choice of Speech, or in own words
 	EndTalk
 	Accept   // Count of Offer for Price each, for Item if it is a service for one
 	Sell     // Count of Item to Thing for Price each
@@ -61,6 +61,12 @@ type Request struct {
 	OnTile  bool
 	Arrival uint32
 	Attack  bool
+	// Spell is the number of one that the character knows. Direction counts like a
+	// facing, if HasDirection.
+	Spell        uint32
+	Direction    uint8
+	HasDirection bool
+	Quick        uint8
 	// Speech is the number of what is answered, and Choice that of the answer.
 	Speech, Choice uint32
 	IsTyped        bool
@@ -200,7 +206,13 @@ func (game *Game) serve(character *character) {
 		character.carried = character.carried.BurnFor(&game.piles.keys, burnTicks/ticksPerSecond)
 	}
 	if character.visit != nil {
-		if request := character.visit.takeRequest(); request != nil {
+		if request := character.visit.takeRequest(); request != nil && (request.Act == Shoot || request.Act == Cast) {
+			if isWaiting, refusal := game.wish(character, request); isWaiting {
+				character.visit.Answered() // It holds up no other request.
+			} else {
+				character.answer = &Answer{Request: request.Number, Refusal: refusal}
+			}
+		} else if request != nil {
 			answer := Answer{Request: request.Number}
 			answer.Refusal = game.do(character, request, &answer)
 			character.answer = &answer
@@ -214,6 +226,7 @@ func (game *Game) serve(character *character) {
 	if character.hero.geared != character.carried {
 		game.embody(character)
 	}
+	game.keepSlots(character)
 }
 
 // itemOf returns the key of a stack that the player carries, or that is in what
@@ -250,12 +263,8 @@ func (game *Game) do(character *character, request *Request, answer *Answer) ite
 	switch request.Act {
 	case Aim:
 		return game.aim(character, request)
-	case Shoot:
-		return items.NothingToShoot
-	case Cast:
-		return items.Gone // Nobody knows a spell yet.
 	case SetQuickSlot:
-		return items.NotPossible
+		return game.setQuickSlot(character, request, key)
 	case Talk:
 		return game.startTalk(character, request.Thing)
 	case AnswerTalk:
@@ -346,6 +355,11 @@ func (game *Game) do(character *character, request *Request, answer *Answer) ite
 		case request.OnItem != 0:
 			after, refusal = carried.Refill(keys, key, itemOf(character.holding.stacks, request.OnItem))
 		case request.OnThing == 0 && !request.OnTile:
+			if stack := carried.Find(key); stack != nil {
+				if held := stack.HeldSpell(); held.Spell != nil {
+					return game.release(character, key, held)
+				}
+			}
 			var used items.Used
 			after, used, refusal = carried.Use(keys, key, character.fighter.level)
 			answer.Title, answer.Text = used.Title, used.Text
@@ -537,6 +551,7 @@ func (holding *holding) compare(before []told, now []items.Stack) (after []told,
 // and answers a request.
 func (game *Game) tellItems(character *character, update *Update) {
 	view, holding, carried := &character.view, &character.holding, character.carried
+	update.Later, character.later = character.later, nil
 	if update.Answer = character.answer; character.answer != nil {
 		character.answer = nil
 	}

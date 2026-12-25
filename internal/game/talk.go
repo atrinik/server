@@ -58,13 +58,18 @@ func (one *character) nameToAll(game *Game) string {
 
 // ownStory is what quests are about.
 func (one *character) ownStory() story.Own {
-	return story.Own{Quests: one.state.Quests, Carried: one.carried}
+	return story.Own{Quests: one.state.Quests, Spells: one.state.Spells, Carried: one.carried}
 }
 
 // become makes true what a story has brought: all that has changed counts at once, and is saved together.
 func (game *Game) become(one *character, own story.Own) {
 	if one.state.Quests != own.Quests {
 		one.state.Quests = own.Quests
+		one.mustSave, game.mustSave = true, true
+	}
+	if one.state.Spells != own.Spells {
+		one.state.Spells = own.Spells
+		one.changeState()
 		one.mustSave, game.mustSave = true, true
 	}
 	one.carried = own.Carried
@@ -197,6 +202,14 @@ func (game *Game) say(one *character, next talk, topic string, isAnswer bool) it
 		next.beside = nil
 	}
 	game.become(one, reply.Own)
+	if reply.Cast != nil {
+		level := int64(1)
+		if speaker.fighter != nil {
+			level = speaker.fighter.level
+		}
+		speaker.struck, speaker.act = game.tick, casts
+		game.help(reply.Cast, level, speaker, one)
+	}
 	if next.beside != nil && game.canTalk(one, speaker) {
 		if reply.OpensTrade {
 			game.openShop(one, speaker)

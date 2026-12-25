@@ -41,6 +41,10 @@ func (fields Fields) DelayOf(name string) time.Duration {
 	return min(max(time.Duration(min(seconds, 1000)*float64(time.Second)), shortest), longest)
 }
 
+func (kind *Kind) damage(enchantment int64) int64 {
+	return max(kind.fields.Thousandths("weapon.damage")*kind.condition/100+enchantment*fight.Whole, 0)
+}
+
 // bonuses are fields that one item can give, whatever it is.
 func (kind *Kind) addTo(gear *fight.Gear, isWeapon bool) {
 	fields := kind.fields
@@ -72,7 +76,7 @@ func (kind *Kind) addTo(gear *fight.Gear, isWeapon bool) {
 		gear.Protection[index] += protection[index]
 	}
 	if isWeapon {
-		weapon := &fight.Weapon{Damage: max(fields.Thousandths("weapon.damage")*kind.condition/100+enchantment*fight.Whole, 0),
+		weapon := &fight.Weapon{Damage: kind.damage(enchantment),
 			Hit: fields.whole("weapon.hit_bonus", -1000, 1000) + enchantment, Attack: attack,
 			Slays: fields.text("weapon.slays_race"), Skill: fields.text("requires.skill"), Delay: fields.DelayOf("weapon.attack_delay_seconds")}
 		if weapon.Slays == "none" {
@@ -106,7 +110,7 @@ func (kind *Kind) addTo(gear *fight.Gear, isWeapon bool) {
 }
 
 // Gear is what all that the character wears does in a fight, known to its
-// player or not. What is for shooting only does nothing yet.
+// player or not. What is for shooting is in Shooting.
 func (carried *Carried) Gear() fight.Gear {
 	var gear fight.Gear
 	for index := range carried.Stacks {
