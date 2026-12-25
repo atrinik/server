@@ -676,11 +676,11 @@ func TestShouting(t *testing.T) {
 	}
 	near.hear()
 	away.hear()
-	if len(hero.lines) != 3 || hero.lines[0].Text != "Ahoy, Hero 1!" || hero.lines[0].Name != "ferryman" || hero.lines[0].Thing != hero.who("ferryman") ||
-		hero.lines[1].Text != "It echoes." || hero.lines[1].Name != "" || hero.lines[2].Help != "talking" || hero.lines[2].Seconds != 5 {
+	if len(hero.lines) != 4 || hero.lines[0].Text != "Ahoy, Hero 1!" || hero.lines[0].Name != "ferryman" || hero.lines[0].Thing != hero.who("ferryman") ||
+		hero.lines[1].Text != "Ahoy, all!" || hero.lines[2].Text != "It echoes." || hero.lines[2].Name != "" || hero.lines[3].Help != "talking" || hero.lines[3].Seconds != 5 {
 		t.Errorf("%+v", hero.lines)
 	}
-	if len(near.lines) != 1 || near.lines[0].Text != "Ahoy, Hero 1!" || len(away.lines) != 0 {
+	if len(near.lines) != 2 || near.lines[0].Text != "Ahoy, Hero 1!" || near.lines[1].Text != "Ahoy, all!" || len(away.lines) != 0 {
 		t.Errorf("%+v %+v", near.lines, away.lines)
 	}
 }
@@ -738,7 +738,7 @@ func TestShoutingWithoutEnd(t *testing.T) {
 		near.hear()
 		own, heard = own+len(hero.lines), heard+len(near.lines)
 	}
-	if own != 15 || heard != 1 {
+	if own != 20 || heard != 2 {
 		t.Error(own, heard)
 	}
 }

@@ -404,7 +404,7 @@ DIALOGUES = {
         topic("all", "teach", {"do": "start_part", "quest": FETCH[0], "part": FETCH[1]}, {"do": "teach", "spell": "secret_spell"}, {"say": "Secret."}),
         topic("all", "trade", {"do": "start_part", "quest": FETCH[0], "part": FETCH[1]}, {"say": "Secret."}, is_incomplete=True),
         topic("all", "swap", {"do": "give", "item": "goldcoin", "count": 1}, {"do": "take", "item": "apple", "count": 2}, {"say": "Fair."}),
-        topic("all", "shout", {"do": "say_aloud", "text": "Ahoy, {player}!"}, {"tell": "It echoes."},
+        topic("all", "shout", {"do": "say_aloud", "text": "Ahoy, {player}!"}, {"do": "say_aloud", "text": "Ahoy, all!"}, {"tell": "It echoes."},
               {"do": "hint", "text": "Listen.", "help": "talking", "seconds": 5}),
         topic("all", "herbs", {"do": "start_part", "quest": "herbs", "part": "secret_cook"},
               {"do": "start_part", "quest": "herbs", "part": "secret_gather"}, {"go_on_with": "common"}),

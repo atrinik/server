@@ -186,13 +186,13 @@ func (game *Game) say(one *character, next talk, topic string, isAnswer bool) it
 		next.beside = nil
 	}
 	game.become(one, reply.Own)
+	// The others hear only so much of somebody, however many ask.
+	isQuiet := game.tick < speaker.creature.silentUntil
 	for _, said := range reply.Lines {
 		if said.Kind != story.Aloud {
 			one.lines = append(one.lines, line{said, nil})
 			continue
 		}
-		// The others hear only so much of somebody, however many ask.
-		isQuiet := game.tick < speaker.creature.silentUntil
 		if !isQuiet {
 			speaker.creature.silentUntil = game.tick + ticksPerSecond
 		}
