@@ -659,6 +659,20 @@ enchantment but none. And the part of an item that is not identified must be tha
   players are told does not depend on it.
 - **What an item does and how it looks** is worked out once for each kind of item, and a figure is written once for all who see it.
 
+**Measured** on 2026-12-25 as in S4, `main` and this in turns, other programs below 4 cores. "Dressed" are 500 players on one spot who
+wear what a new character can. When they change clothes, each does so twice a second.
+
+| 500 players, three runs of 20 s each | Before G3: half within, 99 of 100 within | With figures |
+| --- | --- | --- |
+| All on one spot (`-crowd`) | 6.1–6.3 ms, 8.1, 8.6 and 40.4 ms | 4.4 ms, 5.5–5.8 ms |
+| The same, dressed (`-gear`) | | 5.0–5.1 ms, 6.5, 6.5 and 8.8 ms |
+| The same, changing clothes (`-dress`) | | 5.5–5.7 ms, 6.9–7.3 ms |
+| Fights (`-fights`) | 3.8–3.9 ms, 4.8–5.9 ms | 3.8 ms, 4.9–5.4 ms |
+
+- No run was left out. The 40.4 ms are from one run of `main` with two ticks above 50 ms. Its cause is not known.
+- Changing clothes sends 234 kB/s to each player instead of 186 kB/s.
+- Before the telling was shared, 99 of 100 ticks took 10.8 to 13.2 ms while everybody changed clothes, and up to 10.3 ms dressed.
+
 ## Talking, trade and quests
 
 ### Talking
