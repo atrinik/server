@@ -381,24 +381,43 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 	return nil
 }
 
-// outfit is what shows most in each slot, with magic, and dyed.
+// outfit is what shows most in each slot, with magic, of all that a new character
+// can put on beside the rest, take off, and put on again.
 func outfit(places *world.World) []character.Item {
-	best := make(map[string]character.Item)
-	most := make(map[string]int)
-	for _, id := range places.Items().Wearable() {
-		for _, slot := range items.SlotsFor(places.Items().Look(id).Fits) {
+	catalog, looks := places.Items(), places.ItemLooks()
+	choices := make(map[string][]character.Item)
+	bytes := make(map[string]int)
+	for _, id := range catalog.Wearable() {
+		for _, slot := range items.SlotsFor(catalog.Look(id).Fits) {
 			one := character.Item{Definition: id, Count: 1, Slot: slot, Fields: character.Fields{"is_identified": true, "enchantment": json.Number("1"), "weight_kg": json.Number("0.1")}}
-			figure := places.ItemLooks().Figure(items.Bring(places.Items(), &character.Items{List: []character.Item{one}}, 0, 1000))
-			if figure.Bytes > most[slot] {
-				best[slot], most[slot] = one, figure.Bytes
+			bytes[id] = looks.Figure(items.Bring(catalog, &character.Items{List: []character.Item{one}}, 0, 1000)).Bytes
+			if bytes[id] > 0 {
+				choices[slot] = append(choices[slot], one)
 			}
 		}
 	}
 	var gear []character.Item
-	for _, slot := range slices.Sorted(maps.Keys(best)) {
-		gear = append(gear, best[slot])
+	for _, slot := range slices.Sorted(maps.Keys(choices)) {
+		slices.SortStableFunc(choices[slot], func(a, b character.Item) int { return bytes[b.Definition] - bytes[a.Definition] })
+		for _, one := range choices[slot] {
+			if with := append(slices.Clone(gear), one); staysOn(catalog, with) {
+				gear = with
+				break
+			}
+		}
 	}
 	return gear
+}
+
+// staysOn says whether the last one goes off and on again, and all others stay.
+func staysOn(catalog *items.Catalog, gear []character.Item) bool {
+	var keys items.NewKeys
+	carried := items.Bring(catalog, &character.Items{List: gear}, 0, 1000)
+	carried.Number(&keys)
+	last := carried.Stacks[len(gear)-1]
+	carried, off := carried.TakeOff(last.Key)
+	carried, on := carried.Wear(&keys, last.Key, last.Slot, 1)
+	return off == items.None && on == items.None && !slices.ContainsFunc(carried.Stacks, func(stack items.Stack) bool { return stack.Slot == items.NoSlot })
 }
 
 // spread puts everybody into the world, before they have a connection.

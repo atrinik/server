@@ -3,6 +3,7 @@ package game
 import (
 	"slices"
 
+	"github.com/atrinik/server/internal/items"
 	"github.com/atrinik/server/internal/world"
 )
 
@@ -89,18 +90,21 @@ func (game *Game) hasRoom(player *character, update *Update, one *character) boo
 		return true
 	}
 	look := game.options.World.Look(one.look)
-	bytes := bytesOf(&look) + len(one.name)
+	bytes := ThingBytes(&look) + len(one.name)
 	if one.figure != nil {
 		bytes += one.figure.Bytes
 	}
 	return player.view.takes(bytes)
 }
 
-// bytesOf is how long a Thing with this look is in a message at most, without
+// ThingBytes is how long a Thing with this look is in a message at most, without
 // its figure.
-func bytesOf(look *world.Look) int {
+func ThingBytes(look *world.Look) int {
 	return 96 + len(look.Name) + len(look.Image) + len(look.Animation)
 }
+
+// FigureBytes is how long a NewFigure is in a message at most.
+func FigureBytes(figure *items.Figure) int { return 16 + figure.Bytes }
 
 // wait puts somebody among those whose figures are told next, if they have
 // waited longer than another one there. There are never more than fit into an

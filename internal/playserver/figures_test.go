@@ -2,6 +2,7 @@ package playserver
 
 import (
 	"context"
+	"encoding/json"
 	"math"
 	"net"
 	"slices"
@@ -171,13 +172,31 @@ func TestConditionsHaveNumbers(t *testing.T) {
 // The game counts at least as many bytes as a figure and somebody new have.
 func TestSizesInSight(t *testing.T) {
 	t.Parallel()
-	largest := &items.Figure{}
-	for range play.MaximumFigureParts {
-		part := items.Part{Slot: items.Talisman, Glow: items.Sparks, Count: play.MaximumPartColours, Name: strings.Repeat("a", 40)}
-		for index := range part.Colours {
-			part.Colours[index] = items.ColourIsSet | 0xffffff
+	dressed, err := loadLookWorld()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Everything has two parts of the longest name and four colours.
+	colours, pictures, gear := make(map[string]items.Colour), make(map[string][]items.LookPart), &character.Items{}
+	part := items.LookPart{Name: strings.Repeat("a", 40)}
+	for index := range play.MaximumPartColours {
+		name := strings.Repeat("b", index+1)
+		colours[name], part.Colours = items.ColourIsSet|0xffffff, append(part.Colours, name)
+	}
+	for _, id := range dressed.Items().Wearable() {
+		view := dressed.Items().Look(id)
+		pictures[strings.TrimRight(strings.TrimRight(view.Image, "0123456789"), ".")] = []items.LookPart{part, part}
+		for _, slot := range items.SlotsFor(view.Fits) {
+			gear.List = append(gear.List, character.Item{Definition: id, Count: 1, Slot: slot, Fields: character.Fields{"enchantment": json.Number("1")}})
 		}
-		largest.Parts = append(largest.Parts, part)
+	}
+	looks, err := items.NewLooks(colours, pictures)
+	if err != nil {
+		t.Fatal(err)
+	}
+	largest := looks.Figure(items.Bring(dressed.Items(), gear, 0, 100))
+	if last := largest.Parts[len(largest.Parts)-1]; len(largest.Parts) != play.MaximumFigureParts || last.Name != part.Name || last.Count != play.MaximumPartColours || last.Glow == items.NoGlow {
+		t.Fatal(len(largest.Parts), last)
 	}
 	count := 200
 	figures, changed := make([]game.NewFigure, 9), make([]game.NewConditions, count+1)
@@ -197,16 +216,23 @@ func TestSizesInSight(t *testing.T) {
 	}
 	places := testWorld(t)
 	empty := size(sight(1, &game.Sight{}, places))
-	// These are the numbers in internal/game.
-	const perPart, perThing = 12, 96
-	if got := size(sight(1, &game.Sight{Figures: figures[:1]}, places)) - empty; got > 16+play.MaximumFigureParts*(perPart+40+4*play.MaximumPartColours) {
+	if got := size(sight(1, &game.Sight{Figures: figures[:1]}, places)) - empty; got > game.FigureBytes(largest) {
 		t.Error("a figure has", got)
 	}
 	look := places.Look(0)
-	texts := len(look.Name) + len(look.Image) + len(look.Animation)
-	one := game.Newcomer{Other: far, Health: 100, Danger: 5, CanBeAttacked: true, CanTalk: true, Conditions: 0xffff &^ 1}
-	if got := size(sight(1, &game.Sight{Others: []game.Newcomer{one}}, places)) - empty; got > perThing+texts {
+	one := game.Newcomer{Other: far, Name: strings.Repeat("n", 40), Health: 100, Danger: 5, CanBeAttacked: true, CanTalk: true, Conditions: 0xffff &^ 1}
+	if got := size(sight(1, &game.Sight{Others: []game.Newcomer{one}}, places)) - empty; got > game.ThingBytes(&look)+len(one.Name) {
 		t.Error("somebody has", got)
+	}
+	one.Figure, one.IsPlayer, one.Danger, one.CanTalk = largest, true, 0, false
+	if got := size(sight(1, &game.Sight{Others: []game.Newcomer{one}}, places)) - empty; got > game.ThingBytes(&look)+len(one.Name)+largest.Bytes {
+		t.Error("somebody who is dressed has", got)
+	}
+	text := strings.Repeat("t", 128)
+	look = world.Look{Name: text, Image: text, Animation: text}
+	lies := game.Thing{ID: math.MaxUint32, Position: far.Position, Facing: 255, Name: text, Image: text, Animation: text, Count: math.MaxUint32, Others: math.MaxUint32, Opens: true}
+	if got := size(sight(1, &game.Sight{Things: []game.Thing{lies}}, places)) - empty; got > game.ThingBytes(&look) {
+		t.Error("something on the ground has", got)
 	}
 	// With all else that can be new at once, one message is enough.
 	full := sight(math.MaxUint32, &game.Sight{Own: &game.Own{ID: 1, New: true, Figure: largest}, Figures: figures[:1], Conditions: changed, Health: make([]game.Health, 0),

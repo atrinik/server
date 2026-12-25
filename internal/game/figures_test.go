@@ -9,6 +9,8 @@ import (
 	saved "github.com/atrinik/server/internal/character"
 	"github.com/atrinik/server/internal/items"
 	"github.com/atrinik/server/internal/session"
+	"github.com/atrinik/server/internal/story"
+	"github.com/atrinik/server/internal/trade"
 	"github.com/atrinik/server/internal/world"
 )
 
@@ -491,6 +493,39 @@ func TestDyesAreTold(t *testing.T) {
 		list := one.me().carried.Saved().List
 		if len(list) != 1 || list[0].Fields["dye.2"] != "black" || list[0].Fields["dye.3"] != "no such dye" {
 			t.Errorf("%+v", list)
+		}
+		game.Remove(id)
+	}
+}
+
+// The same goes for shops and for talks.
+func TestDyesInShopsAndTalks(t *testing.T) {
+	t.Parallel()
+	game := newGallery(t)
+	list := saved.Items{List: []saved.Item{{Definition: "cape", Count: 1, Fields: saved.Fields{"dye.1": "black"}}}}
+	stack := items.Bring(game.options.World.Items(), &list, 0, 100).Stacks[0]
+	for id, seesFigures := range map[session.Character]bool{1: true, 2: false} {
+		one := game.comes(t, id, seesFigures, dressed())
+		pass(1, one)
+		me := one.me()
+		want := [4]string{}
+		if seesFigures {
+			want[0] = "black"
+		}
+		var change TradeChange
+		me.shop = &shop{}
+		game.compareOffers(me, []*trade.Good{{Item: stack.Item, Costs: []items.Stack{stack}}}, &change)
+		me.shop = nil
+		if len(change.Offers) != 1 || change.Offers[0].Item.Dyes != want || change.Offers[0].Costs[0].Dyes != want {
+			t.Errorf("%+v", change)
+		}
+		var update Update
+		view := stack.View()
+		me.seesTalks, me.talk, me.speech = true, &talk{}, &story.Speech{Title: "A cape", Parts: []story.SpeechPart{{Item: &view}}}
+		game.tellStory(me, &update)
+		me.seesTalks, me.talk = false, nil
+		if update.Speech == nil || update.Speech.Parts[0].Item.Dyes != want {
+			t.Errorf("%+v", update.Speech)
 		}
 		game.Remove(id)
 	}

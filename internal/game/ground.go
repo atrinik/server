@@ -440,7 +440,7 @@ func (game *Game) tellPiles(character *character, update *Update) {
 			if thing.Kind != LooseItem {
 				look = game.options.World.Look(thing.Look)
 			}
-			if !character.seesFigures || view.takes(bytesOf(&look)) {
+			if !character.seesFigures || view.takes(ThingBytes(&look)) {
 				update.sight().Things = append(update.sight().Things, thing)
 				return true
 			}

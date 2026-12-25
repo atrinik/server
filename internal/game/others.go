@@ -485,7 +485,7 @@ func (game *Game) tellOthers(player *character, update *Update) {
 	}
 	for _, index := range waiting {
 		known := &view.others[index]
-		if figure := known.character.figure; !view.isBehind && view.takes(16+figure.Bytes) {
+		if figure := known.character.figure; !view.isBehind && view.takes(FigureBytes(figure)) {
 			known.print, known.waits = figure.Print, 0
 			update.sight().Figures = append(update.sight().Figures, NewFigure{known.newest.ID, figure})
 		}

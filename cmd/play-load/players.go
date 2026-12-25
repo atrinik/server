@@ -207,6 +207,7 @@ func (hands *hands) hear(message *playv1alpha1.ServerMessage) {
 		for _, id := range kind.Inventory.GetGone() {
 			delete(hands.carried, id)
 			delete(hands.prices, id)
+			delete(hands.worn, id)
 		}
 	case *playv1alpha1.ServerMessage_Contents:
 		if kind.Contents.GetIsStart() {
@@ -320,17 +321,16 @@ func (hands *hands) next() *playv1alpha1.ClientMessage {
 			hands.isWaiting = false
 			return nil
 		}
-		// Mostly on, as things that are taken off are put on next.
+		// Any of them, but what is off mostly goes on again, so that few are.
 		item := hands.worn[all[hands.random.IntN(len(all))]]
-		for _, id := range all {
-			if hands.worn[id].GetWorn() == 0 {
-				item = hands.worn[id]
-			}
+		off := slices.DeleteFunc(slices.Clone(all), func(id uint32) bool { return hands.worn[id].GetWorn() != 0 })
+		if len(off) > 0 && hands.random.IntN(3) != 0 {
+			item = hands.worn[off[hands.random.IntN(len(off))]]
 		}
 		if item.GetWorn() != 0 {
 			return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_TakeOff{TakeOff: &playv1alpha1.TakeOff{Request: request, Item: item.GetId()}}}
 		}
-		return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Wear{Wear: &playv1alpha1.Wear{Request: request, Item: item.GetId(), Slot: item.GetFits()}}}
+		return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Wear{Wear: &playv1alpha1.Wear{Request: request, Item: item.GetId()}}} // The server finds the slot.
 	}
 	if hands.isShooting && hands.casts {
 		return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Cast{Cast: &playv1alpha1.Cast{Request: request, Spell: hands.spell, At: &playv1alpha1.Cast_Thing{Thing: hands.nearest()}}}}

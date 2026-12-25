@@ -518,13 +518,12 @@ func (game *Game) openPile(character *character, id uint32) items.Refusal {
 	return items.None
 }
 
-// state is what the page can show of a stack.
-func (holding *holding) state(id uint32, stack *items.Stack) ItemState {
-	state := ItemState{id, stack.View()}
+// sees leaves out what the page cannot show of an item.
+func (holding *holding) sees(view items.View) items.View {
 	if !holding.seesDyes {
-		state.Dyes = items.View{}.Dyes
+		view.Dyes = items.View{}.Dyes
 	}
-	return state
+	return view
 }
 
 // compare says what is new, different or gone since a player was told.
@@ -539,7 +538,7 @@ func (holding *holding) compare(before []told, now []items.Stack) (after []told,
 		if place, isKnown := index[one.stack.Key]; isKnown {
 			one.id = before[place].id
 			delete(index, one.stack.Key)
-			if before[place].stack == one.stack || before[place].stack.View() == one.stack.View() {
+			if before[place].stack == one.stack || holding.sees(before[place].stack.View()) == holding.sees(one.stack.View()) {
 				after = append(after, one)
 				continue
 			}
@@ -548,7 +547,7 @@ func (holding *holding) compare(before []told, now []items.Stack) (after []told,
 			one.id = holding.last
 		}
 		after = append(after, one)
-		changed = append(changed, holding.state(one.id, &one.stack))
+		changed = append(changed, ItemState{one.id, holding.sees(one.stack.View())})
 	}
 	for number := range before {
 		if _, isLeft := index[before[number].stack.Key]; isLeft {

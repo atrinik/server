@@ -174,7 +174,7 @@ func (update *Update) size() int {
 			}
 		}
 		for index := range sight.Figures {
-			bytes += 16 + sight.Figures[index].Figure.Bytes
+			bytes += FigureBytes(sight.Figures[index].Figure)
 		}
 		bytes += 16 * len(sight.Conditions)
 	}

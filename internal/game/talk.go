@@ -490,14 +490,11 @@ func (game *Game) tellStory(one *character, update *Update) {
 			speech.Title = one.talk.speaker.nameToAll(game)
 		}
 		for index := range speech.Parts {
-			if speech.Parts[index].Item != nil {
+			if item := speech.Parts[index].Item; item != nil {
 				one.holding.last++
 				speech.Items[index] = one.holding.last
-				if !one.seesFigures {
-					view := *speech.Parts[index].Item
-					view.Dyes = items.View{}.Dyes
-					speech.Parts[index].Item = &view
-				}
+				view := one.holding.sees(*item)
+				speech.Parts[index].Item = &view
 			}
 		}
 		update.Speech = speech
