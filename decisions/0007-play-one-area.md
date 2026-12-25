@@ -478,6 +478,20 @@ less than 4 cores. The range is over the three runs.
   run that its better numbers now mean nothing.
 - New levels and deaths save early: 14 times in 20 seconds instead of 2. No save took longer than 8.3 ms there, beside the ticks.
 
+**Measured for S7** on 2026-12-25 in the same way: the servers before and after S7 in turns, three runs of 20 seconds of each kind.
+
+| 500 players | Before S7: half within, 99 of 100 within | Now |
+| --- | --- | --- |
+| Spread out, walking | 3.8–4.0 ms, 6.4–7.2 ms | 3.8–4.0 ms, 6.0–7.0 ms |
+| All in one place (`-crowd`) | 6.2–6.5 ms, 7.9–8.5 ms | 6.3–6.6 ms, 7.6–9.1 ms |
+| Fighting (`-fights`) | 3.8–4.0 ms, 5.1–5.5 ms | 3.9–4.1 ms, 4.9–5.9 ms |
+| Shooting and casting (`-shots`) | | 3.0 ms, 4.1–5.0 ms |
+
+- 99 of 100 ticks stay below 10 ms in all of them. In 20 seconds of shooting there were about 1,020 shots with bows and 870 spells, and
+  46 creatures and 13 players died.
+- Three runs were left out and repeated, none for its result. In two, other programs used more than 4 cores. The third
+  stayed below that, but a check of the maps ran on the computer meanwhile.
+
 ## Talking, trade and quests
 
 ### Talking
