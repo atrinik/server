@@ -510,8 +510,8 @@ Decided on 2026-12-25 and not built yet. Rows G1 to G4 [below](#order-of-the-wor
 
 ### Worn gear
 
-The server tells everybody in sight a **figure**: what a character's worn items look like, never which
-items they are. The browser puts it together from the pictures in `atrinik/content` (`figures/`).
+The server tells everybody in sight a **figure**: what a character's worn items look like, never the names of the
+items, though [some can be recognised](#what-a-changed-page-could-conclude). The browser puts it together from the pictures in `atrinik/content` (`figures/`).
 
 A figure is a list of at most 20 **parts**. Each has:
 
@@ -598,8 +598,10 @@ Worked out and measured on 2026-12-25 with messages of this form, not yet in the
   and only 256 KiB may wait for a player. So newcomers, items on the ground and changed figures share 32 KiB in one update, by their real size, and the rest
   follow in the next ticks. All else in `Sight` needs less than 24 KiB with the limits it has. 500 people of 360 bytes then take 6 ticks, 0.3 seconds.
 - **Slow connections.** Once 64 KiB wait for a player, the server holds back new players, items on the ground and changed figures until less waits. So a
-  crowd appears more slowly there, instead of ending the connection again and again. Creatures are never held back, because they have no figure and can attack, and
-  in each update they come before the players.
+  crowd appears more slowly there, instead of ending the connection again and again. Creatures are not held back for a slow connection, because they have no figure and can attack. They come before
+  the players in each update, and count towards the 32 KiB.
+- **In the tick**, each pair that sees each other costs one more comparison of two numbers. G3 measures it as before, 500 players in one place and all with
+  full gear, with and without changing it. The goal stays 99 of 100 ticks below 10 ms.
 
 ### Dyes
 
