@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -14,7 +15,6 @@ import (
 
 	saved "github.com/atrinik/server/internal/character"
 	"github.com/atrinik/server/internal/items"
-	"github.com/atrinik/server/internal/observability"
 	"github.com/atrinik/server/internal/session"
 	"github.com/atrinik/server/internal/story"
 	"github.com/atrinik/server/internal/trade"
@@ -646,8 +646,8 @@ func TestMistakeWhileTelling(t *testing.T) {
 	t.Parallel()
 	usesNil(t)
 	game := newGallery(t)
-	var places []string
-	game.options.Panicked = func() { places = append(places, observability.PanicPlace()) }
+	var stacks []string
+	game.options.Panicked = func() { stacks = append(stacks, string(debug.Stack())) }
 	var all []*onlooker
 	for id := range session.Character(40) {
 		all = append(all, game.comes(t, id+1, true, dressed()))
@@ -673,8 +673,8 @@ func TestMistakeWhileTelling(t *testing.T) {
 			t.Error(one.id, len(one.me().view.others))
 		}
 	}
-	// The report says where it was.
-	if len(places) != 2 || !strings.HasPrefix(places[0], "others.go:") || places[1] != places[0] {
-		t.Error(places)
+	// The report is made while one can still see where it was.
+	if len(stacks) != 2 || !strings.Contains(stacks[0], ".tellOthers(") || !strings.Contains(stacks[1], ".tellOthers(") {
+		t.Error(len(stacks), stacks)
 	}
 }
