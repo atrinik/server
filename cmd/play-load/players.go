@@ -54,7 +54,7 @@ func playOne(ctx context.Context, settings settings, number int) error {
 	socket.SetReadLimit(play.MaximumServerMessageBytes)
 	group, ctx := errgroup.WithContext(ctx)
 	features := []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING, playv1alpha1.Feature_FEATURE_CHARACTERS}
-	if settings.items || settings.fights || settings.talks {
+	if settings.items || settings.fights || settings.talks || settings.gear {
 		features = append(features, playv1alpha1.Feature_FEATURE_ITEMS, playv1alpha1.Feature_FEATURE_SPEED)
 	}
 	if settings.fights {
@@ -66,7 +66,10 @@ func playOne(ctx context.Context, settings settings, number int) error {
 	if settings.trades {
 		features = append(features, playv1alpha1.Feature_FEATURE_TRADE)
 	}
-	hands := &hands{offers: make(map[uint32]*playv1alpha1.Offer), prices: make(map[uint32]uint64), isFighting: settings.fights, isShooting: settings.shots, casts: number%2 == 0, isTalking: settings.talksTo(number), people: make(map[uint32]bool), foes: make(map[uint32]*playv1alpha1.Position), random: rand.New(rand.NewPCG(4, uint64(number))), carried: make(map[uint32]bool), lying: make(map[uint32]bool), inside: make(map[uint32]bool)}
+	if settings.gear {
+		features = append(features, playv1alpha1.Feature_FEATURE_FIGURES)
+	}
+	hands := &hands{offers: make(map[uint32]*playv1alpha1.Offer), prices: make(map[uint32]uint64), isFighting: settings.fights, isDressing: settings.dress, worn: make(map[uint32]*playv1alpha1.Item), isShooting: settings.shots, casts: number%2 == 0, isTalking: settings.talksTo(number), people: make(map[uint32]bool), foes: make(map[uint32]*playv1alpha1.Position), random: rand.New(rand.NewPCG(4, uint64(number))), carried: make(map[uint32]bool), lying: make(map[uint32]bool), inside: make(map[uint32]bool)}
 	group.Go(func() error {
 		if err := send(ctx, socket, &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Hello{Hello: &playv1alpha1.ClientHello{
 			Features: features}}}); err != nil {
@@ -100,7 +103,7 @@ func playOne(ctx context.Context, settings settings, number int) error {
 				if !hasArrived {
 					hasArrived = true
 					group.Go(func() error { return walk(ctx, socket, settings, number) })
-					if settings.items || settings.fights || hands.isTalking {
+					if settings.items || settings.fights || hands.isTalking || settings.dress {
 						group.Go(func() error { return takeAndDrop(ctx, socket, hands) })
 					}
 				}
@@ -158,6 +161,8 @@ type hands struct {
 	self           *playv1alpha1.Position // on arrival
 	isWaiting      bool
 	isFighting     bool
+	isDressing     bool
+	worn           map[uint32]*playv1alpha1.Item // what can be, by its number
 	isShooting     bool
 	casts          bool // spells instead of arrows
 	spell          uint32
@@ -195,10 +200,14 @@ func (hands *hands) hear(message *playv1alpha1.ServerMessage) {
 	case *playv1alpha1.ServerMessage_Inventory:
 		for _, item := range kind.Inventory.GetItems() {
 			hands.carried[item.GetId()] = true
+			if item.GetFits() != 0 {
+				hands.worn[item.GetId()] = item
+			}
 		}
 		for _, id := range kind.Inventory.GetGone() {
 			delete(hands.carried, id)
 			delete(hands.prices, id)
+			delete(hands.worn, id)
 		}
 	case *playv1alpha1.ServerMessage_Contents:
 		if kind.Contents.GetIsStart() {
@@ -306,6 +315,23 @@ func (hands *hands) next() *playv1alpha1.ClientMessage {
 	hands.isWaiting = true
 	hands.request++
 	request := hands.request + 1 // 1 was for entering.
+	if hands.isDressing {
+		all := slices.Sorted(maps.Keys(hands.worn))
+		if len(all) == 0 {
+			hands.isWaiting = false
+			return nil
+		}
+		// Any of them, but what is off mostly goes on again, so that few are.
+		item := hands.worn[all[hands.random.IntN(len(all))]]
+		off := slices.DeleteFunc(slices.Clone(all), func(id uint32) bool { return hands.worn[id].GetWorn() != 0 })
+		if len(off) > 0 && hands.random.IntN(3) != 0 {
+			item = hands.worn[off[hands.random.IntN(len(off))]]
+		}
+		if item.GetWorn() != 0 {
+			return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_TakeOff{TakeOff: &playv1alpha1.TakeOff{Request: request, Item: item.GetId()}}}
+		}
+		return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Wear{Wear: &playv1alpha1.Wear{Request: request, Item: item.GetId()}}} // The server finds the slot.
+	}
 	if hands.isShooting && hands.casts {
 		return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Cast{Cast: &playv1alpha1.Cast{Request: request, Spell: hands.spell, At: &playv1alpha1.Cast_Thing{Thing: hands.nearest()}}}}
 	}

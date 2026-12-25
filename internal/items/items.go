@@ -7,9 +7,12 @@ import (
 	"encoding/json"
 	"maps"
 	"math"
+	"slices"
 	"strconv"
+	"sync/atomic"
 
 	"github.com/atrinik/server/internal/character"
+	"github.com/atrinik/server/internal/fight"
 )
 
 // Group is the part of the inventory where an item belongs. The numbers are
@@ -211,10 +214,18 @@ type Kind struct {
 	refillAmount            int64
 	givenName               string
 	// spell is what it does, if that is a spell which can be cast.
-	spell  *Spell
+	spell *Spell
+	// dyes are the names of its dyes, which everybody sees.
+	dyes   [mostDyes]string
+	isDyed bool
 	fields Fields
 	// plain is what everybody sees. An artifact has that of its base.
 	plain *Kind
+	// gives is what it does for a fight when it is worn, and looksLike how it
+	// shows. Both take a while to work out, and players often change what they
+	// wear. So they are kept from the first time on.
+	gives     atomic.Pointer[fight.Gear]
+	looksLike atomic.Pointer[likeness]
 }
 
 // Item is what one item of a stack is. Nobody changes one.
@@ -377,6 +388,26 @@ func (catalog *Catalog) Knows(definition string) bool { return catalog.definitio
 type known struct {
 	Definition
 	item *Item // without anything that differs
+}
+
+// Wearable lists the definitions of what can be worn.
+func (catalog *Catalog) Wearable() []string {
+	var ids []string
+	for _, id := range slices.Sorted(maps.Keys(catalog.definitions)) {
+		if catalog.definitions[id].item.slot != NoSlot {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// SlotsFor names the slots that something can be in, as they are saved. Only a
+// ring has more than one.
+func SlotsFor(fits Slot) []string {
+	if fits == RightRing {
+		return []string{slotNames[RightRing], slotNames[LeftRing]}
+	}
+	return []string{slotNames[fits]}
 }
 
 // Item returns an item by its definition and what differs from it. Whatever

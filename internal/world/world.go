@@ -95,9 +95,11 @@ type World struct {
 	places []Place
 	spawns []Spawn
 	items  *items.Catalog
-	chests []Chest
-	loose  []Loose
-	looks  []Look // by number; the first is empty
+	// itemLooks is what others see of items.
+	itemLooks *items.Looks
+	chests    []Chest
+	loose     []Loose
+	looks     []Look // by number; the first is empty
 	// players are what a player can look like, by name.
 	players []PlayerLook
 	start   Position
@@ -187,6 +189,9 @@ func arrange(ctx context.Context, pack *twpack.Pack, rules *twpiece.Rules, cut *
 		return nil, err
 	}
 	if err := surveyor.readItems(); err != nil {
+		return nil, err
+	}
+	if err := surveyor.readItemLooks(); err != nil {
 		return nil, err
 	}
 	if err := world.stories.CheckGifts(); err != nil {

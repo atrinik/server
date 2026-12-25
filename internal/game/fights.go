@@ -157,6 +157,11 @@ func (one *character) percent() uint8 {
 	return uint8(min(max((one.fighter.health*20+one.fighter.MaxHealth-1)/one.fighter.MaxHealth, 1), 20) * 5)
 }
 
+// shows notes what others see the character do in this tick.
+func (game *Game) shows(one *character, act ActKind) {
+	one.struck, one.act, game.struckAt = game.tick, act, game.tick
+}
+
 func inTicks(delay time.Duration) uint32 {
 	return max(uint32((delay+TickTime-1)/TickTime), 1)
 }

@@ -207,7 +207,7 @@ func (game *Game) say(one *character, next talk, topic string, isAnswer bool) it
 		if speaker.fighter != nil {
 			level = speaker.fighter.level
 		}
-		speaker.struck, speaker.act = game.tick, casts
+		game.shows(speaker, casts)
 		game.help(reply.Cast, level, speaker, one)
 	}
 	if next.beside != nil && game.canTalk(one, speaker) {
@@ -490,9 +490,11 @@ func (game *Game) tellStory(one *character, update *Update) {
 			speech.Title = one.talk.speaker.nameToAll(game)
 		}
 		for index := range speech.Parts {
-			if speech.Parts[index].Item != nil {
+			if item := speech.Parts[index].Item; item != nil {
 				one.holding.last++
 				speech.Items[index] = one.holding.last
+				view := one.holding.sees(*item)
+				speech.Parts[index].Item = &view
 			}
 		}
 		update.Speech = speech

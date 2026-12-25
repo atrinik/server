@@ -2,6 +2,7 @@ package playserver
 
 import (
 	"math"
+	"slices"
 
 	playv1alpha1 "github.com/atrinik/protocol/gen/go/atrinik/play/v1alpha1"
 	"github.com/atrinik/protocol/play"
@@ -160,10 +161,21 @@ func item(state *game.ItemState) *playv1alpha1.Item {
 	case state.IsCursed:
 		message.Curse = playv1alpha1.Item_CURSE_CURSED
 	}
+	message.Dyes = dyes(&state.View)
 	if state.BagPercent > 0 {
 		message.Bag = &playv1alpha1.Bag{WeightPercent: uint32(state.BagPercent), OnlyFor: playv1alpha1.ItemGroup(state.BagOnlyFor), UsedFor: playv1alpha1.ItemGroup(state.BagUsedFor)}
 	}
 	return message
+}
+
+// dyes are the names of the dyes up to the last one. An empty one before it
+// means that this colour is not dyed.
+func dyes(view *items.View) []string {
+	last := len(view.Dyes)
+	for last > 0 && view.Dyes[last-1] == "" {
+		last--
+	}
+	return slices.Clone(view.Dyes[:last])
 }
 
 // itemMessages says what an update has about items and the own state.

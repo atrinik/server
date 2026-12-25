@@ -132,18 +132,18 @@ func GroupNamed(name string) Group { return Group(max(slices.Index(groupNames[:]
 
 // CanPay says that PayWith can ever take an item like this one.
 func (item *Item) CanPay() bool {
-	return item.CanBeOwned() && !item.StaysWithOwner() && !item.IsMoney() && !item.isMagical && !item.isCursed && !item.isDamned
+	return item.CanBeOwned() && !item.StaysWithOwner() && !item.IsMoney() && !item.isMagical && !item.isCursed && !item.isDamned && !item.isDyed
 }
 
 // PayWith takes so many items away that are of the same kind as another one, the
 // worst first. It leaves out all of which the player could be mistaken: what is
-// not identified, magical or cursed. If there are not enough, it takes none.
+// not identified, magical, cursed or dyed. If there are not enough, it takes none.
 func (carried *Carried) PayWith(like *Item, count int64) (*Carried, bool) {
 	var able []Stack
 	var has int64
 	for _, stack := range carried.Stacks {
 		if stack.definition == like.definition && stack.name == like.name && stack.title == like.title && stack.CanBeTraded() &&
-			stack.isIdentified && !stack.isMagical && !stack.isCursed && !stack.isDamned {
+			stack.isIdentified && !stack.isMagical && !stack.isCursed && !stack.isDamned && !stack.isDyed {
 			able = append(able, stack)
 			has += stack.Count
 		}

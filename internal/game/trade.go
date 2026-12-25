@@ -357,7 +357,7 @@ func (game *Game) compareOffers(one *character, goods []*trade.Good, change *Tra
 	holding, before := &one.holding, one.shop.offers
 	number := func(item *items.Item, count int64) *ItemState {
 		holding.last++
-		return &ItemState{holding.last, (&items.Stack{Item: item, Count: count}).View()}
+		return &ItemState{holding.last, holding.sees((&items.Stack{Item: item, Count: count}).View())}
 	}
 	after := make([]OfferState, 0, len(goods))
 	for _, good := range goods {

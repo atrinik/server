@@ -924,7 +924,7 @@ func TestJumpsAndStopsAreOrdered(t *testing.T) {
 	other.moved, other.jumped = true, true
 	player.me().inSight = []*character{other}
 	var update Update
-	player.game.tellOthers(player.me(), &update)
+	player.game.tellOthers(player.me(), &update, &player.game.desks[0])
 	if update.Sight == nil || len(update.Sight.Moved) != 1 || len(update.Moved) != 0 {
 		t.Fatalf("%+v", update)
 	}
@@ -935,7 +935,7 @@ func TestJumpsAndStopsAreOrdered(t *testing.T) {
 	other.moved, other.jumped, other.idle = true, false, apartTicks
 	player.me().inSight = []*character{other}
 	update = Update{}
-	if player.game.tellOthers(player.me(), &update); update.Sight != nil || len(update.Moved) != 1 {
+	if player.game.tellOthers(player.me(), &update, &player.game.desks[0]); update.Sight != nil || len(update.Moved) != 1 {
 		t.Fatalf("%+v", update)
 	}
 

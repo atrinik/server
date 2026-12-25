@@ -547,6 +547,72 @@ func TestFightARat(t *testing.T) {
 	}
 }
 
+// Two players see what the other one wears, and who puts something off.
+func TestTwoSeeEachOther(t *testing.T) {
+	t.Parallel()
+	var log bytes.Buffer
+	address, store, stop := serveOnce(t, t.TempDir(), "looks", &log)
+	defer stop()
+	type console struct {
+		input    *io.PipeWriter
+		output   *heard
+		finished chan error
+	}
+	say := func(one console, line string) {
+		if _, err := io.WriteString(one.input, line+"\n"); err != nil {
+			t.Error(err)
+		}
+	}
+	// until asks for something again and again, until the newest answer has it.
+	until := func(one console, line, wanted, unwanted string) string {
+		t.Helper()
+		for deadline := time.Now().Add(time.Minute); ; {
+			before := len(one.output.String())
+			say(one, line)
+			time.Sleep(50 * time.Millisecond)
+			if told := one.output.String()[before:]; strings.Contains(told, wanted) && (unwanted == "" || !strings.Contains(told, unwanted)) {
+				return told
+			} else if time.Now().After(deadline) {
+				t.Fatalf("no %q in %s", wanted, told)
+			}
+		}
+	}
+	var both []console
+	for _, name := range []string{"mira", "theo"} {
+		if err := store.Add(t.Context(), name, "a long password"); err != nil {
+			t.Fatal(err)
+		}
+		reader, input := io.Pipe()
+		one := console{input, &heard{}, make(chan error, 1)}
+		go func() {
+			one.finished <- run([]string{"-server", "ws://" + address + playserver.Path, "-name", name}, reader, one.output, one.output)
+		}()
+		both = append(both, one)
+		say(one, "a long password")
+		say(one, "make 2 "+strings.ToUpper(name[:1])+name[1:])
+		say(one, "enter 1")
+	}
+	mira, theo := both[0], both[1]
+	const wears, bare = "Mira\n    head: helmet #8a94a0\n", "Mira\n"
+	until(theo, "seen", wears, "")
+	until(mira, "seen", wears, "")
+	until(mira, "seen", "Theo\n    head: helmet #8a94a0\n", "")
+	helmet := ""
+	for _, line := range strings.Split(until(mira, "items", "helmet", ""), "\n") {
+		if number, what, found := strings.Cut(strings.TrimSpace(line), ": "); found && strings.HasPrefix(what, "helmet") {
+			helmet = number
+		}
+	}
+	say(mira, "takeoff "+helmet)
+	until(theo, "seen", bare, wears)
+	for _, one := range both {
+		say(one, "quit")
+		if err := <-one.finished; err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // A talk, a quest and the journal, also after the server has started again.
 func TestTalkAndJournal(t *testing.T) {
 	t.Parallel()

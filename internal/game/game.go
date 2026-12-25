@@ -99,6 +99,8 @@ type Game struct {
 	// everybody has the players of this tick, and after them the creatures
 	// that are awake.
 	everybody []*character
+	// struckAt is the last tick in which anybody struck, shot or cast.
+	struckAt uint32
 	// doors has the tick in which each open door closes.
 	doors        map[*world.Spot]uint32
 	doorsChanged bool
@@ -126,7 +128,7 @@ type Game struct {
 	glances [][]glance
 	failed  []bool
 	grids   [mostLookers - 1]*sightGrid
-	// lookers is how many goroutines look.
+	// lookers is how many goroutines look, and tell of others.
 	lookers int
 	wants   []*character
 
@@ -136,9 +138,11 @@ type Game struct {
 	gone     []saving.Saved
 	syncs    []chan struct{}
 
-	// known and moved are room to work for tellOthers.
-	known []int32
-	moved []Other
+	// updates are what the players are told in this tick, by their index.
+	updates []Update
+	desks   [mostLookers]desk
+	// reporting lets one goroutine at a time call Panicked.
+	reporting sync.Mutex
 }
 
 // New creates a game with nobody in it.
@@ -226,12 +230,11 @@ func (game *Game) Tick() {
 	stood := time.Now()
 	game.handle()
 	handled := time.Now()
-	game.look()
-	for _, character := range game.characters {
-		if character.visit != nil {
-			game.contain(character, game.tell)
-		}
+	for _, character := range game.everybody {
+		game.contain(character, game.dress)
 	}
+	game.look()
+	game.tell()
 	// Connections wake up only now, so that their work does not slow down the
 	// tick.
 	for _, character := range game.characters {
@@ -258,7 +261,8 @@ func (game *Game) Tick() {
 }
 
 // contain keeps a mistake with one character away from the others. The
-// character leaves the world, and its connection ends.
+// character leaves the world, and its connection ends. In share, several can be
+// contained at once.
 func (game *Game) contain(character *character, act func(*character)) {
 	if character.broken {
 		return
@@ -272,6 +276,8 @@ func (game *Game) contain(character *character, act func(*character)) {
 			character.visit.fail(ErrBroken)
 		}
 		if game.options.Panicked != nil {
+			game.reporting.Lock()
+			defer game.reporting.Unlock()
 			game.options.Panicked()
 		}
 	}()
@@ -318,6 +324,8 @@ type Entry struct {
 	SeesTalks bool
 	// SeesTrade is about the trade window.
 	SeesTrade bool
+	// SeesFigures is about what others wear, and what is the matter with them.
+	SeesFigures bool
 	// IsMale and IsFemale are for how people speak to the character.
 	IsMale, IsFemale bool
 	// LastStep, Arrivals, Things and Items are the highest numbers that the
@@ -369,6 +377,8 @@ func (game *Game) Enter(entry Entry) *Visit {
 		current.shop, current.shopEnded, current.seesTrade = nil, false, entry.SeesTrade
 		current.seesTalks, current.isMale, current.isFemale = entry.SeesTalks, entry.IsMale, entry.IsFemale
 		current.seesItems, current.knowsSpeed, current.seesFights = entry.SeesItems, entry.KnowsSpeed, entry.SeesFights
+		current.seesFigures = entry.SeesFigures && game.options.World.ItemLooks() != nil
+		current.holding.seesDyes = current.seesFigures
 		current.own = ownTold{}
 		current.hero.target, current.hero.attacks, current.hero.hits, current.hero.busy = nil, false, nil, 0
 		current.hero.isAimless, current.hero.waiting, current.later = false, nil, nil

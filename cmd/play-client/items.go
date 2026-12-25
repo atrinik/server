@@ -107,6 +107,9 @@ func describeItem(item *playv1alpha1.Item) string {
 	note(item.GetIsLit(), "lit")
 	note(item.GetCannotBeDropped(), "cannot be dropped")
 	note(item.GetIsUnusable(), "unusable")
+	for index, dye := range item.GetDyes() {
+		note(dye != "", fmt.Sprintf("colour %d dyed %s", index+1, dye))
+	}
 	if bag := item.GetBag(); bag != nil {
 		note(true, fmt.Sprintf("a bag that leaves %d %% of the weight", bag.GetWeightPercent()))
 		note(bag.GetUsedFor() != 0, "used for: "+shortName(bag.GetUsedFor(), "ITEM_GROUP_"))
@@ -209,7 +212,10 @@ func (client *client) handle(words []string) (bool, error) {
 		fmt.Fprintln(client.output, fightHelp)
 		fmt.Fprintln(client.output, talkHelp)
 		fmt.Fprintln(client.output, tradeHelp)
+		fmt.Fprintln(client.output, seenHelp)
 		return true, nil
+	case "seen":
+		return true, client.showSeen()
 	case "items":
 		return true, client.showWhole()
 	case "things":

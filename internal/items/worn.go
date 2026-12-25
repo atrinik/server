@@ -118,7 +118,13 @@ func (carried *Carried) Gear() fight.Gear {
 		if stack.Slot == NoSlot || stack.Slot == Ranged || stack.Slot == Ammunition || stack.isUnusable {
 			continue
 		}
-		stack.addTo(&gear, stack.Slot == Weapon)
+		gives := stack.Kind.gives.Load()
+		if gives == nil {
+			gives = &fight.Gear{}
+			stack.addTo(gives, stack.Slot == Weapon) // Weapons fit nowhere else.
+			stack.Kind.gives.Store(gives)
+		}
+		gear.Add(gives)
 	}
 	return gear
 }

@@ -104,7 +104,7 @@ where Sam Goodberry already stands.
   row, so that none looks like another. Characters from step 2 have their login name; they
   get a new one at the next login.
 - **What others see:** look, name, how healthy someone is, what they wear and what is the matter
-  with them. [What others see](#what-others-see) says how. Until that is built, worn items do not change the look.
+  with them. [What others see](#what-others-see) says how. Until the browser shows it, worn items do not change the look.
 - A new character starts on the island once that is built, before that where step 2 starts,
   at 36,1651 in Brynknot.
 
@@ -506,7 +506,7 @@ less than 4 cores. The range is over the three runs.
 
 ## What others see
 
-Decided on 2026-12-25 and not built yet. Rows G1 to G4 [below](#order-of-the-work) build it.
+Decided on 2026-12-25. Rows G1 to G4 [below](#order-of-the-work) build it. The server tells it since G3; the browser shows it with G4.
 
 ### Worn gear
 
@@ -611,8 +611,8 @@ Worked out and measured on 2026-12-25 with messages of this form, not yet in the
 - Once there are dyed items, a look in the content may get other colours, but which of its areas have the same one must not change, or old items would be dyed in other
   places. The content's check watches over it from G5 on.
 - A missing or unknown dye means the colour of the look, and is kept. So does one with a number that the look does not have.
-- Items with different dyes are not equal and do not form one stack. So that a player knows why, each item in a list or a chest, and what
-  one learns by looking closer, names its dyes. That is true of items that are not identified, too, because dyes can be seen. G2 adds the field, which
+- Items with different dyes are not equal and do not form one stack. So that a player knows why, each item in a list, a chest, a shop or a talk
+  names its dyes. That is true of items that are not identified, too, because dyes can be seen. G2 adds the field, which
   belongs to `FEATURE_FIGURES`. An item on the ground has its ordinary picture, so its dyes show when one opens what lies there.
 - Barter never takes a dyed item, as it takes no magical one.
 - Until dyes can be found (G5), nothing has any. G3 already reads and shows them.
@@ -640,6 +640,38 @@ loses nothing. G3 tests this with a dyed item.
 
 Tests hold this up: over every item of the world, the figure must be the same for any quality, condition, curse, level and name, and for any strength of
 enchantment but none. And the part of an item that is not identified must be that of its plain kind but for its magic. The check in the content lists the looks that only special items have, so that a new one is noticed.
+
+**As built in G3.** What the text above leaves open:
+
+- **The world** has the looks in one definition, `item_looks`, with the colours by name and the parts by picture. The server does not start with one
+  that it could not tell browsers in full. An empty colour name is as the picture has it. In a world without the definition the feature is not offered.
+- **One second between two looks** counts for the character and not for each who sees it. So everybody who comes sees the same look as the others.
+  Whoever changes something and back within that second shows nothing.
+- **Conditions of the player's own character** come with the others, beside the full effects.
+- **The limits** of 32 KiB and for slow connections are for pages with `FEATURE_FIGURES`. All others get what they got before, but creatures come before
+  players for them, too. The size that the server counts is the largest that somebody or something can have with these names.
+- **The magic** is not in the world. The server works it out by the rule above, for each item as it is.
+- **Three more looks** than counted above belong to special things alone: Yendor's amulet, a wizard's cloak and an ankh shield, which lie at single places.
+  G1 found them, so the content's list has 24.
+- **Items on the ground that change** are held back for a slow connection like new ones. That they are gone is told at once.
+- **Telling of others is shared**, as finding who sees whom has been since S1: up to four goroutines each work for one player at a time,
+  read the world, and change only what is that player's own. The loop waits for them and does all the rest itself, in the old order. What
+  players are told does not depend on it.
+- **What an item does and how it looks** is worked out once for each kind of item, and a figure is written once for all who see it.
+
+**Measured** on 2026-12-25 as in S4, `main` and this in turns, other programs below 4 cores. "Dressed" are 500 players on one spot who
+wear what a new character can. When they change clothes, each does so twice a second.
+
+| 500 players, three runs of 20 s each | Before G3: half within, 99 of 100 within | With figures |
+| --- | --- | --- |
+| All on one spot (`-crowd`) | 6.1–6.3 ms, 8.1, 8.6 and 40.4 ms | 4.4 ms, 5.5–5.8 ms |
+| The same, dressed (`-gear`) | | 5.0–5.1 ms, 6.5, 6.5 and 8.8 ms |
+| The same, changing clothes (`-dress`) | | 5.5–5.7 ms, 6.9–7.3 ms |
+| Fights (`-fights`) | 3.8–3.9 ms, 4.8–5.9 ms | 3.8 ms, 4.9–5.4 ms |
+
+- No run was left out. The 40.4 ms are from one run of `main` with two ticks above 50 ms. Its cause is not known.
+- Changing clothes sends 234 kB/s to each player instead of 186 kB/s.
+- Before the telling was shared, 99 of 100 ticks took 10.8 to 13.2 ms while everybody changed clothes, and up to 10.3 ms dressed.
 
 ## Talking, trade and quests
 
