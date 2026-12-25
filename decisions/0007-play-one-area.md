@@ -650,6 +650,9 @@ enchantment but none. And the part of an item that is not identified must be tha
 - **Conditions of the player's own character** come with the others, beside the full effects.
 - **The limits** of 32 KiB and for slow connections are for pages with `FEATURE_FIGURES`. All others get what they got before, but creatures come before
   players for them, too. The size that the server counts is the largest that somebody or something can have with these names.
+- **The magic** is not in the world. The server works it out by the rule above, for each item as it is.
+- **Three more looks** than counted below belong to special things alone: Yendor's amulet, a wizard's cloak and an ankh shield, which lie at single places.
+  G1 found them, so the content's list has 24.
 - **Items on the ground that change** are held back for a slow connection like new ones. That they are gone is told at once.
 
 ## Talking, trade and quests
