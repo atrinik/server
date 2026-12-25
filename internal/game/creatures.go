@@ -111,7 +111,9 @@ type creature struct {
 	finds  []*story.Find
 	// listens is the last tick in which somebody talks to it, so that it stays.
 	listens uint32
-	noWay   int
+	// silentUntil is the tick from which others hear again what it says aloud.
+	silentUntil uint32
+	noWay       int
 
 	// watched is the last tick in which a player saw it.
 	watched uint32

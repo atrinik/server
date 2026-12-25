@@ -456,7 +456,11 @@ func TestOnlyWhoNeedsItFindsIt(t *testing.T) {
 		}
 	}
 	needs.must(Request{Act: Examine, Item: hidden})
+	needs.me().mustSave, game.mustSave = false, false
 	needs.must(Request{Act: TakeAll, Thing: needs.open})
+	if !needs.me().mustSave && !game.mustSave {
+		t.Error("what was found is not saved soon")
+	}
 	needs.expect(needs.contents, "")
 	needs.expect(needs.carried, "1 apple, 1 herb, 1 keepsake")
 	other.hear()
@@ -689,6 +693,53 @@ func TestALetterWithMoney(t *testing.T) {
 	hero.answers("Your letter.", "<2 1 sealed letter 0> Keep it safe.")
 	if hero.money != 20_000 || carriedOne(hero.carried, "sealed letter").ID == 0 {
 		t.Error(hero.money, list(hero.carried))
+	}
+	// An event in it says only what happens with it. What nothing else names is
+	// an item all the same.
+	hero.expect(hero.carried, "1 seal, 1 sealed letter")
+	for _, item := range hero.carried {
+		if item.IsUnusable {
+			t.Errorf("%+v", item)
+		}
+	}
+}
+
+// Somebody else had replied and is gone.
+func TestTheOneWhoRepliedLeaves(t *testing.T) {
+	t.Parallel()
+	game, _ := newTown(t)
+	hero := talkWith(t, game, 1, square, nil)
+	hero.who("old woman")
+	hero.says("ferryman", "ferryman at your service.")
+	hero.answers("And she?", "A rat has my staff, mister.")
+	hero.me().talk.speaker.hasLeft = true
+	if hero.tick(); hero.speech != nil || !hero.hasEnded {
+		t.Error("it goes on")
+	}
+	hero.says("ferryman", "ferryman at your service.")
+	if refusal := hero.choose("And she?"); refusal != items.NotPossible || hero.speech == nil {
+		t.Error(refusal)
+	}
+}
+
+// However many shout, the others hear it once a second.
+func TestShoutingWithoutEnd(t *testing.T) {
+	t.Parallel()
+	game, _ := newTown(t)
+	hero, near := talkWith(t, game, 1, square, nil), talkWith(t, game, 2, square, nil)
+	near.who("ferryman")
+	own, heard := 0, 0
+	for range 5 {
+		hero.says("ferryman", "ferryman at your service.")
+		near.hear()
+		if refusal := hero.choose("Shout."); refusal != items.None {
+			t.Fatal(refusal)
+		}
+		near.hear()
+		own, heard = own+len(hero.lines), heard+len(near.lines)
+	}
+	if own != 15 || heard != 1 {
+		t.Error(own, heard)
 	}
 }
 

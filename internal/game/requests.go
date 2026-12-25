@@ -344,6 +344,9 @@ func (game *Game) take(character *character, pile *pile, key uint64, count int64
 	index := pile.find(key)
 	if index < 0 {
 		for _, find := range game.findsFor(character, pile) {
+			if find.key == key && count > 0 && count < find.Items[0].Count {
+				return items.NotPossible // It stays together.
+			}
 			if find.key == key {
 				return game.takeFind(character, pile, find)
 			}

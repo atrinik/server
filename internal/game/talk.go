@@ -82,6 +82,8 @@ func (game *Game) keepTalk(one *character) {
 	case one.view.arrives || one.visit == nil:
 		one.talk = nil // The page knows, or is gone.
 	case talk.beside == nil:
+	case talk.speaker.hasLeft || talk.speaker.broken:
+		one.talk, one.talkEnded = nil, true // Somebody else had replied.
 	case !game.canTalk(one, talk.beside):
 		one.talk, one.talkEnded = nil, true
 	default:
@@ -135,7 +137,7 @@ func (game *Game) answerTalk(one *character, request *Request) items.Refusal {
 		var speaker *character
 		for index := range one.view.others {
 			two := one.view.others[index].character
-			if two.talks() && two.creature.kind.Talk == choice.With && (speaker == nil || squared(one.at, two.at) < squared(one.at, speaker.at)) {
+			if two.talks() && !two.hasLeft && !two.broken && two.creature.kind.Talk == choice.With && (speaker == nil || squared(one.at, two.at) < squared(one.at, speaker.at)) {
 				speaker = two
 			}
 		}
@@ -189,7 +191,15 @@ func (game *Game) say(one *character, next talk, topic string, isAnswer bool) it
 			one.lines = append(one.lines, line{said, nil})
 			continue
 		}
+		// The others hear only so much of somebody, however many ask.
+		isQuiet := game.tick < speaker.creature.silentUntil
+		if !isQuiet {
+			speaker.creature.silentUntil = game.tick + ticksPerSecond
+		}
 		for _, two := range game.characters {
+			if isQuiet && two != one || two.plane != speaker.plane {
+				continue
+			}
 			if two.visit != nil && two.seesTalks && two.view.finds(speaker) != 0 {
 				two.lines = append(two.lines, line{said, speaker})
 			}
@@ -297,6 +307,7 @@ func (game *Game) takeFind(one *character, pile *pile, find find) items.Refusal 
 		pile.findings = append(pile.findings, finding{one.id, find.key, game.tick + renewTicks})
 	}
 	game.become(one, after)
+	one.mustSave, game.mustSave = true, true // The corpse is gone after a crash.
 	return items.None
 }
 

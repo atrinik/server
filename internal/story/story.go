@@ -6,6 +6,7 @@ package story
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/rand/v2"
 	"slices"
 	"time"
@@ -173,27 +174,13 @@ func read[Value any](data []byte) (*Value, error) {
 	return document.Fields, nil
 }
 
-// Items calls visit for each item that a talk gives, takes, shows or asks for,
-// or that a quest needs.
-func (book *Book) Items(visit func(definition string)) {
-	for _, quest := range book.Quests {
-		for index := range quest.Parts {
-			if need := quest.Parts[index].Item; need != nil {
-				visit(need.Item)
-			}
-		}
-	}
+// steps calls visit for each step of all talks.
+func (book *Book) steps(visit func(step *Step)) {
 	var look func(steps []Step)
 	look = func(steps []Step) {
 		for index := range steps {
-			step := &steps[index]
-			if step.Show != "" {
-				visit(step.Show)
-			}
-			if step.Item != "" {
-				visit(step.Item)
-			}
-			for _, one := range step.Choose {
+			visit(&steps[index])
+			for _, one := range steps[index].Choose {
 				look(one.Steps)
 			}
 		}
@@ -203,6 +190,63 @@ func (book *Book) Items(visit func(definition string)) {
 			look(talk.Topics[index].Steps)
 		}
 	}
+}
+
+// Items calls visit for each item that a talk gives, takes, shows or asks for,
+// or that a quest needs. What is only inside of another one can be something
+// that is no item.
+func (book *Book) Items(visit func(definition string, isInside bool)) {
+	for _, quest := range book.Quests {
+		for index := range quest.Parts {
+			if need := quest.Parts[index].Item; need != nil {
+				visit(need.Item, false)
+			}
+		}
+	}
+	var look func(holds []Holds)
+	look = func(holds []Holds) {
+		for index := range holds {
+			visit(holds[index].Proto, true)
+			look(holds[index].Holds)
+		}
+	}
+	book.steps(func(step *Step) {
+		if step.Show != "" {
+			visit(step.Show, false)
+		}
+		if step.Item != "" {
+			visit(step.Item, false)
+		}
+		look(step.Holds)
+	})
+}
+
+// Moves calls visit for each place to which a talk sends somebody, until one
+// fails.
+func (book *Book) Moves(visit func(plane string, level int32, x, y int64) error) error {
+	var failed error
+	book.steps(func(step *Step) {
+		if step.Do == "send_to" && failed == nil {
+			failed = visit(step.Plane, step.Level, step.X, step.Y)
+		}
+	})
+	return failed
+}
+
+// CheckGifts finds mistakes in what talks give. The catalog has to be there.
+func (book *Book) CheckGifts() error {
+	var failed error
+	book.steps(func(step *Step) {
+		if step.Do != "give" {
+			return
+		}
+		for _, one := range book.Given(step.Item, step.Fields, step.Count, step.Holds) {
+			if stack := (items.Stack{Item: one.Item, Count: one.Count}); stack.View().IsUnusable {
+				failed = fmt.Errorf("a talk gives %q, or something in it, which is no item", step.Item)
+			}
+		}
+	})
+	return failed
 }
 
 // Speaks says whether somebody with this talk ever says anything.

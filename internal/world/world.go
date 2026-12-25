@@ -187,10 +187,16 @@ func arrange(ctx context.Context, pack *twpack.Pack, rules *twpiece.Rules, cut *
 	if err := surveyor.readItems(); err != nil {
 		return nil, err
 	}
+	if err := world.stories.CheckGifts(); err != nil {
+		return nil, err
+	}
 	if err := surveyor.readLevels(); err != nil {
 		return nil, err
 	}
 	if err := surveyor.survey(); err != nil {
+		return nil, err
+	}
+	if err := world.stories.Moves(world.checkMove); err != nil {
 		return nil, err
 	}
 	if err := surveyor.findPlayers(); err != nil {

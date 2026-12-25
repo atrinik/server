@@ -330,6 +330,7 @@ TALKS = {
     "quest_container": {"layer": "sys", "kind": "quest", "image": "secret_quest.111", "is_invisible": True},
     "staff": ITEMS["great_axe"] | {"name": "staff", "image": "staff.111", "weight_kg": 0.0, "price": 500},
     "herb": ITEMS["apple"] | {"name": "herb", "plural_name": "herbs", "image": "herb.111"},
+    "secret_seal": {"kind": "misc", "name": "seal", "image": "letter.111", "weight": 1},
     "keepsake": ITEMS["ring"] | {"name": "keepsake", "image": "keepsake.111", "drops_once_per_player": True},
 }
 
@@ -419,7 +420,7 @@ DIALOGUES = {
                 {"do": "complete_part", "quest": "hunt", "part": "secret_rats"}, {"say": "Well hunted."}]},
             {"steps": [{"say": "{missing} left.", "quest": "hunt", "part": "secret_rats"}]}]}),
         topic("all", "letter", {"do": "give", "item": "letter", "fields": {"name": "sealed letter"}, "holds": [
-            {"proto": "goldcoin", "fields": {"count": 2}}], "text": "Keep it safe."}),
+            {"proto": "goldcoin", "fields": {"count": 2}}, {"proto": "alarm", "fields": {}}, {"proto": "secret_seal", "fields": {}}], "text": "Keep it safe."}),
         topic("all", "hush", {"do": "close"}),
         topic("all", "password", {"say": "Secret."}, said_when="secret password"),
     ]},

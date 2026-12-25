@@ -42,6 +42,11 @@ func TestStories(t *testing.T) {
 	if !maps.Equal(talks, map[string]string{"old woman": "secret_woman", "ferryman": "secret_ferryman", "pedlar": "secret_pedlar", "big rat": ""}) {
 		t.Error(talks)
 	}
+	for place, isRight := range map[[3]int64]bool{{0, 37, 1649}: true, {0, 37 + 1<<32, 1649}: false, {5, 37, 1649}: false, {0, -5, 7}: false} {
+		if err := world.checkMove("overworld", int32(place[0]), place[1], place[2]); (err == nil) != isRight {
+			t.Error(place, err)
+		}
+	}
 	index := slices.IndexFunc(world.Chests(), func(one Chest) bool { return len(one.Finds) > 0 })
 	if index < 0 {
 		t.Fatal("no chest with a find")

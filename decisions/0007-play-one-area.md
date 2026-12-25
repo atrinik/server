@@ -513,7 +513,7 @@ quests.
   wrong. But if another condition beside it already says no, it does not matter.
 - Whoever is talked to stands still and turns to the player. Everybody can talk to them at the same time, each on their own.
 - An answer that sends the player away may go on there, without anybody near.
-- What is said aloud reaches those who see the speaker.
+- What is said aloud reaches those who see the speaker. However many ask, the others hear it at most once a second.
 - Typed words are never understood, and the refusal is the same whether somebody waits for one or not. Asking for words is not shown either.
 - A place to wake up is set only by talks that send the player somewhere and say so. Beds and priests are not in the dialogue; they come with S6.
 

@@ -343,6 +343,9 @@ type Catalog struct {
 // Money is the item for money of any amount.
 func (catalog *Catalog) Money() *Item { return catalog.money }
 
+// Knows says whether there is an item with this definition.
+func (catalog *Catalog) Knows(definition string) bool { return catalog.definitions[definition] != nil }
+
 type known struct {
 	Definition
 	item *Item // without anything that differs

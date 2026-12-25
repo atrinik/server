@@ -137,6 +137,7 @@ func (book *Book) start(own Own, quest, part string) Own {
 		return own
 	}
 	own.Quests = change(own.Quests, quest, func(one *character.Quest) {
+		one.State = Begun // It can have been over.
 		one.Parts = append(one.Parts, character.QuestPart{Name: part, State: Begun})
 	})
 	return own

@@ -8,9 +8,9 @@ const (
 	fieldFoundOnce = "drops_once_per_player"
 )
 
-// isCalled says whether an item is of a definition and has a name, as far as
+// IsCalled says whether an item is of a definition and has a name, as far as
 // its player can see. An empty name is any.
-func (item *Item) isCalled(definition, named string) bool {
+func (item *Item) IsCalled(definition, named string) bool {
 	return !item.isUnusable && item.definition == definition && (named == "" || item.shown().name == named)
 }
 
@@ -18,7 +18,7 @@ func (item *Item) isCalled(definition, named string) bool {
 func (carried *Carried) CountOf(definition, named string) int64 {
 	var count int64
 	for index := range carried.Stacks {
-		if stack := &carried.Stacks[index]; stack.isCalled(definition, named) {
+		if stack := &carried.Stacks[index]; stack.IsCalled(definition, named) {
 			count += stack.Count
 		}
 	}
@@ -34,7 +34,7 @@ func (carried *Carried) TakeAway(definition, named string, count int64) (after *
 	for _, isApart := range [...]bool{false, true} {
 		for index := range carried.Stacks {
 			stack := &carried.Stacks[index]
-			if count <= 0 || stack.isApart() != isApart || !stack.isCalled(definition, named) {
+			if count <= 0 || stack.isApart() != isApart || !stack.IsCalled(definition, named) {
 				continue
 			}
 			away := min(stack.Count, count)
@@ -55,7 +55,7 @@ func (carried *Carried) MakeOrdinary(definition, named string) *Carried {
 	after := carried
 	for index := range carried.Stacks {
 		stack := &carried.Stacks[index]
-		if !stack.isCalled(definition, named) || !stack.Vanishes() {
+		if !stack.IsCalled(definition, named) || !stack.Vanishes() {
 			continue
 		}
 		into := stack.Item

@@ -388,6 +388,9 @@ func (book *Book) Given(definition string, fields map[string]any, count int64, h
 	item, worth := book.Catalog.Of(definition, differs)
 	all := []Given{{Item: item, Count: max(count, 1) * worth}}
 	for _, one := range holds {
+		if !book.Catalog.Knows(one.Proto) {
+			continue // An event. It says what happens with the item around it.
+		}
 		inside, _ := one.Fields["count"].(float64)
 		all = append(all, book.Given(one.Proto, one.Fields, int64(inside), one.Holds)...)
 	}
@@ -408,7 +411,8 @@ func flatten(into character.Fields, before string, fields map[string]any) {
 	}
 }
 
-// Check finds mistakes in the world: whatever a talk names has to be there.
+// Check finds mistakes in the world: whatever a talk names has to be there. Only
+// an answer may lead nowhere, which ends the talk, and an opening to no topic.
 func (book *Book) Check() error {
 	conditions := func(all []Condition) error {
 		for _, one := range all {

@@ -227,6 +227,38 @@ func TestMistakesOfTheWorld(t *testing.T) {
 	}
 }
 
+// A part that begins after the end of its quest begins that again.
+func TestAPartAfterTheEnd(t *testing.T) {
+	t.Parallel()
+	book := newBook(t, twoParts, steps(`{"do": "complete_part", "quest": "q", "part": "a"}, {"do": "start_part", "quest": "q", "part": "b"}, {"do": "start_part", "quest": "q", "part": "a"}`))
+	reply, err := book.Say(sceneWith(book, `[{"Name": "q", "State": "begun", "Parts": [{"Name": "a", "State": "begun"}]}]`), "t", story.Hello)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if quest := reply.Own.Quests.List[0]; quest.State != story.Begun || len(quest.Parts) != 2 || quest.Parts[0].State != story.Completed || quest.Parts[1].State != story.Begun {
+		t.Errorf("%+v", quest)
+	}
+}
+
+func TestMistakesInGifts(t *testing.T) {
+	t.Parallel()
+	for step, isRight := range map[string]bool{
+		`{"do": "give", "item": "apple", "holds": [{"proto": "alarm"}]}`: true, `{"do": "give", "item": "goldcoin"}`: true,
+		`{"do": "give", "item": "alarm"}`: false, `{"do": "give", "item": "apple", "fields": {"artifact": "nothing"}}`: false,
+	} {
+		if err := newBook(t, twoParts, steps(step)).CheckGifts(); (err == nil) != isRight {
+			t.Error(step, err)
+		}
+	}
+	book, asked := newBook(t, twoParts, steps(`{"choose": [{"steps": [{"do": "send_to", "plane": "p", "layer": 1, "x": 2, "y": 3}]}]}`)), ""
+	if err := book.Moves(func(plane string, level int32, x, y int64) error {
+		asked = fmt.Sprint(plane, level, x, y)
+		return story.ErrNothing
+	}); !errors.Is(err, story.ErrNothing) || asked != "p1 2 3" {
+		t.Error(err, asked)
+	}
+}
+
 // What is saved of quests that the world does not know any more is kept, and
 // nobody hears of it.
 func TestUnknownQuestsAreKept(t *testing.T) {
