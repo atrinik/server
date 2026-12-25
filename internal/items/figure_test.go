@@ -129,8 +129,13 @@ func TestWornItemsAreRemembered(t *testing.T) {
 	sword := catalog.Item("sword", nil)
 	better := catalog.Item("sword", character.Fields{"enchantment": json.Number("3"), "attack.fire": json.Number("5"), "dye.1": "red"})
 	strong := catalog.Item("strong ring", nil)
-	for range 2 {
-		for _, item := range []*Item{sword, better} {
+	// Each looks shows both swords before the other one does, and then again.
+	for turn := range 4 {
+		looks, name := one, "one"
+		if turn%2 == 1 {
+			looks, name = two, "two"
+		}
+		for _, item := range []*Item{sword, better, sword, better} {
 			carried := &Carried{Catalog: catalog, Stacks: []Stack{{Item: item, Count: 1, Slot: Weapon}, {Item: strong, Count: 1, Slot: LeftRing}, {Item: strong, Count: 1, Slot: RightRing}}}
 			var want fight.Gear
 			for index := range carried.Stacks {
@@ -139,13 +144,11 @@ func TestWornItemsAreRemembered(t *testing.T) {
 			if gear := carried.Gear(); !reflect.DeepEqual(gear, want) || gear.Strength != 4 || gear.Weapon == nil {
 				t.Errorf("%+v, not %+v", gear, want)
 			}
-			for looks, name := range map[*Looks]string{one: "one", two: "two"} {
-				figure := looks.Figure(carried)
-				if len(figure.Parts) != 3 || figure.Parts[0].Name != name || figure.Parts[1].Slot != RightRing || figure.Parts[2].Slot != LeftRing {
-					t.Errorf("%+v", figure.Parts)
-				} else if colour, glow := figure.Parts[0].Colours[0], figure.Parts[0].Glow; item == sword && (colour != 1 || glow != NoGlow) || item == better && (colour != 2 || glow != Flames) {
-					t.Errorf("%+v", figure.Parts[0])
-				}
+			figure := looks.Figure(carried)
+			if len(figure.Parts) != 3 || figure.Parts[0].Name != name || figure.Parts[1].Slot != RightRing || figure.Parts[2].Slot != LeftRing {
+				t.Errorf("%+v", figure.Parts)
+			} else if colour, glow := figure.Parts[0].Colours[0], figure.Parts[0].Glow; item == sword && (colour != 1 || glow != NoGlow) || item == better && (colour != 2 || glow != Flames) {
+				t.Errorf("%+v", figure.Parts[0])
 			}
 		}
 	}
