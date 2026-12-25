@@ -1,10 +1,13 @@
 package items
 
 import (
+	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/atrinik/server/internal/character"
+	"github.com/atrinik/server/internal/fight"
 )
 
 func TestLooksAreChecked(t *testing.T) {
@@ -106,6 +109,44 @@ func TestDyes(t *testing.T) {
 		}
 		if _, hasAll := carried.PayWith(plain, 3); hasAll {
 			t.Error(fields, "pays")
+		}
+	}
+}
+
+// What is remembered of an item must be the same as what it does and looks like.
+func TestWornItemsAreRemembered(t *testing.T) {
+	t.Parallel()
+	catalog := testCatalog(t)
+	colours := map[string]Colour{"steel": 1, "red": 2}
+	looksOf := func(name string) *Looks {
+		looks, err := NewLooks(colours, map[string][]LookPart{"": {{Name: name, Colours: []string{"steel"}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return looks
+	}
+	one, two := looksOf("one"), looksOf("two")
+	sword := catalog.Item("sword", nil)
+	better := catalog.Item("sword", character.Fields{"enchantment": json.Number("3"), "attack.fire": json.Number("5"), "dye.1": "red"})
+	strong := catalog.Item("strong ring", nil)
+	for range 2 {
+		for _, item := range []*Item{sword, better} {
+			carried := &Carried{Catalog: catalog, Stacks: []Stack{{Item: item, Count: 1, Slot: Weapon}, {Item: strong, Count: 1, Slot: LeftRing}, {Item: strong, Count: 1, Slot: RightRing}}}
+			var want fight.Gear
+			for index := range carried.Stacks {
+				carried.Stacks[index].addTo(&want, carried.Stacks[index].Slot == Weapon)
+			}
+			if gear := carried.Gear(); !reflect.DeepEqual(gear, want) || gear.Strength != 4 || gear.Weapon == nil {
+				t.Errorf("%+v, not %+v", gear, want)
+			}
+			for looks, name := range map[*Looks]string{one: "one", two: "two"} {
+				figure := looks.Figure(carried)
+				if len(figure.Parts) != 3 || figure.Parts[0].Name != name || figure.Parts[1].Slot != RightRing || figure.Parts[2].Slot != LeftRing {
+					t.Errorf("%+v", figure.Parts)
+				} else if colour, glow := figure.Parts[0].Colours[0], figure.Parts[0].Glow; item == sword && (colour != 1 || glow != NoGlow) || item == better && (colour != 2 || glow != Flames) {
+					t.Errorf("%+v", figure.Parts[0])
+				}
+			}
 		}
 	}
 }

@@ -172,8 +172,13 @@ func sight(tick uint32, sight *game.Sight, places *world.World) *playv1alpha1.Si
 	for _, one := range sight.Health {
 		message.Health = append(message.Health, &playv1alpha1.Health{Id: one.ID, Percent: uint32(one.Percent)})
 	}
-	for _, one := range sight.Figures {
-		message.Figures = append(message.Figures, &playv1alpha1.NewFigure{Id: one.ID, Figure: figure(one.Figure)})
+	if len(sight.Figures) > 0 {
+		all := make([]playv1alpha1.NewFigure, len(sight.Figures))
+		message.Figures = make([]*playv1alpha1.NewFigure, len(all))
+		for index, one := range sight.Figures {
+			all[index].Id, all[index].Figure = one.ID, figure(one.Figure)
+			message.Figures[index] = &all[index]
+		}
 	}
 	for _, one := range sight.Conditions {
 		message.Conditions = append(message.Conditions, &playv1alpha1.NewConditions{Id: one.ID, Conditions: conditions(one.Conditions)})
@@ -196,11 +201,16 @@ func sight(tick uint32, sight *game.Sight, places *world.World) *playv1alpha1.Si
 }
 
 // figure returns nil for whoever has none, or for a page that does not know
-// about them. One without parts is something else.
+// about them. One without parts is something else. Nobody may change the
+// message, because many connections send the same one at once.
 func figure(figure *items.Figure) *playv1alpha1.Figure {
 	if figure == nil {
 		return nil
 	}
+	return figure.Message(writeFigure).(*playv1alpha1.Figure)
+}
+
+func writeFigure(figure *items.Figure) any {
 	message := &playv1alpha1.Figure{Parts: make([]*playv1alpha1.FigurePart, len(figure.Parts))}
 	for index := range figure.Parts {
 		part := &figure.Parts[index]

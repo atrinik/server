@@ -9,8 +9,10 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"sync/atomic"
 
 	"github.com/atrinik/server/internal/character"
+	"github.com/atrinik/server/internal/fight"
 )
 
 // Group is the part of the inventory where an item belongs. The numbers are
@@ -219,6 +221,11 @@ type Kind struct {
 	fields Fields
 	// plain is what everybody sees. An artifact has that of its base.
 	plain *Kind
+	// gives is what it does for a fight when it is worn, and looksLike how it
+	// shows. Both take a while to work out, and players often change what they
+	// wear. So they are kept from the first time on.
+	gives     atomic.Pointer[fight.Gear]
+	looksLike atomic.Pointer[likeness]
 }
 
 // Item is what one item of a stack is. Nobody changes one.

@@ -226,6 +226,31 @@ type Gear struct {
 	Attack, Protection  Percents
 }
 
+// Add adds what one more item does. The last weapon counts.
+func (gear *Gear) Add(one *Gear) {
+	gear.Strength += one.Strength
+	gear.Dexterity += one.Dexterity
+	gear.Constitution += one.Constitution
+	gear.Intelligence += one.Intelligence
+	gear.Power += one.Power
+	if one.Weapon != nil {
+		gear.Weapon = one.Weapon
+	}
+	gear.Health += one.Health
+	gear.Mana += one.Mana
+	gear.Damage += one.Damage
+	gear.Hit += one.Hit
+	gear.Armor += one.Armor
+	gear.Block += one.Block
+	gear.Absorb += one.Absorb
+	gear.Healing += one.Healing
+	gear.Recovering += one.Recovering
+	for index := range one.Attack {
+		gear.Attack[index] += one.Attack[index]
+		gear.Protection[index] += one.Protection[index]
+	}
+}
+
 // Weapon is what a character strikes with.
 type Weapon struct {
 	Damage, Hit int64

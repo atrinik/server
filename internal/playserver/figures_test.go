@@ -1,6 +1,7 @@
 package playserver
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"math"
@@ -245,5 +246,32 @@ func TestSizesInSight(t *testing.T) {
 	}
 	if got := size(full); got+32<<10 > play.MaximumServerMessageBytes {
 		t.Error("without what is new it has", got)
+	}
+}
+
+// Everybody who sees somebody sends the same message, all at the same time.
+func TestFiguresAreShared(t *testing.T) {
+	t.Parallel()
+	one := &items.Figure{Parts: []items.Part{{Slot: items.Body, Name: "plate", Count: 2, Colours: [4]items.Colour{items.ColourIsSet | 0x112233, items.ColourIsSet | 0x445566}}, {Slot: items.Weapon, Glow: items.Flames}}}
+	sent := make([][]byte, 16)
+	var group sync.WaitGroup
+	for index := range sent {
+		group.Go(func() {
+			message := sight(7, &game.Sight{Figures: []game.NewFigure{{ID: 3, Figure: one}}}, nil)
+			data, err := play.EncodeServer(&playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Sight{Sight: message}})
+			if err != nil {
+				t.Error(err)
+			}
+			sent[index] = data
+		})
+	}
+	group.Wait()
+	for _, data := range sent {
+		if len(data) == 0 || !bytes.Equal(data, sent[0]) {
+			t.Fatal("not all are sent the same")
+		}
+	}
+	if first, second := figure(one), figure(one); first != second || figure(nil) != nil {
+		t.Error("a figure is written more than once")
 	}
 }

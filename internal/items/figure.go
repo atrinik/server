@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 const (
@@ -57,6 +58,16 @@ type Figure struct {
 	Print uint64
 	// Bytes is about how long it is in a message.
 	Bytes int
+
+	once    sync.Once
+	message any
+}
+
+// Message is what write makes of the figure the first time. All who see it are
+// told the same, and in a crowd they are many.
+func (figure *Figure) Message(write func(*Figure) any) any {
+	figure.once.Do(func() { figure.message = write(figure) })
+	return figure.message
 }
 
 var prints = maphash.MakeSeed()
@@ -125,7 +136,10 @@ func (looks *Looks) Figure(carried *Carried) *Figure {
 		var worn [slotCount][]Part
 		for index := range carried.Stacks {
 			if stack := &carried.Stacks[index]; stack.Slot != NoSlot && !stack.isUnusable {
-				worn[stack.Slot] = append(worn[stack.Slot], looks.parts(stack)...)
+				for _, part := range looks.parts(stack) {
+					part.Slot = stack.Slot
+					worn[stack.Slot] = append(worn[stack.Slot], part)
+				}
 			}
 		}
 		if talismans := worn[Talisman]; len(talismans) > 0 {
@@ -149,8 +163,24 @@ func (looks *Looks) Figure(carried *Carried) *Figure {
 	return figure
 }
 
-// parts shows a worn item by the picture that its owner sees.
+// likeness is how an item shows in a world, but for the slot.
+type likeness struct {
+	looks *Looks
+	parts []Part
+}
+
+// parts shows a worn item, wherever it is worn. The caller must not change them.
 func (looks *Looks) parts(stack *Stack) []Part {
+	known := stack.Kind.looksLike.Load()
+	if known == nil || known.looks != looks {
+		known = &likeness{looks, looks.partsOf(stack)}
+		stack.Kind.looksLike.Store(known)
+	}
+	return known.parts
+}
+
+// partsOf shows an item by the picture that its owner sees.
+func (looks *Looks) partsOf(stack *Stack) []Part {
 	glow, view := stack.glow(), stack.View()
 	picture := view.Image
 	if name, number, found := cutLast(picture, "."); found && number != "" && strings.Trim(number, "0123456789") == "" {
@@ -161,12 +191,12 @@ func (looks *Looks) parts(stack *Stack) []Part {
 		if glow == NoGlow {
 			return nil
 		}
-		return []Part{{Slot: stack.Slot, Glow: glow}}
+		return []Part{{Glow: glow}}
 	}
 	parts := make([]Part, 0, mostPartsOfItem)
 	var different []string // in the order in which the dyes count them
 	for _, part := range shown {
-		one := Part{Slot: stack.Slot, Glow: glow, Name: part.Name, Count: uint8(len(part.Colours))}
+		one := Part{Glow: glow, Name: part.Name, Count: uint8(len(part.Colours))}
 		for index, name := range part.Colours {
 			number := slices.Index(different, name)
 			if number < 0 {
