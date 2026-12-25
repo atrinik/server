@@ -39,7 +39,7 @@ func TestStories(t *testing.T) {
 			}
 		}
 	}
-	if !maps.Equal(talks, map[string]string{"old woman": "secret_woman", "ferryman": "secret_ferryman", "pedlar": "secret_pedlar", "big rat": ""}) {
+	if !maps.Equal(talks, map[string]string{"old woman": "secret_woman", "ferryman": "secret_ferryman", "pedlar": "secret_pedlar", "merchant": "secret_merchant", "priest": "secret_priest", "big rat": ""}) {
 		t.Error(talks)
 	}
 	for place, isRight := range map[[3]int64]bool{{0, 37, 1649}: true, {0, 37 + 1<<32, 1649}: false, {5, 37, 1649}: false, {0, -5, 7}: false} {
@@ -75,9 +75,14 @@ func TestRealStories(t *testing.T) {
 	begin := func() story.Own {
 		return story.Own{Quests: &character.Quests{}, Carried: items.Bring(book.Catalog, &character.Items{}, 0, 100)}
 	}
-	unbuilt, options := make(map[string]int), make(map[string][]string)
+	unbuilt, options, hasTrade := make(map[string]int), make(map[string][]string), make(map[string]bool)
+	for _, spawn := range world.Spawns() {
+		for _, one := range spawn.Creatures {
+			hasTrade[one.Talk] = hasTrade[one.Talk] || one.Trade != ""
+		}
+	}
 	say := func(own story.Own, talk, topic, option string) (*story.Reply, error) {
-		scene := &story.Scene{Own: own, Player: "Somebody", Speaker: "Another", Option: option, IsMale: random.IntN(2) == 0, IsFemale: random.IntN(2) == 0, Now: now, Keys: keys, Random: random}
+		scene := &story.Scene{HasTrade: hasTrade[talk], HasOffers: hasTrade[talk], Own: own, Player: "Somebody", Speaker: "Another", Option: option, IsMale: random.IntN(2) == 0, IsFemale: random.IntN(2) == 0, Now: now, Keys: keys, Random: random}
 		reply, err := book.Say(scene, talk, topic)
 		if errors.Is(err, story.ErrNotPossible) {
 			unbuilt[err.Error()]++

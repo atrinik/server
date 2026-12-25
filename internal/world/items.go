@@ -77,7 +77,7 @@ func (surveyor *surveyor) readItems() error {
 			return err
 		}
 		switch kind := found.fields.text("kind"); {
-		case found.fields.text("group") != "", kind == "money", kind == "wealth", kind == "trap":
+		case found.fields.text("group") != "", kind == "money", kind == "wealth", kind == "trap", kind == "spell":
 			definitions[row.ID] = items.Definition{All: items.Fields(found.fields), Own: items.Fields(found.own)}
 		}
 	}

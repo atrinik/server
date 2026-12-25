@@ -5,8 +5,13 @@ import (
 
 	"github.com/atrinik/server/internal/items"
 	"github.com/atrinik/server/internal/story"
+	"github.com/atrinik/server/internal/trade"
 	"github.com/seraphinastudios/tilewright-world/go/twpack"
 )
+
+// Trades are what characters offer, by the names in Creature.Trade. The caller
+// must not change them.
+func (world *World) Trades() map[string]*trade.Trade { return world.trades }
 
 // Stories are all quests and talks. The caller must not change them.
 func (world *World) Stories() *story.Book { return world.stories }
@@ -31,13 +36,32 @@ func (surveyor *surveyor) readStories() error {
 			return fmt.Errorf("the talk %q cannot be read: %w", row.ID, err)
 		}
 	}
+	surveyor.world.trades = make(map[string]*trade.Trade)
+	for row, err := range surveyor.pack.DefinitionsOfType(surveyor.ctx, "trade") {
+		if err != nil {
+			return err
+		}
+		if surveyor.world.trades[row.ID], err = trade.Read([]byte(row.Document)); err != nil {
+			return fmt.Errorf("the trade %q cannot be read: %w", row.ID, err)
+		}
+	}
 	return book.Check()
 }
 
-// addMentioned adds what is an item only because a story says so.
+// prepareTrades gets the trades ready. The items have to be there.
+func (surveyor *surveyor) prepareTrades() error {
+	for name, trade := range surveyor.world.trades {
+		if err := trade.Prepare(surveyor.world.stories); err != nil {
+			return fmt.Errorf("the trade %q: %w", name, err)
+		}
+	}
+	return nil
+}
+
+// addMentioned adds what is an item only because a story or a trade says so.
 func (surveyor *surveyor) addMentioned(definitions map[string]items.Definition) error {
 	var failed error
-	surveyor.world.stories.Items(func(id string, isInside bool) {
+	visit := func(id string, isInside bool) {
 		if _, isKnown := definitions[id]; isKnown || failed != nil {
 			return
 		}
@@ -57,7 +81,11 @@ func (surveyor *surveyor) addMentioned(definitions map[string]items.Definition) 
 			all["group"] = "materials"
 		}
 		definitions[id] = items.Definition{All: items.Fields(all), Own: items.Fields(found.own)}
-	})
+	}
+	surveyor.world.stories.Items(visit)
+	for _, trade := range surveyor.world.trades {
+		trade.Items(func(id string) { visit(id, false) })
+	}
 	return failed
 }
 
@@ -75,6 +103,9 @@ func (surveyor *surveyor) findTalk(creature *Creature, object *twpack.Object) er
 			}
 			if surveyor.world.stories.Speaks(talk) {
 				creature.Talk, creature.Option = talk, own.text("event.option")
+			}
+			if creature.Trade = own.text("event.trade"); creature.Trade != "" && surveyor.world.trades[creature.Trade] == nil {
+				return fmt.Errorf("the trade %q is missing", creature.Trade)
 			}
 			return nil
 		}

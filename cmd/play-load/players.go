@@ -63,7 +63,10 @@ func playOne(ctx context.Context, settings settings, number int) error {
 	if settings.talks {
 		features = append(features, playv1alpha1.Feature_FEATURE_TALKING)
 	}
-	hands := &hands{isFighting: settings.fights, isTalking: settings.talksTo(number), people: make(map[uint32]bool), foes: make(map[uint32]*playv1alpha1.Position), random: rand.New(rand.NewPCG(4, uint64(number))), carried: make(map[uint32]bool), lying: make(map[uint32]bool), inside: make(map[uint32]bool)}
+	if settings.trades {
+		features = append(features, playv1alpha1.Feature_FEATURE_TRADE)
+	}
+	hands := &hands{offers: make(map[uint32]*playv1alpha1.Offer), prices: make(map[uint32]uint64), isFighting: settings.fights, isTalking: settings.talksTo(number), people: make(map[uint32]bool), foes: make(map[uint32]*playv1alpha1.Position), random: rand.New(rand.NewPCG(4, uint64(number))), carried: make(map[uint32]bool), lying: make(map[uint32]bool), inside: make(map[uint32]bool)}
 	group.Go(func() error {
 		if err := send(ctx, socket, &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Hello{Hello: &playv1alpha1.ClientHello{
 			Features: features}}}); err != nil {
@@ -160,6 +163,9 @@ type hands struct {
 	isTalking      bool
 	people         map[uint32]bool // who can talk and was near on arrival
 	speech         *playv1alpha1.Speech
+	trader         uint32 // whose window is open
+	offers         map[uint32]*playv1alpha1.Offer
+	prices         map[uint32]uint64 // to sell, by item
 	request        uint32
 }
 
@@ -174,7 +180,11 @@ func (hands *hands) hear(message *playv1alpha1.ServerMessage) {
 		hands.attacks = false
 		clear(hands.inside)
 		clear(hands.people)
-		hands.speech = nil
+		hands.speech, hands.trader = nil, 0
+	case *playv1alpha1.ServerMessage_TradeEnded:
+		hands.trader = 0
+	case *playv1alpha1.ServerMessage_Trade:
+		hands.browse(kind.Trade)
 	case *playv1alpha1.ServerMessage_Speech:
 		hands.speech = kind.Speech
 	case *playv1alpha1.ServerMessage_TalkEnded:
@@ -185,6 +195,7 @@ func (hands *hands) hear(message *playv1alpha1.ServerMessage) {
 		}
 		for _, id := range kind.Inventory.GetGone() {
 			delete(hands.carried, id)
+			delete(hands.prices, id)
 		}
 	case *playv1alpha1.ServerMessage_Contents:
 		if kind.Contents.GetIsStart() {
@@ -227,6 +238,48 @@ func (hands *hands) hear(message *playv1alpha1.ServerMessage) {
 	}
 }
 
+func (hands *hands) browse(trade *playv1alpha1.Trade) {
+	if trade.GetIsStart() {
+		clear(hands.offers)
+		clear(hands.prices)
+	}
+	hands.trader = trade.GetThing()
+	for _, offer := range trade.GetOffers() {
+		if offer.GetItem() != nil {
+			hands.offers[offer.GetId()] = offer
+		}
+	}
+	for _, id := range trade.GetOffersGone() {
+		delete(hands.offers, id)
+	}
+	for _, id := range trade.GetPricesGone() {
+		delete(hands.prices, id)
+	}
+	for _, price := range trade.GetPrices() {
+		if price.GetOffer() == 0 {
+			hands.prices[price.GetItem()] = price.GetPrice()
+		}
+	}
+}
+
+// trade buys or sells something, or returns nil. Now and then it does nothing,
+// and another talk begins.
+func (hands *hands) trade(request uint32) *playv1alpha1.ClientMessage {
+	if hands.trader == 0 || hands.random.IntN(8) == 0 {
+		return nil
+	}
+	if sold := slices.Sorted(maps.Keys(hands.prices)); len(sold) > 0 && hands.random.IntN(2) == 0 {
+		item := sold[hands.random.IntN(len(sold))]
+		return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Sell{Sell: &playv1alpha1.Sell{Request: request, Thing: hands.trader, Item: item, Price: hands.prices[item]}}}
+	}
+	if len(hands.offers) == 0 {
+		return nil
+	}
+	offers := slices.Sorted(maps.Keys(hands.offers))
+	offer := hands.offers[offers[hands.random.IntN(len(offers))]]
+	return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Accept{Accept: &playv1alpha1.Accept{Request: request, Offer: offer.GetId(), Count: 1 + hands.random.Uint32N(3), Price: offer.GetPrice()}}}
+}
+
 // next returns what to do now, or nil.
 func (hands *hands) next() *playv1alpha1.ClientMessage {
 	hands.mu.Lock()
@@ -250,6 +303,9 @@ func (hands *hands) next() *playv1alpha1.ClientMessage {
 		return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Target{Target: &playv1alpha1.Target{Request: request, Thing: hands.nearest(), Attack: true}}}
 	}
 	if hands.isTalking {
+		if message := hands.trade(request); message != nil {
+			return message
+		}
 		// Now and then another talk begins in the middle of one.
 		if speech := hands.speech; speech != nil && len(speech.GetAnswers()) > 0 && hands.random.IntN(8) != 0 {
 			answer := speech.GetAnswers()[hands.random.IntN(len(speech.GetAnswers()))].GetNumber()

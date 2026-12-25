@@ -18,7 +18,7 @@ func TestForbiddenDependencyEdges(t *testing.T) {
 		t.Fatal(err)
 	}
 	forbiddenEverywhere := []string{"atrinik/classic", "atrinik/client", "atrinik/editor", "atrinik/renderer", "atrinik/content-toolkit", "python", "cpython"}
-	core := []string{"character", "domain", "fight", "game", "items", "kernel", "saving", "session", "story"}
+	core := []string{"character", "domain", "fight", "game", "items", "kernel", "saving", "session", "story", "trade"}
 	forbiddenCore := []string{"database/sql", "go-sqlite3", "google.golang.org/protobuf", "atrinik/protocol", "coder/websocket", "/internal/observability"}
 	err = filepath.WalkDir(repository, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {

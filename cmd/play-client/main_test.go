@@ -584,3 +584,44 @@ func TestTalkAndJournal(t *testing.T) {
 		t.Fatal(after)
 	}
 }
+
+// Buy a sword, sell a rat's loot, and see the priest, also after the server has
+// started again.
+func TestTradeAndServices(t *testing.T) {
+	t.Parallel()
+	state := t.TempDir()
+	var log bytes.Buffer
+	address, store, stop := serveOnce(t, state, "talks", &log)
+	if err := store.Add(t.Context(), "trader", "a long password"); err != nil {
+		t.Fatal(err)
+	}
+	try := func(input string) string {
+		t.Helper()
+		var output bytes.Buffer
+		if err := run([]string{"-server", "ws://" + address + playserver.Path, "-name", "trader"}, strings.NewReader("a long password\n"+input+"quit\n"), &output, &output); err != nil {
+			t.Fatal(output.String(), err)
+		}
+		return output.String()
+	}
+	look := try("make 1 Mira\nenter 1\noffers\ngo 36 1649\npeople\nitems\nhelp\n")
+	for _, want := range []string{"no trade window is open", "sell ITEM [COUNT]"} {
+		if !strings.Contains(look, want) {
+			t.Fatal(want, look)
+		}
+	}
+	merchant := numberOf(t, look, "merchant")
+	said := try("enter 1\ngo 36 1649\ntalk " + merchant + "\noffers\nbuy 1\nbuy x\nsell 0\nleaveshop\nbuy 1\n")
+	for _, want := range []string{"merchant trades with you.", "1: sword (2000 g", "for 120 copper", "lamp", "1 left", "flame bolt", "and 2 swords", "TOO_LITTLE_MONEY", "Come back with money.", "no trade window is open"} {
+		if !strings.Contains(said, want) {
+			t.Fatal(want, said)
+		}
+	}
+	stop()
+	address, _, stop = serveOnce(t, state, "talks", &log)
+	defer stop()
+	look = try("enter 1\ngo 39 1649\npeople\n")
+	if after := try("enter 1\ngo 39 1649\ntalk " + numberOf(t, look, "priest") + "\noffers\nbuy 1\nbye\n"); !strings.Contains(after, "you wake up here") ||
+		!strings.Contains(after, "service: rest for 110 copper") || !strings.Contains(after, "NOT_POSSIBLE") || !strings.Contains(after, "You do not need that.") {
+		t.Fatal(after)
+	}
+}

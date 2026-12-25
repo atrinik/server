@@ -29,6 +29,7 @@ const (
 type knowledge struct {
 	lastStep, arrival, things, items uint32
 	speeches, quests, questParts     uint32
+	offers                           uint32
 }
 
 func (knowledge *knowledge) add(update *game.Update) {
@@ -58,6 +59,18 @@ func (knowledge *knowledge) add(update *game.Update) {
 		knowledge.speeches = max(knowledge.speeches, speech.Number)
 		for _, number := range speech.Items {
 			knowledge.items = max(knowledge.items, number)
+		}
+	}
+	if update.Trade != nil {
+		for index := range update.Trade.Offers {
+			offer := &update.Trade.Offers[index]
+			knowledge.offers = max(knowledge.offers, offer.Number)
+			if offer.Item != nil {
+				knowledge.items = max(knowledge.items, offer.Item.ID)
+			}
+			for _, cost := range offer.Costs {
+				knowledge.items = max(knowledge.items, cost.ID)
+			}
 		}
 	}
 	if update.Journal != nil {
@@ -179,6 +192,7 @@ func (connection *connection) enter(id session.Character) (*ending, playv1alpha1
 		Fighter: look.Fighter, SeesItems: connection.hasItems, KnowsSpeed: connection.knowsSpeed, SeesFights: connection.seesFights,
 		SeesTalks: connection.seesTalks, IsMale: look.IsMale, IsFemale: look.IsFemale,
 		LastStep: connection.known.lastStep, Arrivals: connection.known.arrival, Things: connection.known.things, Items: connection.known.items,
+		SeesTrade: connection.seesTrade, Offers: connection.known.offers,
 		Speeches: connection.known.speeches, Quests: connection.known.quests, QuestParts: connection.known.questParts,
 	}
 	for {

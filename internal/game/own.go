@@ -97,6 +97,16 @@ type ownTold struct {
 	last     uint32 // number of an effect
 	facts    []items.Fact
 	target   Target
+	spells   []string // by number, from 1
+}
+
+// spell is the number of a spell for this connection.
+func (told *ownTold) spell(id string) uint32 {
+	index := slices.Index(told.spells, id)
+	if index < 0 {
+		index, told.spells = len(told.spells), append(told.spells, id)
+	}
+	return uint32(index + 1)
 }
 
 type effectTold struct {

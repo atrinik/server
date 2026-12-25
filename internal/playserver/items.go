@@ -241,6 +241,12 @@ var refusals = [items.RefusalCount]struct {
 	items.NothingToShoot: {playv1alpha1.Refused_REASON_NOTHING_TO_SHOOT, "nothing-to-shoot"},
 	items.NothingToSay:   {playv1alpha1.Refused_REASON_NOTHING_TO_SAY, "nothing-to-say"},
 	items.NotUnderstood:  {playv1alpha1.Refused_REASON_NOT_UNDERSTOOD, "not-understood"},
+	items.TooLittleMoney: {playv1alpha1.Refused_REASON_TOO_LITTLE_MONEY, "too-little-money"},
+	items.MissingItems:   {playv1alpha1.Refused_REASON_MISSING_ITEMS, "missing-items"},
+	items.SoldOut:        {playv1alpha1.Refused_REASON_SOLD_OUT, "sold-out"},
+	items.PriceChanged:   {playv1alpha1.Refused_REASON_PRICE_CHANGED, "price-changed"},
+	items.NotTaken:       {playv1alpha1.Refused_REASON_NOT_TAKEN, "not-taken"},
+	items.AlreadyKnown:   {playv1alpha1.Refused_REASON_ALREADY_KNOWN, "already-known"},
 }
 
 // sendAnswer answers a request about items.

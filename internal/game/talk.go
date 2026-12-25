@@ -8,6 +8,7 @@ import (
 	"github.com/atrinik/server/internal/items"
 	"github.com/atrinik/server/internal/session"
 	"github.com/atrinik/server/internal/story"
+	"github.com/atrinik/server/internal/trade"
 	"github.com/atrinik/server/internal/world"
 	"github.com/seraphinastudios/tilewright-world/go/walk"
 )
@@ -153,9 +154,8 @@ func (game *Game) answerTalk(one *character, request *Request) items.Refusal {
 	return game.say(one, talk, choice.Topic, true)
 }
 
-// say lets somebody say something to a player, and does all that comes of it.
-func (game *Game) say(one *character, next talk, topic string, isAnswer bool) items.Refusal {
-	speaker := next.speaker
+// scene is what conditions look at when somebody speaks with a player.
+func (game *Game) scene(one, speaker *character) story.Scene {
 	kind := speaker.creature.kind
 	scene := story.Scene{
 		Own: one.ownStory(), Player: one.name, Speaker: speaker.nameToAll(game), Option: kind.Option, UsesBow: kind.UsesBow,
@@ -164,7 +164,18 @@ func (game *Game) say(one *character, next talk, topic string, isAnswer bool) it
 	if target := speaker.creature.target; speaker.creature.mood == hunting && target != nil {
 		scene.Fights, scene.FightsPlayer, scene.EnemyRace = true, target == one, target.race()
 	}
-	reply, err := game.options.World.Stories().Say(&scene, kind.Talk, topic)
+	if stock := game.stocks[kind.Trade]; stock != nil {
+		scene.HasTrade = true
+		scene.HasOffers = slices.ContainsFunc(game.offers(one, &scene, stock), (*trade.Good).IsThere)
+	}
+	return scene
+}
+
+// say lets somebody say something to a player, and does all that comes of it.
+func (game *Game) say(one *character, next talk, topic string, isAnswer bool) items.Refusal {
+	speaker := next.speaker
+	scene := game.scene(one, speaker)
+	reply, err := game.options.World.Stories().Say(&scene, speaker.creature.kind.Talk, topic)
 	switch {
 	case errors.Is(err, story.ErrNothing) && isAnswer:
 		one.talk, one.talkEnded = nil, true
@@ -186,6 +197,12 @@ func (game *Game) say(one *character, next talk, topic string, isAnswer bool) it
 		next.beside = nil
 	}
 	game.become(one, reply.Own)
+	if next.beside != nil && game.canTalk(one, speaker) {
+		if reply.OpensTrade {
+			game.openShop(one, speaker)
+		}
+		game.visitPriest(one, speaker)
+	}
 	// The others hear only so much of somebody, however many ask.
 	isQuiet := game.tick < speaker.creature.silentUntil
 	for _, said := range reply.Lines {

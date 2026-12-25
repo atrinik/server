@@ -108,12 +108,22 @@ type roll struct {
 	catalog *Catalog
 	level   int64
 	random  *rand.Rand
+	isPlain bool // no artifacts
 	found   []Found
 }
 
 // Roll makes the treasure of a list, for a level.
 func (catalog *Catalog) Roll(list string, level int64, random *rand.Rand) []Found {
-	roll := &roll{catalog: catalog, level: max(level, 1), random: random}
+	return catalog.roll(list, level, random, false)
+}
+
+// RollPlain does the same without artifacts, whatever the list says.
+func (catalog *Catalog) RollPlain(list string, level int64, random *rand.Rand) []Found {
+	return catalog.roll(list, level, random, true)
+}
+
+func (catalog *Catalog) roll(list string, level int64, random *rand.Rand, isPlain bool) []Found {
+	roll := &roll{catalog: catalog, level: max(level, 1), random: random, isPlain: isPlain}
 	roll.list(list, &Entry{}, 0)
 	return roll.found
 }
@@ -247,6 +257,12 @@ func (roll *roll) make(base *known, entry *Entry) *Item {
 		if chance += *entry.ArtifactChance; *entry.ArtifactChance == 0 {
 			chance = 0
 		}
+	}
+	if roll.isPlain {
+		if needsArtifact {
+			return nil
+		}
+		chance = 0
 	}
 	isArtifact := false
 	if needsArtifact || !kind.isMagical && !kind.isQuestItem && roll.random.Int64N(100) < chance {

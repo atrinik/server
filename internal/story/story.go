@@ -75,6 +75,7 @@ type Topic struct {
 	Title        string `json:"title"`
 	ShowsPlayer  bool   `json:"shows_player"`
 	SaidWhen     string `json:"said_when"`
+	Offer        string `json:"offer"`
 	IsPart       bool   `json:"is_part"`
 	IsIncomplete bool   `json:"is_incomplete"`
 	Steps        []Step `json:"steps"`
@@ -275,10 +276,19 @@ type Scene struct {
 	EnemyRace            string
 	// UsesBow: the speaker can use a bow.
 	UsesBow bool
+	// HasTrade: the speaker trades. HasOffers: there is something for this player
+	// now.
+	HasTrade, HasOffers bool
 
 	Now    time.Time
 	Keys   *items.NewKeys
 	Random *rand.Rand
+}
+
+// Holds says whether every condition holds for sure.
+func (book *Book) Holds(scene *Scene, conditions []Condition) bool {
+	holds, err := book.all(scene, conditions)
+	return holds && err == nil
 }
 
 // all says whether every condition holds. It fails if that depends on one that
@@ -331,6 +341,8 @@ func (book *Book) holds(scene *Scene, condition *Condition) (bool, error) {
 		holds = scene.Fights && scene.EnemyRace == condition.Race
 	case "speaker_uses_bow":
 		holds = scene.UsesBow
+	case "has_offers":
+		holds = scene.HasOffers
 	case "event_option":
 		holds = scene.Option == condition.Option
 	default:

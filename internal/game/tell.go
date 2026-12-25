@@ -38,8 +38,11 @@ type Update struct {
 	Closed    uint32
 	Contents  *Contents
 	Journal   *JournalChange
-	Lines     []Line
-	Speech    *Speech
+	Trade     *TradeChange
+	// TradeEnded: the trade window that was open is closed.
+	TradeEnded bool
+	Lines      []Line
+	Speech     *Speech
 	// TalkEnded: the talk that was open is over.
 	TalkEnded bool
 	Answer    *Answer
@@ -119,7 +122,7 @@ type TileState struct {
 func (update *Update) isEmpty() bool {
 	return update.Arrived == nil && len(update.Chunks) == 0 && update.Place == nil && update.Sight == nil &&
 		update.Fight == nil && update.Died == nil && update.Own == nil && update.Targeted == nil && update.Inventory == nil && update.Closed == 0 && update.Contents == nil && update.Answer == nil &&
-		update.Journal == nil && len(update.Lines) == 0 && update.Speech == nil && !update.TalkEnded && !update.hasPositions()
+		update.Journal == nil && len(update.Lines) == 0 && update.Speech == nil && !update.TalkEnded && update.Trade == nil && !update.TradeEnded && !update.hasPositions()
 }
 
 func (update *Update) hasPositions() bool { return update.Self != nil || len(update.Moved) > 0 }
@@ -151,6 +154,9 @@ func (update *Update) size() int {
 	// there is only one answer at a time.
 	if update.Contents != nil && update.Answer == nil {
 		bytes += 32 + 96*len(update.Contents.Items) + 4*len(update.Contents.Gone)
+	}
+	if update.Trade != nil && update.Answer == nil {
+		bytes += 64 + 160*len(update.Trade.Offers) + 12*len(update.Trade.Prices) + 4*(len(update.Trade.Gone)+len(update.Trade.NoPrices))
 	}
 	for index := range update.Lines {
 		bytes += 64 + len(update.Lines[index].Text)
@@ -239,6 +245,7 @@ func (game *Game) tell(character *character) {
 	}
 	game.tellItems(character, &update)
 	game.tellOwn(character, &update)
+	game.tellTrade(character, &update)
 	game.tellStory(character, &update)
 	if update.Sight != nil {
 		view.sights++

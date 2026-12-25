@@ -87,6 +87,8 @@ func TestConditions(t *testing.T) {
 		{condition: `{"check": "speaker_fights_player"}`, change: func(scene *story.Scene) { scene.Fights = true }},
 		{condition: `{"check": "speaker_fights_a", "race": "rat"}`, change: func(scene *story.Scene) { scene.Fights, scene.EnemyRace = true, "rat" }, holds: true},
 		{condition: `{"check": "speaker_fights_a", "race": "rat"}`, change: func(scene *story.Scene) { scene.Fights, scene.EnemyRace = true, "elf" }},
+		{condition: `{"check": "has_offers"}`},
+		{condition: `{"check": "has_offers"}`, change: func(scene *story.Scene) { scene.HasOffers = true }, holds: true},
 		{condition: `{"check": "speaker_uses_bow"}`, change: func(scene *story.Scene) { scene.UsesBow = true }, holds: true},
 		{condition: `{"check": "event_option", "option": "two"}`, change: func(scene *story.Scene) { scene.Option = "two" }, holds: true},
 	} {
@@ -101,7 +103,7 @@ func TestConditions(t *testing.T) {
 		}
 	}
 	// What the server cannot do yet never counts as no.
-	for _, check := range []string{"has_offers", "friend_of", "knows_spell", "has_region_map", "something new"} {
+	for _, check := range []string{"friend_of", "knows_spell", "has_region_map", "something new"} {
 		for _, not := range []string{"true", "false"} {
 			book := newBook(t, twoParts, saysIf(`{"check": "`+check+`", "not": `+not+`}`))
 			if _, err := book.Say(sceneWith(book, ""), "t", story.Hello); !errors.Is(err, story.ErrNotPossible) || !strings.Contains(err.Error(), check) {

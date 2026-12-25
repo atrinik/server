@@ -17,6 +17,7 @@ import (
 	"github.com/atrinik/server/internal/fight"
 	"github.com/atrinik/server/internal/items"
 	"github.com/atrinik/server/internal/story"
+	"github.com/atrinik/server/internal/trade"
 	"github.com/seraphinastudios/tilewright-world/go/twpack"
 	"github.com/seraphinastudios/tilewright-world/go/twpiece"
 	"github.com/seraphinastudios/tilewright-world/go/walk"
@@ -105,6 +106,7 @@ type World struct {
 	unarmed fight.Weapon
 	poison  Look
 	stories *story.Book
+	trades  map[string]*trade.Trade
 }
 
 // Load checks a pack, cuts it into pieces and finds the hidden rooms. Its
@@ -188,6 +190,9 @@ func arrange(ctx context.Context, pack *twpack.Pack, rules *twpiece.Rules, cut *
 		return nil, err
 	}
 	if err := world.stories.CheckGifts(); err != nil {
+		return nil, err
+	}
+	if err := surveyor.prepareTrades(); err != nil {
 		return nil, err
 	}
 	if err := surveyor.readLevels(); err != nil {
