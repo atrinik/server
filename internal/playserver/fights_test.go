@@ -221,6 +221,18 @@ func testEnteringWaitsForTheOtherOne(t *testing.T, way string) {
 	if list := next.characters(0); !list.GetCharacters()[0].GetInWorld() {
 		t.Fatal(list)
 	}
+	// Without a name it could not enter afterwards either.
+	name := func(name string) {
+		harness.fake.mu.Lock()
+		harness.fake.all[1].Name = name
+		harness.fake.mu.Unlock()
+	}
+	name("")
+	next.send(enter(3, 2))
+	if refused := next.next().GetRefused(); refused.GetRequest() != 3 || refused.GetReason() != playv1alpha1.Refused_REASON_NAME_MISSING {
+		t.Fatal(refused)
+	}
+	name("Other")
 	next.send(enter(1, 2))
 	if told := next.until("the time to wait", func(message *playv1alpha1.ServerMessage) bool { return message.GetLeaving() != nil }).GetLeaving(); told.GetRequest() != 1 {
 		t.Fatal(told)
@@ -265,21 +277,48 @@ func testFightsNeedTheirFeature(t *testing.T, way string) {
 	if told := browser.next().GetHello().GetFeatures(); slices.Contains(told, playv1alpha1.Feature_FEATURE_FIGHTING) || len(told) != 3 {
 		t.Fatal(told)
 	}
-	player, _ := harness.carrying()
+	fighter, _ := harness.fighting() // Its characters start beside the rat.
+	fighter.struck()
+	// The same account goes on with a page that shows no fights. That is no way
+	// out of one either.
+	creatures := 0
+	// check lets nothing about the fight pass.
+	check := func(isLast func(*playv1alpha1.ServerMessage) bool) func(*playv1alpha1.ServerMessage) bool {
+		return func(message *playv1alpha1.ServerMessage) bool {
+			if message.GetFight() != nil || message.GetOwn() != nil || message.GetTargeted() != nil || message.GetDied() != nil || len(message.GetSight().GetHealth()) > 0 {
+				t.Fatal(message)
+			}
+			for _, thing := range message.GetSight().GetThings() {
+				if thing.GetKind() == playv1alpha1.Thing_KIND_CREATURE {
+					creatures++
+				}
+				if thing.GetHealthPercent() != 0 || thing.GetDanger() != 0 || thing.GetCanBeAttacked() {
+					t.Fatal(thing)
+				}
+			}
+			return isLast(message)
+		}
+	}
+	player := harness.connect()
+	player.send(hello(itemFeatures...))
+	player.next()
+	player.login("one")
+	player.characters(0)
+	player.send(enter(1, 1))
+	player.until("the inventory", check(func(message *playv1alpha1.ServerMessage) bool { return message.GetInventory() != nil }))
+	player.send(leave(2))
+	player.until("the time to wait", check(func(message *playv1alpha1.ServerMessage) bool { return message.GetLeaving().GetRequest() == 2 }))
+	player.send(stay(2))
+	player.until("the answer", check(func(message *playv1alpha1.ServerMessage) bool { return message.GetRefused().GetRequest() == 2 }))
 	for number := uint32(1); number < 12; number++ {
 		player.send(steps(number))
 	}
-	player.until("the last step", func(message *playv1alpha1.ServerMessage) bool {
-		if message.GetFight() != nil || message.GetOwn() != nil || message.GetTargeted() != nil || message.GetDied() != nil || len(message.GetSight().GetHealth()) > 0 {
-			t.Fatal(message)
-		}
-		for _, thing := range message.GetSight().GetThings() {
-			if thing.GetHealthPercent() != 0 || thing.GetDanger() != 0 || thing.GetCanBeAttacked() {
-				t.Fatal(thing)
-			}
-		}
+	player.until("the last step", check(func(message *playv1alpha1.ServerMessage) bool {
 		return message.GetPositions().GetSelf().GetLastStep() == 11
-	})
+	}))
+	if creatures == 0 {
+		t.Error("no creature was there")
+	}
 	player.send(target(3, 0, false))
 	player.goodbye(playv1alpha1.Goodbye_REASON_BAD_MESSAGE)
 }

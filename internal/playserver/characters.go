@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"math"
+	"slices"
 	"time"
 
 	playv1alpha1 "github.com/atrinik/protocol/gen/go/atrinik/play/v1alpha1"
@@ -359,6 +360,14 @@ func (connection *connection) enterFromList(wish *playv1alpha1.Enter) *ending {
 				return end
 			}
 			if wait > 0 {
+				// Nobody waits only to hear that a name is missing.
+				all, err := connection.server.options.Accounts.Characters(connection.open, connection.seat.Account())
+				if err != nil {
+					return connection.storageFailed()
+				}
+				if slices.ContainsFunc(all, func(one accounts.Character) bool { return one.ID == connection.list[number-1] && one.Name == "" }) {
+					return connection.refuseRequest(wish.GetRequest(), playv1alpha1.Refused_REASON_NAME_MISSING, 0)
+				}
 				connection.entering, connection.departure = wish, time.NewTimer(wait)
 				return connection.sendLeaving(wish.GetRequest(), wait)
 			}

@@ -103,6 +103,9 @@ func (surveyor *surveyor) readLevels() error {
 		switch own.text("kind") {
 		case "poisoning":
 			world.poison = Look{Name: own.text("name"), Image: own.text("image")}
+			if max(len(world.poison.Name), len(world.poison.Image)) > play.MaximumTextBytes {
+				return errors.New("poison has a name that is longer than browsers can be told")
+			}
 		case "skill":
 			skill := Skill{ID: row.ID, Name: own.text("name"), Image: own.text("image"), Percent: 100}
 			if max(len(skill.Name), len(skill.Image)) > play.MaximumTextBytes || len(world.skills) >= play.MaximumOwn {

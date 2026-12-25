@@ -407,6 +407,7 @@ player. Health and mana come back by themselves.
 - Nothing can be put into such a corpse. Each player is told only whether they themselves may open
   it, and never who else may.
 - A player loses neither items nor experience.
+- Whoever dies while the server has not yet noticed that the line is broken hears of it only by where they are and by the weakness.
 - A new level and a death are saved early. A crash in a fight takes both sides back to the same moment: what was
   learnt and taken since is gone together, and the creatures are new.
 
@@ -414,6 +415,7 @@ player. Health and mana come back by themselves.
 
 - Food heals a point for each 50 of its nutrition. Nobody gets hungry. Cursed food hurts as much.
 - A trap goes off once, and hurts whoever opened the chest or corpse. Those that would cast a spell do nothing yet.
+- What traps and bad food do comes a tick after the answer to the request, together with all else that hurts in that tick.
 
 *Leaving*
 

@@ -202,7 +202,9 @@ func (update *Update) keep(before *Update) {
 		if update.Sight != nil {
 			_, hasMoved := slices.BinarySearchFunc(update.Sight.Moved, one.ID, byID)
 			_, isGone := slices.BinarySearch(update.Sight.Gone, one.ID)
-			if hasMoved || isGone {
+			// These are not in order: some are known already.
+			isDescribed := slices.ContainsFunc(update.Sight.Others, func(newcomer Newcomer) bool { return newcomer.ID == one.ID })
+			if hasMoved || isGone || isDescribed {
 				continue
 			}
 		}
