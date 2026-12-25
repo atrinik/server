@@ -48,6 +48,8 @@ type Newcomer struct {
 	Health        uint8
 	Danger        fight.Danger
 	CanBeAttacked bool
+	// CanTalk: it says something, at least sometimes.
+	CanTalk bool
 }
 
 // Point is a position on the plane that the player is on.
@@ -395,6 +397,7 @@ func (game *Game) tellOthers(player *character, update *Update) {
 	describe := func(one *character, known *other) Newcomer {
 		told := one.newcomer(known.newest)
 		known.names, known.isLoose = one.names, false
+		told.CanTalk = player.seesTalks && one.talks()
 		if player.seesFights {
 			known.health, known.danger = one.percent(), game.dangerOf(player, one)
 			told.Health, told.Danger, told.CanBeAttacked = known.health, known.danger, one.isPrey()

@@ -76,7 +76,7 @@ func (game *Game) rescue(character *character) {
 	}
 	state, self := character.saved, *character.saved.Self
 	self.Money = character.carried.Money
-	state.Self, state.Items = &self, character.carried.Saved()
+	state.Self, state.Items, state.Quests = &self, character.carried.Saved(), character.state.Quests
 	game.gone = append(game.gone, saving.Saved{ID: character.id, State: state, Changed: state.Changed(&character.saved)})
 	game.mustSave = true
 }

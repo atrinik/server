@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/atrinik/server/internal/items"
+	"github.com/atrinik/server/internal/story"
 	"github.com/atrinik/server/internal/world"
 	"github.com/seraphinastudios/tilewright-world/go/nav"
 	"github.com/seraphinastudios/tilewright-world/go/walk"
@@ -107,7 +108,10 @@ type creature struct {
 	// the ticks since it was hurt and could not get nearer to whom it is after.
 	shares []share
 	loot   []items.Found
-	noWay  int
+	finds  []*story.Find
+	// listens is the last tick in which somebody talks to it, so that it stays.
+	listens uint32
+	noWay   int
 
 	// watched is the last tick in which a player saw it.
 	watched uint32
@@ -500,6 +504,11 @@ func (game *Game) wander(one *character) {
 	creature := one.creature
 	kind, random := creature.kind, creature.den.random
 	if !kind.Wanders || kind.StandsStill {
+		return
+	}
+	if game.tick <= creature.listens {
+		one.stand()
+		creature.steps = 0
 		return
 	}
 	if creature.steps == 0 {

@@ -54,7 +54,7 @@ func (stack *Stack) View() View {
 		view.IsDamned = kind.isDamned
 		view.IsCursed = kind.isCursed && !kind.isDamned
 	}
-	view.Name, view.Plural, view.GivenName = short(view.Name), short(view.Plural), short(view.GivenName)
+	view.Name, view.Plural, view.GivenName = Short(view.Name), Short(view.Plural), Short(view.GivenName)
 	if max(len(view.Image), len(view.Animation)) > MostNameBytes {
 		view.Image, view.Animation = "", ""
 	}
@@ -115,7 +115,7 @@ func (item *Item) Details() Details {
 		return details
 	}
 	if kind.use != Read {
-		details.Description = cut(kind.text, MostTextBytes)
+		details.Description = Cut(kind.text, MostTextBytes)
 	}
 	for _, name := range factNames {
 		if !strings.HasSuffix(name, ".") {
@@ -141,7 +141,7 @@ func (details *Details) add(name string, value any) {
 			fact.Number = 1000
 		}
 	case string:
-		fact.Text = cut(value, MostNameBytes)
+		fact.Text = Cut(value, MostNameBytes)
 	case []any:
 		var words []string
 		for _, one := range value {
@@ -149,15 +149,15 @@ func (details *Details) add(name string, value any) {
 				words = append(words, word)
 			}
 		}
-		fact.Text = cut(strings.Join(words, ", "), MostNameBytes)
+		fact.Text = Cut(strings.Join(words, ", "), MostNameBytes)
 	}
 	if (fact.Number != 0 || fact.Text != "") && len(details.Facts) < MostFacts && len(name) <= MostNameBytes {
 		details.Facts = append(details.Facts, fact)
 	}
 }
 
-// cut shortens a text to so many bytes, between two letters.
-func cut(text string, most int) string {
+// Cut shortens a text to so many bytes, between two letters.
+func Cut(text string, most int) string {
 	if len(text) <= most {
 		return text
 	}
@@ -171,7 +171,7 @@ func cut(text string, most int) string {
 func Parts(text string) []string {
 	parts := []string{}
 	for len(text) > MostTextBytes {
-		part := cut(text, MostTextBytes)
+		part := Cut(text, MostTextBytes)
 		parts, text = append(parts, part), text[len(part):]
 	}
 	return append(parts, text)

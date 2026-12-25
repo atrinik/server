@@ -109,6 +109,8 @@ const (
 	NoTarget
 	WrongTarget
 	NothingToShoot
+	NothingToSay
+	NotUnderstood
 
 	RefusalCount
 )

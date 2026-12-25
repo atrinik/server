@@ -162,14 +162,14 @@ func groupOf(name string) Group {
 	return Materials
 }
 
-func (kind *Kind) fullName() string { return short(strings.TrimSpace(kind.name + " " + kind.title)) }
+func (kind *Kind) fullName() string { return Short(strings.TrimSpace(kind.name + " " + kind.title)) }
 func (kind *Kind) fullPlural() string {
-	return short(strings.TrimSpace(kind.plural + " " + kind.title))
+	return Short(strings.TrimSpace(kind.plural + " " + kind.title))
 }
 
-// short cuts a name to what browsers can be told. Those of the definitions are
+// Short cuts a name to what browsers can be told. Those of the definitions are
 // checked, but an object in the world or an artifact can make one longer.
-func short(name string) string {
+func Short(name string) string {
 	if len(name) <= MostNameBytes {
 		return name
 	}

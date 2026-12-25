@@ -7,6 +7,7 @@ import (
 
 	"github.com/atrinik/server/internal/character"
 	"github.com/atrinik/server/internal/items"
+	"github.com/atrinik/server/internal/story"
 	"github.com/seraphinastudios/tilewright-world/go/twpack"
 	"github.com/seraphinastudios/tilewright-world/go/twpiece"
 )
@@ -41,6 +42,8 @@ type Chest struct {
 	// Holds is always in it, and Treasures are made anew each time.
 	Holds     []Held
 	Treasures []Treasure
+	// Finds are what only those find in it who need it.
+	Finds []story.Find
 }
 
 // Treasure is a treasure list with the level to use it for.
@@ -78,6 +81,9 @@ func (surveyor *surveyor) readItems() error {
 			definitions[row.ID] = items.Definition{All: items.Fields(found.fields), Own: items.Fields(found.own)}
 		}
 	}
+	if err := surveyor.addMentioned(definitions); err != nil {
+		return err
+	}
 	lists := make(map[string]*items.List)
 	for row, err := range surveyor.pack.DefinitionsOfType(surveyor.ctx, "treasure_list") {
 		if err != nil {
@@ -108,6 +114,7 @@ func (surveyor *surveyor) readItems() error {
 	}
 	var err error
 	surveyor.world.items, err = items.NewCatalog(definitions, lists, materials)
+	surveyor.world.stories.Catalog = surveyor.world.items
 	return err
 }
 
@@ -131,6 +138,15 @@ func (surveyor *surveyor) held(object *twpack.Object, own fields) (*Held, error)
 	if own.text("group") == "" {
 		return nil, nil
 	}
+	item, err := surveyor.item(object)
+	if err != nil {
+		return nil, err
+	}
+	return &Held{item, count, own.flag("cannot_be_picked_up")}, nil
+}
+
+// item returns what an object is with all that differs from its definition.
+func (surveyor *surveyor) item(object *twpack.Object) (*items.Item, error) {
 	id, err := surveyor.text(object.Proto)
 	if err != nil {
 		return nil, err
@@ -151,7 +167,7 @@ func (surveyor *surveyor) held(object *twpack.Object, own fields) (*Held, error)
 			delete(differs, name)
 		}
 	}
-	return &Held{surveyor.world.items.Item(id, differs), count, own.flag("cannot_be_picked_up")}, nil
+	return surveyor.world.items.Item(id, differs), nil
 }
 
 // addItem reads a chest or a loose item.
@@ -185,7 +201,13 @@ func (surveyor *surveyor) addItem(at twpiece.Position, object *twpack.Object, ow
 			return err
 		}
 		switch own := judged.fields; own.text("kind") {
-		case "event", "quest":
+		case "quest":
+			finds, err := surveyor.finds(inside)
+			if err != nil {
+				return err
+			}
+			chest.Finds = append(chest.Finds, finds...)
+		case "event":
 			// What happens there is not built yet, so nobody gets in.
 			chest.IsShut = true
 		case "treasure":

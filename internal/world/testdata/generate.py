@@ -7,7 +7,8 @@
 With `creatures` after the directory it writes the same world with creatures in
 it, for `creatures.twpack`, and with `items` the same with items, chests and
 treasure lists, for `items.twpack`. With `creatures items fights` it has both, and
-all that a fight needs, for `fights.twpack`.
+all that a fight needs, for `fights.twpack`. With `talks` after these three there
+are people to talk to, and quests, for `talks.twpack`.
 
 `tilewright` is the command of a tilewright-world release; 0.41.0 wrote the
 pack. Players start at tile 36,1651 of `overworld`, as rules.json says.
@@ -318,6 +319,139 @@ LEVELS = [{"level": level, "experience": 0 if level == 1 else 1000 * 2 ** (level
            "orange": level + 1, "red": level + 2, "purple": level + 3} for level in range(1, 21)]
 
 
+# People to talk to, and quests.
+PERSON = {"race": "human", "max_health": 10.0, "damage": 3.0, "level": 5, "faction": {"name": "town"},
+          "monster": {"is_creature": True, "base_actions_per_second": 0.48, "sight_range": 3, "stands_still": True}}
+TALKS = {
+    "old_woman": CREATURE | PERSON | {"name": "old woman", "image": "woman.111", "is_animated": False},
+    "ferryman": CREATURE | PERSON | {"name": "ferryman", "image": "ferryman.111", "is_animated": False},
+    "pedlar": CREATURE | PERSON | {"name": "pedlar", "image": "pedlar.111", "is_animated": False, "monster": {
+        "is_creature": True, "base_actions_per_second": 5.0, "sight_range": 3, "wanders": True, "wander_distance_x": 3, "wander_distance_y": 3}},
+    "quest_container": {"layer": "sys", "kind": "quest", "image": "secret_quest.111", "is_invisible": True},
+    "staff": ITEMS["great_axe"] | {"name": "staff", "image": "staff.111", "weight_kg": 0.0, "price": 500},
+    "herb": ITEMS["apple"] | {"name": "herb", "plural_name": "herbs", "image": "herb.111"},
+    "keepsake": ITEMS["ring"] | {"name": "keepsake", "image": "keepsake.111", "drops_once_per_player": True},
+}
+
+
+def talks(option, dialogue):
+    """What a creature has in it to say something."""
+    return {"proto": "alarm", "fields": {"event": {"trigger": "say", "dialogue": dialogue, "option": option}}}
+
+
+def quest(name, *inside, **kind):
+    """What only those find who need it."""
+    return {"proto": "quest_container", "fields": {"name": name, **({"quest": kind} if kind else {})},
+            "inventory": [one if "proto" in one else {"proto": one["item"], "fields": one["fields"]} for one in inside]}
+
+
+STAFF = {"proto": "staff", "fields": {"name": "Her Staff"}}
+QUESTS = {
+    "stolen_staff": {"name": "The Stolen Staff", "parts": [
+        {"id": "secret_fetch", "name": "Staff", "text": "Beat the rat.", "needs_item": {"item": "staff", "named": "Her Staff", "count": 1}}]},
+    "herbs": {"name": "Herbs", "parts": [
+        {"id": "secret_cook", "name": "Cook", "text": "Make a soup."},
+        {"id": "secret_gather", "name": "Gather", "text": "Look into the chest.", "inside": "secret_cook",
+         "needs_item": {"item": "herb", "count": 2, "is_kept": True}}]},
+    "hunt": {"name": "Hunt", "can_be_repeated": True, "repeat_after_seconds": 300, "parts": [
+        {"id": "secret_rats", "name": "Rats", "text": "Beat two rats.", "needs_kills": 2}]},
+}
+
+
+def check(what, quest, part=None, **more):
+    return {"check": what, "quest": quest, **({"part": part} if part else {}), **more}
+
+
+def topic(talk, name, *steps, **more):
+    return {"talk": talk, "id": name, "steps": list(steps), **more}
+
+
+def answer(text, topic=None, **more):
+    return {"answer": text, **({"leads_to": topic} if topic else {}), **more}
+
+
+FETCH = ("stolen_staff", "secret_fetch")
+DIALOGUES = {
+    "secret_woman": {"quest": "stolen_staff", "openings": [
+        {"if": [check("quest_completed", "stolen_staff")], "talk": "over"},
+        {"if": [check("part_begun", *FETCH, **{"not": True})], "talk": "before"},
+        {"if": [check("part_has_all", *FETCH, **{"not": True})], "talk": "during"},
+        {"talk": "after"},
+    ], "topics": [
+        topic("over", "hello", {"say": "Thank you, {player}!"}),
+        topic("before", "hello", {"say": "A rat has my staff, {mister_or_miss}."}, answer("Which rat?", "which"), answer("Bye.")),
+        topic("before", "which", {"say": "The one over there."}, answer("I will get it.", "yes")),
+        topic("before", "yes", {"do": "start_part", "quest": FETCH[0], "part": FETCH[1]}, {"say": "Thank you.", "color": "green"}),
+        topic("during", "hello", {"say": "Still {missing} to find.", "quest": FETCH[0], "part": FETCH[1]}, answer("Yes.")),
+        topic("after", "hello", {"say": "You have it!"}, answer("Here it is.", "here"), title="Good news"),
+        topic("after", "here", {"do": "complete_part", "quest": FETCH[0], "part": FETCH[1]}, {"do": "give", "item": "coppercoin", "count": 10},
+              {"say": "Well done."}),
+    ]},
+    "secret_ferryman": {"openings": [
+        {"if": [{"check": "carries", "item": "crown"}, {"check": "friend_of", "faction": "town"}], "talk": "friends"},
+        {"if": [{"check": "event_option", "option": "silent"}]},
+        {"talk": "all"},
+    ], "topics": [
+        topic("friends", "hello", {"say": "Friend!"}),
+        topic("all", "hello", {"say": "{speaker} at your service."}, answer("Row me.", "row"), answer("And she?", "hello", **{"with": "secret_woman"}),
+              answer("Teach me.", "teach"), answer("Trade?", "trade"), answer("Swap.", "swap"), answer("Shout.", "shout"), answer("Herbs?", "herbs"),
+              answer("Soup is ready.", "soup"), answer("Hunting?", "hunt"), answer("Is it done?", "hunted"), answer("Your letter.", "letter"),
+              answer("Nothing.", "nowhere"), answer("Hush.", "hush")),
+        topic("all", "row", {"do": "send_to", "plane": "hall", "layer": 0, "x": CX * SIZE + 4, "y": CY * SIZE + 4, "sets_safe_place": True},
+              {"say": "Here we are."}, answer("Back!", "back")),
+        topic("all", "back", {"do": "send_to", "plane": "overworld", "layer": 0, "x": CX * SIZE + 4, "y": CY * SIZE + 19}, {"say": "Home."}),
+        topic("all", "teach", {"do": "start_part", "quest": FETCH[0], "part": FETCH[1]}, {"do": "teach", "spell": "secret_spell"}, {"say": "Secret."}),
+        topic("all", "trade", {"do": "start_part", "quest": FETCH[0], "part": FETCH[1]}, {"say": "Secret."}, is_incomplete=True),
+        topic("all", "swap", {"do": "give", "item": "goldcoin", "count": 1}, {"do": "take", "item": "apple", "count": 2}, {"say": "Fair."}),
+        topic("all", "shout", {"do": "say_aloud", "text": "Ahoy, {player}!"}, {"tell": "It echoes."},
+              {"do": "hint", "text": "Listen.", "help": "talking", "seconds": 5}),
+        topic("all", "herbs", {"do": "start_part", "quest": "herbs", "part": "secret_cook"},
+              {"do": "start_part", "quest": "herbs", "part": "secret_gather"}, {"go_on_with": "common"}),
+        topic("all", "common", {"say": "Look around."}, is_part=True),
+        topic("all", "soup", {"choose": [
+            {"if": [check("part_has_all", "herbs", "secret_gather")], "steps": [
+                {"do": "complete_part", "quest": "herbs", "part": "secret_gather"}, {"do": "complete_part", "quest": "herbs", "part": "secret_cook"},
+                {"say": "Keep them."}]},
+            {"steps": [{"say": "Not yet."}]}]}),
+        topic("all", "hunt", {"do": "start_part", "quest": "hunt", "part": "secret_rats"}, {"say": "Off you go."}),
+        topic("all", "hunted", {"choose": [
+            {"if": [check("part_has_all", "hunt", "secret_rats")], "steps": [
+                {"do": "complete_part", "quest": "hunt", "part": "secret_rats"}, {"say": "Well hunted."}]},
+            {"steps": [{"say": "{missing} left.", "quest": "hunt", "part": "secret_rats"}]}]}),
+        topic("all", "letter", {"do": "give", "item": "letter", "fields": {"name": "sealed letter"}, "holds": [
+            {"proto": "goldcoin", "fields": {"count": 2}}], "text": "Keep it safe."}),
+        topic("all", "hush", {"do": "close"}),
+        topic("all", "password", {"say": "Secret."}, said_when="secret password"),
+    ]},
+    "secret_pedlar": {"quest": "hunt", "openings": [{"talk": "all"}], "topics": [topic("all", "hello", {"say": "Nice day."})]},
+}
+PEOPLE = [
+    spawn(36, 1647, ("old_woman", {}), tries_per_second=5.0),
+    spawn(38, 1647, ("ferryman", {}), tries_per_second=5.0),
+    spawn(42, 1645, ("pedlar", {}), tries_per_second=5.0),
+    spawn(46, 1651, ("rat", {}), tries_per_second=5.0),
+]
+for index, person in enumerate(["secret_woman", "secret_ferryman", "secret_pedlar"]):
+    PEOPLE[index]["inventory"][0]["inventory"] = [talks("", person)]
+PEOPLE[3]["inventory"][0]["inventory"] = [
+    quest("stolen_staff", quest("secret_fetch", STAFF, kind="item")), quest("hunt", quest("secret_rats", kind="kill")), {"proto": "sword", "fields": {}}]
+HERBS = lies(37, 1649, "chest")
+HERBS["inventory"] = [{"proto": "apple", "fields": {}}, quest("herbs", quest("secret_gather", {"proto": "herb", "fields": {}}, kind="item")),
+                      quest("secret_keepsake", {"proto": "keepsake", "fields": {}}, kind="item_drop")]
+
+
+def shape_of(value):
+    """The schema of a value. A list may hold different ones."""
+    if isinstance(value, dict):
+        return {"type": "object", "fields": {name: shape_of(one) for name, one in value.items()}}
+    if isinstance(value, list):
+        shape = {"type": "string"}
+        for one in value:
+            shape = merge(shape, shape_of(one))
+        return {"type": "list", "items": shape}
+    return {"type": {bool: "boolean", int: "integer", float: "number", str: "string"}[type(value)]}
+
+
 def merge(one, two):
     """The fields of both, where the second one wins."""
     merged = dict(one)
@@ -375,6 +509,10 @@ def main():
         SPAWNS[0][0]["inventory"][0]["inventory"] = [
             {"proto": "sword", "fields": {}}, {"proto": "bond", "fields": {}},
             {"proto": "secret_drop", "fields": {}, "inventory": [{"proto": "ring", "fields": {}}]}]
+    talking = "talks" in sys.argv[2:]
+    if talking:
+        SPAWNS[0] = PEOPLE
+        LYING[0] = [HERBS]
     alive = "creatures" in sys.argv[2:]
     if alive:
         DEFINITIONS["spawn_point"] = {"layer": "sys", "kind": "spawn_point", "is_hidden_from_players": True, **FIXED}
@@ -386,6 +524,8 @@ def main():
             DEFINITIONS[name] = ITEM | {"is_invisible": False} | values
         for name in ("human_male", "dwarf_female"):
             DEFINITIONS[name] |= {"strength": DEFINITIONS[name].get("strength", 4), "starting_items": "start"}
+    if talking:
+        DEFINITIONS.update(TALKS)
     write(root / "world.jsonc", {
         "format": "tilewright.world/1", "profile": "profile/profile.jsonc", "planes": ["hall", "overworld"],
     })
@@ -397,7 +537,8 @@ def main():
         "definition_types": {"proto": {"schema": "schema/proto.jsonc"}}
         | ({"faction": {"schema": "schema/faction.jsonc"}} if alive else {})
         | ({name: {"schema": f"schema/{name}.jsonc"} for name in ("material", "treasure_list")} if lying else {})
-        | ({"level_table": {"schema": "schema/level_table.jsonc"}} if fighting else {}),
+        | ({"level_table": {"schema": "schema/level_table.jsonc"}} if fighting else {})
+        | ({name: {"schema": f"schema/{name}.jsonc"} for name in ("quest", "dialogue")} if talking else {}),
         "object_fields": "schema/object.jsonc", "zone_properties": "schema/zone.jsonc", "layer_height": 50,
     })
     boolean, integer, number, text = ({"type": name} for name in ("boolean", "integer", "number", "string"))
@@ -457,6 +598,15 @@ def main():
                     fields[name] = known
                 else:
                     fields[name] = shape(value)
+        if talking:
+            fields["event"] = shape({"trigger": "", "dialogue": "", "option": ""})
+            fields["quest"] = shape({"kind": ""})
+            fields["drops_once_per_player"] = boolean
+            for kind, all_of_them in (("quest", QUESTS), ("dialogue", DIALOGUES)):
+                write(root / f"profile/schema/{kind}.jsonc", {
+                    "format": "tilewright.schema/1", "fields": shape_of(list(all_of_them.values()))["items"]["fields"]})
+                for name, values in all_of_them.items():
+                    write(root / f"defs/{kind}/{name}.jsonc", {"format": "tilewright.def/1", "type": kind, "id": name, "fields": values})
         fields["count"] = integer
         fields["key"] = fields["starting_items"] = text
         fields["is_unpaid"] = boolean

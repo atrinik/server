@@ -60,6 +60,9 @@ type Options struct {
 	// Fought is called with the level of a creature that players have beaten, or
 	// of a character that has died. It must not wait.
 	Fought func(level int64, isWon bool)
+	// Now is the time by the clock, for quests that can begin again. It is
+	// time.Now if it is nil.
+	Now func() time.Time
 }
 
 // Ticked says how long the parts of a tick took, and what creatures did in it.
@@ -136,6 +139,9 @@ type Game struct {
 
 // New creates a game with nobody in it.
 func New(options Options) *Game {
+	if options.Now == nil {
+		options.Now = time.Now
+	}
 	pusher, err := walk.New(walk.Body{Radius: BodyRadius, Speed: apartStep, MaxClimb: MaximumStep})
 	if err != nil {
 		panic(err) // The values are written above.
@@ -303,10 +309,15 @@ type Entry struct {
 	// SeesItems, KnowsSpeed and SeesFights say whether the page knows about
 	// items, that the speed can change, and about fights.
 	SeesItems, KnowsSpeed, SeesFights bool
+	// SeesTalks says the same about talks and the journal.
+	SeesTalks bool
+	// IsMale and IsFemale are for how people speak to the character.
+	IsMale, IsFemale bool
 	// LastStep, Arrivals, Things and Items are the highest numbers that the
 	// connection has used so far, for steps, for Arrived, for things and for
-	// items.
+	// items. Speeches, Quests and QuestParts are the same for these.
 	LastStep, Arrivals, Things, Items uint32
+	Speeches, Quests, QuestParts      uint32
 
 	carried *items.Carried
 }
@@ -345,7 +356,9 @@ func (game *Game) Enter(entry Entry) *Visit {
 		}
 		current.visit, current.seat, current.use = visit, entry.Seat, nil
 		current.view = view{arrives: true, arrival: entry.Arrivals, lastID: entry.Things}
-		current.holding = holding{last: entry.Items}
+		current.holding = holding{last: entry.Items, speeches: entry.Speeches, journal: journal{lastQuest: entry.Quests, lastPart: entry.QuestParts}}
+		current.talk, current.speech, current.lines, current.talkEnded = nil, nil, nil, false
+		current.seesTalks, current.isMale, current.isFemale = entry.SeesTalks, entry.IsMale, entry.IsFemale
 		current.seesItems, current.knowsSpeed, current.seesFights = entry.SeesItems, entry.KnowsSpeed, entry.SeesFights
 		current.own = ownTold{}
 		current.hero.target, current.hero.attacks, current.hero.hits, current.hero.busy = nil, false, nil, 0

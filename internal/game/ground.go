@@ -57,6 +57,12 @@ type pile struct {
 	owners              []session.Character
 	opensAt, vanishesAt uint32
 	isRemoved           bool
+
+	// finds are for those who need them, in a corpse only for finders. Whoever
+	// needs more than one is in findings, and waits for the next.
+	finds    []find
+	finders  []session.Character
+	findings []finding
 }
 
 // isGone says whether there is nothing any more.
@@ -124,6 +130,9 @@ func (game *Game) furnish() {
 		one := game.newPile(chest.At)
 		one.chest = chest
 		one.random = rand.New(rand.NewPCG(game.options.Seed[0]^3, game.options.Seed[1]^uint64(index)))
+		for index := range chest.Finds {
+			game.addFind(one, &chest.Finds[index])
+		}
 	}
 	for index := range game.options.World.Loose() {
 		game.layLoose(index + 1)

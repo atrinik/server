@@ -10,6 +10,7 @@ import (
 	"github.com/atrinik/protocol/play"
 	"github.com/atrinik/server/internal/fight"
 	"github.com/atrinik/server/internal/items"
+	"github.com/atrinik/server/internal/story"
 	"github.com/seraphinastudios/tilewright-world/go/twpack"
 )
 
@@ -22,6 +23,15 @@ type Fighter struct {
 	// Corpse is what its corpse looks like, for World.Look, or 0 if it leaves
 	// none.
 	Corpse uint16
+	// Finds are what only those find in the corpse who need it, and for whom it
+	// counts that it was beaten.
+	Finds []Find
+}
+
+// Find is something that a creature has once in OneIn times.
+type Find struct {
+	story.Find
+	OneIn int64
 }
 
 // Drop is something that a creature has once in OneIn times.
@@ -181,6 +191,13 @@ func (surveyor *surveyor) fighter(object *twpack.Object, own fields, isEnemy boo
 		if err != nil {
 			return err
 		}
+		if judged.fields.text("kind") == "quest" {
+			finds, err := surveyor.finds(object)
+			for _, find := range finds {
+				made.Finds = append(made.Finds, Find{find, max(oneIn, 1)})
+			}
+			return err
+		}
 		held, err := surveyor.held(object, judged.fields)
 		if err == nil && held != nil && !held.IsFixed && (held.Item.IsMoney() || held.Item.IsLeftInCorpse()) {
 			made.Carries = append(made.Carries, Drop{*held, max(oneIn, 1)})
@@ -204,6 +221,9 @@ func (surveyor *surveyor) fighter(object *twpack.Object, own fields, isEnemy boo
 				return nil, err
 			}
 		}
+	}
+	if made.Corpse == 0 && slices.ContainsFunc(made.Finds, func(find Find) bool { return !find.IsKill }) {
+		made.Corpse = surveyor.corpses[""] // There has to be something to find it in.
 	}
 	return made, nil
 }

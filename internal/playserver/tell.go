@@ -149,7 +149,7 @@ func sight(tick uint32, sight *game.Sight, places *world.World) *playv1alpha1.Si
 		thing := &playv1alpha1.Thing{
 			Id: other.ID, Kind: playv1alpha1.Thing_KIND_CREATURE, Position: point(other.Position), Facing: uint32(other.Facing),
 			Name: look.Name, Image: look.Image, Animation: look.Animation,
-			HealthPercent: uint32(other.Health), Danger: playv1alpha1.Thing_Danger(other.Danger), CanBeAttacked: other.CanBeAttacked}
+			HealthPercent: uint32(other.Health), Danger: playv1alpha1.Thing_Danger(other.Danger), CanBeAttacked: other.CanBeAttacked, CanTalk: other.CanTalk}
 		if other.IsPlayer {
 			thing.Kind, thing.Name = playv1alpha1.Thing_KIND_PLAYER, other.Name
 		}
