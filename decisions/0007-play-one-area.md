@@ -34,7 +34,7 @@ Added on 2026-12-24 and 25, all about [what others see](#what-others-see):
 | Worn gear | Everybody sees how it and its dyes look, small things such as amulets included. Names, numbers, what an enchantment does, its strength and curses stay private |
 | Dyes | A fixed set with names. Players find, make and trade them, and new ones can come at any time |
 | Magic on gear | Everybody always sees it, also on items that are not identified. What does harm by fire, cold or lightning shows flames, frost or sparks. All other magic shows the same gleam |
-| Special items | Once identified, others see their own look, even if only one item in the world has it |
+| Special items | Once identified, others see their own look, even if no other item in the world has it |
 | Conditions | Everyone in sight sees those of players and creatures: weakened, poisoned, diseased, asleep, confused, paralysed, slowed, scared, blind. Not that somebody is invisible |
 | The Classic server | Does not change |
 
@@ -194,8 +194,8 @@ read, light), and look at the details. Reach is 1.5 tiles, with nothing in betwe
   minutes.
 - Chests stay as in Classic: they open in a window and can be locked or trapped. What is
   inside is made from the world's treasure lists.
-- The value of an item that is not identified is not told, nor its magic or curse. Its name
-  says only what everyone sees. Merchants buy such an item at the price of its plain
+- The value of an item that is not identified is not told, nor its curse, nor its magic
+  before [it is worn](#what-others-see). Its name says only what everyone sees. Merchants buy such an item at the price of its plain
   definition.
 
 **As built in S3.** What the text above leaves open, or says otherwise:
@@ -519,7 +519,7 @@ A figure is a list of at most 20 **parts**. Each has:
 | --- | --- | --- |
 | Slot | Where the item is worn, by the numbers of `Slot` | |
 | Name | What to draw, such as `sword` or `plate`. Empty if there is no picture of it yet | 40 letters `a`–`z`, digits and `_` |
-| Colours | For each area that can have a colour, in the order of the content. As red, green and blue, so that a new dye needs no new page | 4 |
+| Colours | For each area that can have a colour, in the order of the content. As red, green and blue, so that a new dye needs no new page, or as the picture has it | 4 |
 | Magic | None, gleam, flames, frost or sparks. An unknown one counts as gleam | |
 
 **Where it comes from.** `figures/looks.json` says for each picture of an item which parts show it and in
@@ -531,15 +531,20 @@ fit together. An item made at random gets the line of its picture.
   it is identified it can have one of its own.
 - **Only this decides about a part:** slot, picture, dyes, and the kind of its magic. So a sword and a better,
   worn out or cursed one with the same picture and kind of magic look the same.
-- **Magic** is what the world calls magical, and every item with an enchantment, also a negative one. An item that does harm
-  by fire, cold or electricity shows the strongest of them, in this order if they are equal. That is true of all
-  other harm and of every protection: they only gleam. A cape against fire does not burn.
+- **Magic** is what the world calls magical, and every item with an enchantment, also a negative one. If such an item does harm
+  by fire, cold or electricity, it shows the strongest of them, in this order if they are equal. All other harm, and every
+  protection, only gleams. A cape against fire does not burn.
 - **An item without a picture**, such as a ring or whip, is a part without a name if it is magical, so that the browser can
   show the magic at the hand. If it is not, nothing is told of it. Neither is anything of items that the world does not know any more.
-- **Both weapon and bow** are told when both are worn. The browser shows the bow after a shot. It also
-  decides what covers what, by the rules in the content's `docs/FIGURES.md`: a cloak before armour, leg armour before boots.
-- **What a browser does not know** it leaves out. It never draws something else instead. Where nothing is
-  worn it draws plain clothes. These, skin and hair follow from the character's name, by a rule in the content, until players can choose them.
+- **Both weapon and bow** are told when both are worn. The browser shows the bow after a shot. To send only what is in the
+  hands would mean a new figure, and new pictures for everybody in sight, with many shots.
+- **Of two parts at one place** the browser draws the first. So the server sends a cloak before armour and leg armour before
+  boots, as the content's `docs/FIGURES.md` says.
+- **Of several talismans** that are worn at once one part is told, and that of a magical one first. An item gives at most two parts, which the content checks. Whatever
+  still goes beyond 20 parts is left out. It never ends a connection.
+- **What a browser does not know** it leaves out, and draws plain clothes there, as where nothing is
+  worn. These, skin and hair follow from the character's name, by a rule in the content, until players can choose them. The
+  protocol sets numbers aside for a body, a skin and hair.
 - **Bodies.** The browser takes the body from `animation`, as before. There are a man and a woman, for humans and half-elves.
   Dwarves and thelra keep their old pictures until they have bodies, and their figures are told all the same.
 - **Creatures and townspeople** have no figure. What they carry stays unknown, as before. Clothes for guards can use the
@@ -547,15 +552,15 @@ fit together. An item made at random gets the line of its picture.
 
 **The own character** has a figure in the same form, so the browser needs one way to draw people. It thereby shows its
 player what others see. This is new: whoever puts on an item that is not identified learns that it is magical, and
-whether it is fire, cold or lightning. The list of items still does not say so.
+whether it is fire, cold or lightning. The list of items still does not say so. The server already tells a player's own character like everybody in sight, so this needs no message of its own.
 
 ### Conditions
 
-Beside the figure, the server tells which conditions a player or creature has, as a list of kinds: weakness, poison, disease, sleep,
-confusion, paralysis, slowness, fear, blindness. Nothing else: not from whom, how strong, or how long. The own effects are told in full, as before.
+Beside the figure, the server tells which conditions a player or creature has, as a list of at most 16 kinds: weakness, poison, disease, sleep,
+confusion, paralysis, slowness, fear, blindness. A browser ignores a kind that it does not know. Nothing else is told: not from whom, how strong, or how long. The own effects are told in full, as before.
 
 Only weakness and poison exist today. Each other kind is told from the day on which the game has it. Being slow from a heavy load is
-no condition. Whoever is invisible will not be told to those who cannot see them. If others can see them, the condition is still not named.
+no condition. That somebody is invisible is never told as a condition.
 
 ### When it is told
 
@@ -563,7 +568,7 @@ no condition. Whoever is invisible will not be told to those who cannot see them
 | --- | --- |
 | Somebody comes into sight | Figure and conditions come with all else about them |
 | Gear or dyes change | The whole new figure, at most once a second for each character. What changes in between is told together afterwards. The player's own comes at once |
-| Conditions change | The whole new list, in the same tick |
+| Conditions change | The whole new list, in the same tick. At most 200 in one update, as with health; the rest follow in the next |
 
 - A player gets at most 8 changed figures of others a tick. Those that wait longest come first. So 100 people who keep
   changing clothes cannot fill the connections of others.
@@ -586,12 +591,14 @@ Worked out and measured on 2026-12-25 with messages of this form, not yet in the
 | With 20 parts of the longest names and 4 colours | 1,381 | |
 | One changed figure of 10 parts | 295 | 1.4 µs |
 
-- **500 people in one place.** Whoever arrives gets about 180 KB instead of 34 KB, once. If all 500 arrive together, writing
-  this takes about 0.2 s of processor time, spread over the connections and not in the tick.
+- **500 people in one place.** Whoever arrives gets about 180 KB instead of 34 KB, once. If all 500 arrive together, for example after a restart, the server sends about 90 MB
+  instead of 17 MB, as fast as the lines take it. Writing it takes about 0.2 s of processor time, spread over the connections and not in the tick.
 - **All of them changing clothes** all the time cost each player 2.4 KB a tick, or 47 KB a second, with the limit of 8.
 - **A new limit is needed.** Today one update can have 200 newcomers. With figures these could be 276 KB, but a message may have 64 KiB,
-  and only 256 KiB may wait for a player. So an update ends with newcomers once they have 32 KiB, and the rest follow in the next ticks. 500 people of 360 bytes then take 6 ticks, 0.3 seconds. The
-  estimate of what waits counts the real size of figures.
+  and only 256 KiB may wait for a player. So newcomers, items on the ground and changed figures share 32 KiB in one update, by their real size, and the rest
+  follow in the next ticks. All else in `Sight` needs less than 24 KiB with the limits it has. 500 people of 360 bytes then take 6 ticks, 0.3 seconds.
+- **Slow connections.** Once 64 KiB wait for a player, the server holds back newcomers and changed figures until less waits. So a
+  crowd appears more slowly there, instead of ending the connection again and again.
 - **In the tick**, each pair that sees each other costs one more comparison of two numbers. G3 measures it as before, 500 players in one place and all with
   full gear, with and without changing it. The goal stays 99 of 100 ticks below 10 ms.
 
@@ -600,8 +607,12 @@ Worked out and measured on 2026-12-25 with messages of this form, not yet in the
 - The world has a table of dyes with names and colours. Adding one is a change of content only.
 - A dyed item keeps the **names** of its dyes in up to four named fields, `dye.1` to `dye.4`. The number counts the different colours of the
   item's look, in the order in which they first come. So one dye for the metal of plate mail colours chest and shoulders alike.
+- Once there are dyed items, a look in the content may get other colours, but which of its areas have the same one must not change, or old items would be dyed in other
+  places. The content's check watches over it from G5 on.
 - A missing or unknown dye means the colour of the look, and is kept. So does one with a number that the look does not have.
-- Items with different dyes are not equal and do not form one stack.
+- Items with different dyes are not equal and do not form one stack. So that a player knows why, each item in a list or a chest, and what
+  one learns by looking closer, names its dyes. That is true of items that are not identified, too, because dyes can be seen. G2 adds the field.
+- Barter never takes a dyed item, as it takes no magical one.
 - Until dyes can be found (G5), nothing has any. G3 already reads and shows them.
 
 How players find and make dyes, what one costs, and whether metal can be dyed is part of G5 and a decision of the owner.
@@ -614,15 +625,18 @@ loses nothing. G3 tests this with a dyed item.
 
 ### What a changed page could conclude
 
-- **Which special item somebody wears.** In the converted world 157 different looks show 275 pictures. About 40 looks belong to one special item each, such as Drula's
-  Gloves. The owner decided that they may show.
-- **Which picture an ordinary item has**, roughly: names and colours are fewer than pictures, but more than one sees from afar.
+- **That somebody wears a special item, and at times which.** In the converted world 157 different looks show 220 pictures of items; 55 more pictures show nothing. 21 of the looks belong to
+  special items alone, 43 items in all. For 14 of these the look tells exactly which one it is, such as Drula's Gloves. The owner decided that they may show.
+- **What the content says about such an item**, because the content is public: its usual numbers, and the level that it needs. So the character has at least
+  this level. What differs from the usual stays unknown.
+- **Which picture an ordinary item has.** For 127 of the 157 looks only one comes into question.
+- **That somebody died** within the last 5 minutes of playing, from the weakness.
 - **That an item was just identified**, when its look changes. Nothing shows by whom.
 - **That something not identified is worth identifying**, by wearing it. Prices of traders do not change with that.
 - **Not:** whether a gleam is good or bad. Items with a curse can gleam or not, as others do.
 
-Tests hold this up: over every item of the world, the figure must be the same for any quality, condition, curse, level, name and strength of
-enchantment. And the part of an item that is not identified must be that of its plain kind but for its magic. The check in the content lists looks that only one item has, so that a new one is noticed.
+Tests hold this up: over every item of the world, the figure must be the same for any quality, condition, curse, level and name, and for any strength of
+enchantment but none. And the part of an item that is not identified must be that of its plain kind but for its magic. The check in the content lists the looks that only special items have, so that a new one is noticed.
 
 ## Talking, trade and quests
 
@@ -909,8 +923,8 @@ Someone with a changed client can see everything the server has sent.
 | They could learn | They cannot learn |
 | --- | --- |
 | Of a creature in sight: look, name, health in steps of 5 %, whether it is easy or deadly for them, its conditions. From that and their own hits, roughly its health | Its level, protections, what it carries, whom it is after |
-| Of a player in sight: look, name, health in steps of 5 %, conditions, how worn gear and its dyes look, and that it is magical, by fire, cold or lightning if it does such harm | Login name, level, money, quests; which items they have, their names, numbers, strength and curses; how long a condition lasts and whose work it is |
-| Which special item somebody wears, if it looks like no other and is identified | What it does |
+| Of a player in sight: look, name, health in steps of 5 %, conditions, how worn gear and its dyes look, and that it is magical, by fire, cold or lightning if it does such harm | Login name, level, money, quests; which items they have, their names, numbers, strength and curses; how long a condition still lasts and whose work it is |
+| Which special item somebody wears, if it looks like no other and is identified, and with it what the public content says: its usual numbers, and the least level of whoever wears it | How this one differs from the usual |
 | How much they hit for, and what hits them | How much others hit for |
 | That there is a corpse, and whether it opens for them | What is in it before it is open, and who else may open it |
 | The answers they can give now | Answers that are hidden from them, and why |
@@ -971,17 +985,17 @@ Each line is one small PR and ends in something to try. A line can start when th
 | W6 | `web-client` | The trade window | W5, S6 | The same in the browser, and the priest |
 | S7 | `server` | Bows, thrown weapons and the three spells | S6 | Learn magic bullet and shoot a rat |
 | W7 | `web-client` | Spells, shots, quick slots | W6, S7 | The same in the browser |
-| G1 | `content` | The converter writes the looks of worn items and the table of colours into the world, and lists looks that only one item has | `content` 325 | The report shows a look for each item that can be worn |
-| G2 | `protocol` | Figures and conditions | This design | As P1 |
+| G1 | `content` | The converter writes the looks of worn items and the table of colours into the world, and lists looks that only special items have | [`content` 325](https://github.com/atrinik/content/pull/325) | The report shows for each item that can be worn its look, or that it has none on purpose |
+| G2 | `protocol` | Figures, conditions, the dyes of an item | This design | As P1 |
 | G3 | `server` | What [others see](#what-others-see): worn gear, its magic, dyes, conditions | S7, G1, G2 | Two command-line clients see each other's gear, and a poisoned rat |
-| G4 | `web-client` | People in what they wear, magic on it, conditions | W7, G3, and the new people in their own gear | **A friend sees your new cloak** |
+| G4 | `web-client` | People in what they wear, magic on it, conditions | W7, G3, and the change of `web-client` that draws the new people in their own gear, which is planned beside this step | **A friend sees your new cloak** |
 | S8 | `server` | Tuning against Classic, the way to the dangers in the sewers, and 500 players among creatures | W7, G3, step 2's row 10 | A table of fights in both games. **A new character plays Brynknot from beginning to end** |
 | C5 | `content` | The island's scripts become triggers in the data | C1 | The report lists none of them any more |
 | S9 | `server` | Triggers: reach a place, use an item on something, pick up. Each condition and effect exists once in Go, so that the scripts of [ADR 0008](0008-starlark-scripts.md) can use it too. A setting says where new characters start; it stays Brynknot | S8, C5 | The island's quest by command line |
 | W8 | `web-client`, `server` | Use an item on something in the world. Then new characters start on the island | S9 | **From waking up on the boat to Melanye's thanks** |
 | T1 | `playtester` | The new protocol; its own design first | S8 | The playtester does the same alone, the island as soon as it is there |
 
-**G1 to G4 fit in beside W7.** G1 and G2 wait for nothing else and for no other row. G3 changes the same game loop as S8 and
+**G1 to G4 fit in beside W7.** G1 waits only for the list of looks in the content, and G2 for nothing. G3 changes the same game loop as S8 and
 comes before it, so that S8 measures 500 players with their gear. G4 changes the same files as W7 and as the work that draws the new people, and comes after both. S8
 does not wait for it. G5, finding and making dyes, comes after S8 with a design of its own.
 
