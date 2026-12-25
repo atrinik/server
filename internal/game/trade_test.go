@@ -392,9 +392,6 @@ func TestTheWindowCloses(t *testing.T) {
 			player.game.setSafe(player.me(), player.me().position())
 			player.game.harm(player.me(), nil, 1<<40, "", hit{on: player.me(), result: Hurt})
 			player.tick()
-			if player.me().talk != nil {
-				t.Error("the talk goes on")
-			}
 		},
 		"somebody has died": func(player *speaker) {
 			player.me().shop.keeper.hasLeft = true
@@ -416,6 +413,32 @@ func TestTheWindowCloses(t *testing.T) {
 			}
 			player.has(1000, "")
 		})
+	}
+}
+
+// Dying ends a talk and the window, also beside the priest. On another plane the
+// page knows it from the arrival.
+func TestDyingBesideThePriest(t *testing.T) {
+	t.Parallel()
+	for _, isElsewhere := range []bool{false, true} {
+		game, _ := newTown(t)
+		player := customer(t, game, 1, 1000)
+		player.goTo(39.5, 1648.5)
+		player.visitShop("priest")
+		if player.speech == nil || player.me().talk == nil || player.window == 0 {
+			t.Fatal("no talk, or no window")
+		}
+		if isElsewhere {
+			player.me().plane = "hall"
+		}
+		player.game.harm(player.me(), nil, 1<<40, "", hit{on: player.me(), result: Hurt})
+		if player.me().view.arrives != isElsewhere {
+			t.Fatal("another plane, or not")
+		}
+		player.tick() // It finds messages about what has ended already.
+		if player.me().talk != nil || player.me().shop != nil || player.window != 0 || player.speech != nil || player.hasEnded == isElsewhere {
+			t.Error(isElsewhere, player.me().talk, player.me().shop, player.window, player.speech, player.hasEnded)
+		}
 	}
 }
 
@@ -714,10 +737,10 @@ func TestAnOfferInAFight(t *testing.T) {
 	game.stocks[keeper.creature.kind.Trade] = other.NewStock(game.options.World.Items(), game.random())
 	player.visitShop("priest")
 	before := len(player.me().shop.offers)
-	keeper.creature.target = player.me()
+	keeper.creature.mood, keeper.creature.target = hunting, player.me()
 	player.tick()
 	during := len(player.me().shop.offers)
-	keeper.creature.target = nil
+	keeper.creature.mood, keeper.creature.target = calm, nil
 	player.tick()
 	if after := len(player.me().shop.offers); before != 1 || during != 2 || after != 1 {
 		t.Error(before, during, after)

@@ -132,7 +132,7 @@ func GroupNamed(name string) Group { return Group(max(slices.Index(groupNames[:]
 
 // CanPay says that PayWith can ever take an item like this one.
 func (item *Item) CanPay() bool {
-	return item.CanBeOwned() && !item.IsMoney() && !item.isMagical && !item.isCursed && !item.isDamned
+	return item.CanBeOwned() && !item.StaysWithOwner() && !item.IsMoney() && !item.isMagical && !item.isCursed && !item.isDamned
 }
 
 // PayWith takes so many items away that are of the same kind as another one, the

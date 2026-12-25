@@ -18,6 +18,7 @@ func testBook(t *testing.T) *story.Book {
 	add("apple", items.Fields{"kind": "food", "group": "food", "name": "apple", "price": 3.0, "is_identified": true, "weight_kg": 0.1})
 	add("bad", items.Fields{"kind": "food", "group": "food", "name": "bad", "price": 3.0, "is_cursed": true})
 	add("wand", items.Fields{"kind": "misc", "group": "magic", "name": "wand", "price": 3.0, "is_magical": true, "is_identified": true})
+	add("ring", items.Fields{"kind": "misc", "group": "jewellery", "name": "ring", "price": 3.0, "is_identified": true, "cannot_be_dropped": true})
 	add("free", items.Fields{"kind": "food", "group": "food", "name": "free"})
 	add("token", items.Fields{"kind": "misc", "group": "materials", "name": "token", "is_quest_item": true})
 	add("coin", items.Fields{"kind": "money", "name": "coin", "price": 1.0})
@@ -53,6 +54,7 @@ func TestWrongTrades(t *testing.T) {
 		"money as cost":    `"offers": [{"id": "a", "item": "sword", "costs": [{"item": "coin", "count": 1}]}]`,
 		"magical cost":     `"offers": [{"id": "a", "item": "sword", "costs": [{"item": "wand", "count": 1}]}]`,
 		"cursed cost":      `"offers": [{"id": "a", "item": "sword", "costs": [{"item": "bad", "count": 1}]}]`,
+		"cost that stays":  `"offers": [{"id": "a", "item": "sword", "costs": [{"item": "ring", "count": 1}]}]`,
 		"feeds too much":   `"offers": [{"id": "a", "service": {"kind": "feed", "name": "food", "feeds_up_to": 9000000000000000}}]`,
 		"feeds nothing":    `"offers": [{"id": "a", "service": {"kind": "feed", "name": "food", "feeds_up_to": -1}}]`,
 		"too many offers":  `"offers": [` + strings.Repeat(`{}, `, 1000) + `{}]`,

@@ -582,10 +582,10 @@ func (game *Game) die(one, by *character) {
 	one.facing = facingSouth
 	// Also if whom it was talking to is where it wakes up.
 	if one.talk != nil {
-		one.talk, one.speech, one.talkEnded = nil, nil, true
+		one.talk, one.speech, one.talkEnded = nil, nil, !one.view.arrives // The page knows then.
 	}
 	if one.shop != nil {
-		one.shop, one.shopEnded = nil, true
+		one.shop, one.shopEnded = nil, !one.view.arrives
 	}
 	for _, den := range game.awake {
 		if two := den.who; two != nil && two.creature.target == one {
