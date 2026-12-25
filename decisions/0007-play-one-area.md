@@ -597,7 +597,7 @@ one with it, mostly in turns:
 - One more walking run with trade does not count by that rule. It had 5.0 ms and 9.8 ms.
 - Before S6 no tick took more than 10 ms. With trade 11 did in the nine runs, 6 of them in the disturbed one. The longest took 26.4 ms
   there and 17.0 ms elsewhere.
-- Three of the runs before S6 are from over an hour earlier, with the same program. A trading run from then, with an earlier build of
+- Three of the runs before S6 are from about an hour earlier, with the same program. A trading run from then, with an earlier build of
   this change, had 9.4 ms.
 - In 20 seconds the 100 players asked about 1,635 times to buy or sell, and the server sent about 2,140 messages about trade windows.
 
