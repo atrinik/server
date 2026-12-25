@@ -583,7 +583,7 @@ of the crowd before S5 is left out by that rule.
   choose at random, also what is not built yet.
 
 **Measured for S6** on 2026-12-25 on the same desktop computer, with saving, in the converted world. The server before S6 and the
-one with it took turns:
+one with it, mostly in turns:
 
 | 500 players, three runs of 20 s each | Before S6: half within, 99 of 100 within | With trade |
 | --- | --- | --- |
@@ -591,10 +591,14 @@ one with it took turns:
 | All on one spot (`-crowd`) | 6.0–6.2 ms, 8.1–8.4 ms | 6.0–6.2 ms, 7.7–8.6 ms |
 | Spread out, and 100 of them buying or selling twice a second (`-trades`) | | 5.1 ms, 8.3–8.9 ms |
 
-- 99 of 100 ticks stay below 10 ms in all runs but one. During that one another program loaded a language model into memory. It counts
-  all the same, because the rule from before the runs only asks how much of the processor others use. Saving and copying, which S6
-  does not change, took many times longer in it too.
-- An earlier trading run, with a build that differs only in what happens at a death, had 9.4 ms.
+- 99 of 100 ticks stay below 10 ms in all runs but one. That one was probably disturbed: another program loaded a language model at about
+  that time, and saving and copying, which S6 does not change, took many times longer in it too. It counts all the same, because the
+  rule from before the runs is only that other programs use fewer than 4 processor cores.
+- One more walking run with trade does not count by that rule. It had 5.0 ms and 9.8 ms.
+- Before S6 no tick took more than 10 ms. With trade 11 did in the nine runs, 6 of them in the disturbed one. The longest took 26.4 ms
+  there and 17.0 ms elsewhere.
+- Three of the runs before S6 are from over an hour earlier, with the same program. A trading run from then, with an earlier build of
+  this change, had 9.4 ms.
 - In 20 seconds the 100 players asked about 1,635 times to buy or sell, and the server sent about 2,140 messages about trade windows.
 
 ## Saving
