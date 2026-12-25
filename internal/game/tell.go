@@ -251,18 +251,14 @@ func (game *Game) tell() {
 		}
 	}
 	game.share(func(looker, index int) {
-		if player := game.characters[index]; player.visit != nil && !player.broken {
-			game.tellOthers(player, &game.updates[index], &game.desks[looker])
+		if player := game.characters[index]; player.visit != nil {
+			// Contained here, so that the place of a mistake can be reported.
+			game.contain(player, func(player *character) { game.tellOthers(player, &game.updates[index], &game.desks[looker]) })
 		}
 	})
 	for index, player := range game.characters {
 		if player.visit != nil {
-			game.contain(player, func(player *character) {
-				if game.failed[index] {
-					panic("a player could not be told about the others")
-				}
-				game.tellRest(player, &game.updates[index])
-			})
+			game.contain(player, func(player *character) { game.tellRest(player, &game.updates[index]) })
 		}
 	}
 	clear(game.updates)

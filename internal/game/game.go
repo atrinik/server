@@ -141,6 +141,8 @@ type Game struct {
 	// updates are what the players are told in this tick, by their index.
 	updates []Update
 	desks   [mostLookers]desk
+	// reporting lets one goroutine at a time call Panicked.
+	reporting sync.Mutex
 }
 
 // New creates a game with nobody in it.
@@ -259,7 +261,8 @@ func (game *Game) Tick() {
 }
 
 // contain keeps a mistake with one character away from the others. The
-// character leaves the world, and its connection ends.
+// character leaves the world, and its connection ends. In share, several can be
+// contained at once.
 func (game *Game) contain(character *character, act func(*character)) {
 	if character.broken {
 		return
@@ -273,6 +276,8 @@ func (game *Game) contain(character *character, act func(*character)) {
 			character.visit.fail(ErrBroken)
 		}
 		if game.options.Panicked != nil {
+			game.reporting.Lock()
+			defer game.reporting.Unlock()
 			game.options.Panicked()
 		}
 	}()

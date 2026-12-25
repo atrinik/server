@@ -7,11 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 
 	saved "github.com/atrinik/server/internal/character"
 	"github.com/atrinik/server/internal/items"
+	"github.com/atrinik/server/internal/observability"
 	"github.com/atrinik/server/internal/session"
 	"github.com/atrinik/server/internal/story"
 	"github.com/atrinik/server/internal/trade"
@@ -642,8 +645,9 @@ func TestTellersAgree(t *testing.T) {
 func TestMistakeWhileTelling(t *testing.T) {
 	t.Parallel()
 	usesNil(t)
-	game, mistakes := newGallery(t), 0
-	game.options.Panicked = func() { mistakes++ }
+	game := newGallery(t)
+	var places []string
+	game.options.Panicked = func() { places = append(places, observability.PanicPlace()) }
 	var all []*onlooker
 	for id := range session.Character(40) {
 		all = append(all, game.comes(t, id+1, true, dressed()))
@@ -652,11 +656,13 @@ func TestMistakeWhileTelling(t *testing.T) {
 	for _, one := range all {
 		one.hear()
 	}
-	broken := all[20]
-	broken.me().view.others[3].character = nil
+	broken := []*onlooker{all[20], all[30]}
+	for _, one := range broken {
+		one.me().view.others[3].character = nil
+	}
 	game.Tick()
 	for _, one := range all {
-		if one == broken {
+		if slices.Contains(broken, one) {
 			if _, err := one.visit.Take(); !errors.Is(err, ErrBroken) || one.me() != nil {
 				t.Error(err)
 			}
@@ -667,7 +673,8 @@ func TestMistakeWhileTelling(t *testing.T) {
 			t.Error(one.id, len(one.me().view.others))
 		}
 	}
-	if mistakes != 1 {
-		t.Error(mistakes)
+	// The report says where it was.
+	if len(places) != 2 || !strings.HasPrefix(places[0], "others.go:") || places[1] != places[0] {
+		t.Error(places)
 	}
 }
