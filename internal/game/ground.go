@@ -56,6 +56,8 @@ type lying struct {
 	due uint32
 	// loose is the number of the item of the world that it is, from 1.
 	loose int
+	// isFixed: the world only shows it there, such as a book in a library.
+	isFixed bool
 }
 
 // heapPlace is where a heap is.
@@ -179,8 +181,12 @@ func pileIs(one *pile) func(*pile) bool { return func(two *pile) bool { return o
 
 // lay puts something into a pile, where it comes last. In a heap its time begins.
 func (game *Game) lay(pile *pile, item *items.Item, count int64) {
-	made := lying{Stack: game.piles.keys.Stack(item, count)}
-	joins := func(one lying) bool { return one.loose == 0 && one.Takes(item, count) }
+	game.layAs(pile, item, count, false)
+}
+
+func (game *Game) layAs(pile *pile, item *items.Item, count int64, isFixed bool) {
+	made := lying{Stack: game.piles.keys.Stack(item, count), isFixed: isFixed}
+	joins := func(one lying) bool { return one.loose == 0 && one.isFixed == isFixed && one.Takes(item, count) }
 	index := slices.IndexFunc(pile.stacks, joins)
 	if index >= 0 {
 		made.Stack = pile.stacks[index].Stack
@@ -189,6 +195,13 @@ func (game *Game) lay(pile *pile, item *items.Item, count int64) {
 	}
 	if pile.chest == nil {
 		made.due = game.tick + lieTicks
+		if len(game.piles.expiries) > 2*game.piles.dropped+1000 {
+			// Most are of things that somebody has taken since.
+			game.piles.expiries = slices.DeleteFunc(game.piles.expiries, func(one expiry) bool {
+				index := one.heap.find(one.key)
+				return index < 0 || one.heap.stacks[index].due != one.due
+			})
+		}
 		game.piles.expiries = append(game.piles.expiries, expiry{made.due, pile, made.Key})
 		if index < 0 {
 			game.piles.dropped++
@@ -250,14 +263,14 @@ func (game *Game) fill(chest *pile) {
 	}
 	chest.isFilled, chest.isTrapped, chest.stacks = true, false, nil
 	for _, one := range chest.chest.Holds {
-		game.lay(chest, one.Item, one.Count)
+		game.layAs(chest, one.Item, one.Count, one.IsFixed)
 	}
 	for _, treasure := range chest.chest.Treasures {
 		for _, found := range game.options.World.Items().Roll(treasure.List, treasure.Level, chest.random) {
 			if found.Trap != "" {
 				chest.isTrapped = true
 			} else {
-				game.lay(chest, found.Item, found.Count)
+				game.layAs(chest, found.Item, found.Count, treasure.IsFixed)
 			}
 		}
 	}

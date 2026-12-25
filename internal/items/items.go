@@ -103,6 +103,7 @@ const (
 	CannotUse
 	Locked
 	Trapped
+	NotPossible // Nobody can take it.
 	CannotPut
 
 	RefusalCount
@@ -303,7 +304,7 @@ func (stack *Stack) Takes(item *Item, count int64) bool {
 	if item.IsMoney() {
 		most = MostMoney
 	}
-	return !stack.isApart() && item.joins(stack.Item) && stack.Count <= most-count
+	return item.isIdentified && !stack.isApart() && item.joins(stack.Item) && stack.Count <= most-count
 }
 
 // IsMoney says that the stack is money, worth as many copper coins as Count. That

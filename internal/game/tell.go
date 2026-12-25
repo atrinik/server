@@ -201,6 +201,9 @@ func (game *Game) tell(character *character) {
 	}
 	game.tellOthers(character, &update)
 	game.tellPiles(character, &update)
+	if update.Sight != nil {
+		slices.Sort(update.Sight.Gone) // keep searches in it.
+	}
 	if character.newSpeed != nil {
 		update.sight().Speed, character.newSpeed = character.newSpeed, nil
 	}

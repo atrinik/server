@@ -327,7 +327,7 @@ func TestReach(t *testing.T) {
 	}
 	for _, request := range []Request{{Act: Take, Thing: 9999}, {Act: Take, Item: 1}, {Act: Take, Thing: chest.ID}, {Act: TakeAll, Thing: chest.ID}, {Act: Open, Thing: 1},
 		{Act: Drop, Item: 5}, {Act: Put, Item: 5, Thing: chest.ID}, {Act: Wear, Item: 7}, {Act: TakeOff}, {Act: UseBag, Item: 3}, {Act: UseItem, Item: 3},
-		{Act: Examine, Item: 3}, {Act: DropCash, Count: 1}, {Act: UseItem, Item: 3, OnWorld: true}} {
+		{Act: Examine, Item: 3}, {Act: DropCash, Count: 1}, {Act: UseItem, Item: 3, OnThing: chest.ID}} {
 		if refusal := player.ask(request); refusal != items.Gone {
 			t.Fatal(request, refusal)
 		}
@@ -364,7 +364,19 @@ func TestChests(t *testing.T) {
 	if refusal := open(35, 1650); refusal != items.None {
 		t.Fatal("the key does not fit:", refusal)
 	}
-	player.expect(player.contents, "1 great axe")
+	player.expect(player.contents, "1 apple, 1 great axe")
+	// What the world only shows there stays.
+	apple := one(player.contents, "apple").ID
+	if refusal := player.ask(Request{Act: Take, Item: apple}); refusal != items.NotPossible {
+		t.Fatal(refusal)
+	}
+	player.must(Request{Act: Examine, Item: apple})
+	player.must(Request{Act: TakeAll, Thing: player.open})
+	if refusal := player.ask(Request{Act: TakeAll, Thing: player.open}); refusal != items.NotPossible {
+		t.Fatal(refusal)
+	}
+	player.expect(player.contents, "1 apple")
+	player.must(Request{Act: Drop, Item: one(player.carried, "great axe").ID})
 	if refusal := open(36, 1650); refusal != items.Trapped || player.open == 0 {
 		t.Fatal(refusal, "or the other one is closed")
 	}
@@ -385,8 +397,9 @@ func TestChests(t *testing.T) {
 	if refusal := player.ask(Request{Act: Drop, Item: one(player.carried, "bond").ID}); refusal != items.CannotDrop {
 		t.Fatal(refusal)
 	}
+	axe := player.at(36, 1651)
 	player.must(Request{Act: Drop, Item: one(player.carried, "token").ID})
-	if thing := player.at(36, 1651); thing.ID != 0 {
+	if thing := player.at(36, 1651); thing != axe {
 		t.Fatal("others can get a quest item", thing)
 	}
 	// Without the key it is locked.
@@ -633,8 +646,8 @@ func TestUsingThings(t *testing.T) {
 		t.Fatalf("%+v", details)
 	}
 	for request, want := range map[Request]items.Refusal{
-		{Act: UseItem, Item: sword}: items.CannotUse, {Act: UseItem, Item: sword, OnWorld: true}: items.CannotUse,
-		{Act: UseItem, Item: sword, OnWorld: true, Arrival: 77}: items.Gone, {Act: UseItem, Item: sword, OnWorld: true, Arrival: 1}: items.CannotUse,
+		{Act: UseItem, Item: sword}: items.CannotUse, {Act: UseItem, Item: sword, OnThing: 9999}: items.Gone, {Act: UseItem, Item: sword, OnThing: player.at(35, 1651).ID}: items.CannotUse,
+		{Act: UseItem, Item: sword, OnTile: true, Arrival: 77}: items.Gone, {Act: UseItem, Item: sword, OnTile: true, Arrival: 1}: items.CannotUse,
 		{Act: UseBag, Item: sword, Group: items.Food}: items.NotForGroup, {Act: UseBag, Item: one(player.carried, "sack").ID, Group: items.Weapons}: items.None,
 	} {
 		if refusal := player.ask(request); refusal != want {
@@ -819,7 +832,7 @@ func TestNothingIsDoubled(t *testing.T) {
 				case DropCash:
 					request.Count = 1 + random.Int64N(20)
 				case UseItem:
-					request.OnWorld = true
+					request.OnTile, request.Arrival = true, 1
 				}
 				player.request++
 				request.Number = player.request
@@ -875,5 +888,89 @@ func TestNothingIsDoubled(t *testing.T) {
 		if fmt.Sprint(have) != fmt.Sprint(want) {
 			t.Fatalf("saved are %v, not %v", have, want)
 		}
+	}
+}
+
+// What piles up if somebody goes on for days must stay small.
+func TestNothingPilesUp(t *testing.T) {
+	t.Parallel()
+	game := newItems(t)
+	player := enterWith(t, game, 1, []saved.Item{{Definition: "stone_block", Count: 4}})
+	for range 700 {
+		player.must(Request{Act: Drop, Item: one(player.carried, "block of stone").ID, Count: 2})
+		player.must(Request{Act: Take, Thing: player.at(36, 1651).ID})
+		if count := len(player.me().slower); count > 1 {
+			t.Fatal("changes of speed ahead:", count)
+		}
+	}
+	if count := len(game.piles.expiries); count > 1100 {
+		t.Fatal(count, "ends of things that are gone")
+	}
+}
+
+func TestLampsBurnInSilence(t *testing.T) {
+	t.Parallel()
+	game := newItems(t)
+	player := enterWith(t, game, 1, []saved.Item{{Definition: "lamp", Count: 1}})
+	player.must(Request{Act: UseItem, Item: one(player.carried, "lamp").ID})
+	before := player.me().carried
+	for range 3 * burnTicks {
+		game.Tick()
+	}
+	player.hear()
+	if player.me().carried == before {
+		t.Fatal("it does not burn")
+	}
+	for _, update := range player.updates {
+		if update.Inventory != nil {
+			t.Fatalf("%+v", update.Inventory)
+		}
+	}
+}
+
+// Players and items that go in one tick are told in the order of their numbers,
+// so that no position of somebody who is gone is left.
+func TestGoneIsInOrder(t *testing.T) {
+	t.Parallel()
+	game := newItems(t)
+	player := enterWith(t, game, 1, []saved.Item{})
+	others := []*Visit{}
+	for id := range session.Character(3) {
+		others = append(others, game.Enter(Entry{ID: 10 + id, Seat: 1, State: &saved.State{}}))
+	}
+	game.Tick()
+	player.hear()
+	for step := range uint32(3) {
+		for _, other := range others {
+			other.Steps(step+1, []Direction{{127, 0}})
+		}
+		game.Tick()
+	}
+	player.request++
+	player.visit.Ask(Request{Number: player.request, Act: Take, Thing: player.at(37, 1651).ID})
+	for id := range session.Character(3) {
+		game.Remove(10 + id)
+	}
+	for range 10 {
+		game.Tick()
+	}
+	player.hear()
+	gone := 0
+	for _, update := range player.updates {
+		if update.Sight == nil {
+			continue
+		}
+		if !slices.IsSorted(update.Sight.Gone) {
+			t.Fatal(update.Sight.Gone)
+		}
+		gone += len(update.Sight.Gone)
+		for _, moved := range update.Moved {
+			if slices.Contains(update.Sight.Gone, moved.ID) {
+				t.Fatal("gone, and yet moves", update)
+			}
+		}
+	}
+	if gone != 4 {
+		t.Fatal(gone, "are gone")
 	}
 }

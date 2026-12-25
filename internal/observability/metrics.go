@@ -149,7 +149,7 @@ func defaultDescriptors() []Descriptor {
 		{Name: "atrinik_saved_characters_total", Help: "Characters in the transactions that were committed", Unit: "characters", Kind: Counter},
 		{Name: "atrinik_unsaved_seconds", Help: "Age of the oldest change to a character that is not saved", Unit: "seconds", Kind: Gauge},
 		{Name: "atrinik_requests_refused_total", Help: "Requests at the list of characters and about items that were refused", Unit: "requests", Kind: Counter, Labels: map[string][]string{"reason": {"too-many-attempts", "cannot-save", "name-taken", "name-not-allowed", "name-missing", "too-many-characters", "stayed", "gone", "out-of-reach", "too-heavy", "too-many-items",
-			"cannot-drop", "cannot-wear", "level-too-low", "cursed", "no-bag-slot", "not-for-group", "cannot-use", "locked", "trapped", "cannot-put", "other"}}},
+			"cannot-drop", "cannot-wear", "level-too-low", "cursed", "no-bag-slot", "not-for-group", "cannot-use", "locked", "trapped", "cannot-put", "not-possible", "other"}}},
 		{Name: "atrinik_dropped_items", Help: "Stacks that players have dropped and that lie on the ground", Unit: "stacks", Kind: Gauge},
 		{Name: "atrinik_unknown_items_total", Help: "Stacks of characters that came into the world whose items it does not know. They are kept", Unit: "stacks", Kind: Counter},
 		{Name: "atrinik_plugin_failures_total", Help: "Native extension failures", Unit: "failures", Kind: Counter, Labels: map[string][]string{"kind": {"compiled-content", "native-handler"}}},

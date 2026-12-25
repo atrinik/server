@@ -54,6 +54,10 @@ func (stack *Stack) View() View {
 		view.IsDamned = kind.isDamned
 		view.IsCursed = kind.isCursed && !kind.isDamned
 	}
+	view.Name, view.Plural, view.GivenName = short(view.Name), short(view.Plural), short(view.GivenName)
+	if max(len(view.Image), len(view.Animation)) > MostNameBytes {
+		view.Image, view.Animation = "", ""
+	}
 	if view.Plural == view.Name {
 		view.Plural = ""
 	}

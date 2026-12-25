@@ -45,9 +45,10 @@ type Request struct {
 	Slot   items.Slot
 	Group  items.Group
 	OnItem uint32
-	// OnWorld: the item is to be used on something that is not an item.
-	// Arrival is the one whose tiles are meant, if it is a tile.
-	OnWorld bool
+	// OnItem, OnThing or OnTile is what to use the item on, if anything. Arrival
+	// is the one whose tiles are meant.
+	OnThing uint32
+	OnTile  bool
 	Arrival uint32
 }
 
@@ -284,9 +285,10 @@ func (game *Game) do(character *character, request *Request, answer *Answer) ite
 		switch {
 		case request.OnItem != 0:
 			after, refusal = carried.Refill(keys, key, itemOf(character.holding.stacks, request.OnItem))
-		case !request.OnWorld:
+		case request.OnThing == 0 && !request.OnTile:
 			after, answer.Title, answer.Text, refusal = carried.Use(keys, key, startLevel)
-		case carried.Find(key) == nil || request.Arrival != 0 && (character.view.arrives || request.Arrival != character.view.arrival):
+		case carried.Find(key) == nil || request.OnThing != 0 && character.view.thing(request.OnThing) == nil ||
+			request.OnTile && (character.view.arrives || request.Arrival != character.view.arrival):
 			refusal = items.Gone
 		default:
 			refusal = items.CannotUse
@@ -302,6 +304,9 @@ func (game *Game) take(character *character, pile *pile, key uint64, count int64
 		return items.Gone
 	}
 	stack := &pile.stacks[index]
+	if stack.isFixed {
+		return items.NotPossible
+	}
 	if count <= 0 || count > stack.Count || stack.IsMoney() {
 		count = stack.Count
 	}
@@ -315,9 +320,14 @@ func (game *Game) take(character *character, pile *pile, key uint64, count int64
 }
 
 func (game *Game) takeAll(character *character, pile *pile) items.Refusal {
-	all := make([]items.Stack, len(pile.stacks))
+	all := make([]items.Stack, 0, len(pile.stacks))
 	for index := range pile.stacks {
-		all[index] = pile.stacks[index].Stack
+		if !pile.stacks[index].isFixed {
+			all = append(all, pile.stacks[index].Stack)
+		}
+	}
+	if len(all) == 0 && len(pile.stacks) > 0 {
+		return items.NotPossible
 	}
 	after, left, refusal := character.carried.TakeAll(&game.piles.keys, all)
 	if refusal != items.None {
@@ -328,9 +338,9 @@ func (game *Game) takeAll(character *character, pile *pile) items.Refusal {
 		remains[stack.Key] = stack.Count
 	}
 	character.carried = after
-	for index := len(all) - 1; index >= 0; index-- {
-		if taken := all[index].Count - remains[all[index].Key]; taken > 0 {
-			game.takeOut(pile, index, taken)
+	for _, stack := range all {
+		if taken := stack.Count - remains[stack.Key]; taken > 0 {
+			game.takeOut(pile, pile.find(stack.Key), taken)
 		}
 	}
 	return items.None
@@ -463,7 +473,10 @@ func (game *Game) tellItems(character *character, update *Update) {
 			}
 		}
 		holding.carried, holding.load = carried, *load
-		update.Inventory = inventory
+		// The fuel of a lamp, for example, changes without a word.
+		if inventory.IsStart || len(inventory.Items)+len(inventory.Gone)+len(inventory.Groups) > 0 || inventory.Money != nil || inventory.Load != nil {
+			update.Inventory = inventory
+		}
 	}
 	update.Closed, view.closed = view.closed, 0
 	if open := view.open; open != nil && (!open.isTold || open.version != open.pile.version) {
@@ -515,6 +528,9 @@ func (game *Game) setSpeed(character *character, slow int) {
 	from := min(max(character.lastStep, character.visit.newest())+speedAhead, character.lastStep+mostSpeedAhead)
 	if count := len(character.slower); count > 0 {
 		from = max(from, character.slower[count-1].from)
+		if from == character.slower[count-1].from {
+			character.slower = character.slower[:count-1] // The later one counts.
+		}
 	}
 	character.slower = append(character.slower, slowness{from, slow})
 	if character.knowsSpeed {

@@ -197,7 +197,7 @@ read, light), and look at the details. Reach is 1.5 tiles, with nothing in betwe
 - Items that weigh nothing, quest items and money always go in.
 - Everybody is level 1 until S4, so what needs a higher level cannot be worn yet.
 - An item that is not identified is its plain kind to its owner: no magic, no quality, no text.
-  Trying a cursed one on shows the curse, and it cannot be taken off.
+  A cursed one can be put on, but not taken off. Only trying that shows the curse.
 - A two-handed weapon and a shield push each other off. A lamp is lit exactly while it is worn as
   the light. It burns down, and oil refills it.
 - The world's artifacts are used as they are. Treasure lists that ask for a magical bonus give one to weapons
@@ -206,6 +206,9 @@ read, light), and look at the details. Reach is 1.5 tiles, with nothing in betwe
 - **A chest is not storage.** An hour after the last change it is filled as new, once nobody
   looks into it. It holds at most 100 stacks and the weight that the world says. Items that belong to the
   world come back an hour after they were taken.
+- What the world marks as impossible to pick up is shown in a chest and can be looked at, but not
+  taken. In the converted world that is most of what chests hold, above all the books in libraries.
+  Reading them there needs a change of the protocol, because only what one carries can be used.
 - A chest whose content depends on an event or quest is locked until S6. A key opens a chest
   while it is carried, and is kept. A trap goes off once and does nothing until S4.
 - Quest items, and those that the world lets vanish, are gone when dropped. Nothing can be dropped in a

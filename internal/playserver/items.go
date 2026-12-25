@@ -35,7 +35,7 @@ func itemRequest(message *playv1alpha1.ClientMessage) *game.Request {
 	case *playv1alpha1.ClientMessage_UseItem:
 		use := kind.UseItem
 		return &game.Request{Number: use.GetRequest(), Act: game.UseItem, Item: use.GetItem(), OnItem: use.GetOnItem(),
-			OnWorld: use.GetOnThing() != 0 || use.GetOnTile() != nil, Arrival: use.GetOnTile().GetArrival()}
+			OnThing: use.GetOnThing(), OnTile: use.GetOnTile() != nil, Arrival: use.GetOnTile().GetArrival()}
 	case *playv1alpha1.ClientMessage_Examine:
 		return &game.Request{Number: kind.Examine.GetRequest(), Act: game.Examine, Item: kind.Examine.GetItem()}
 	case *playv1alpha1.ClientMessage_Open:
@@ -236,6 +236,7 @@ var refusals = [items.RefusalCount]struct {
 	items.CannotUse:    {playv1alpha1.Refused_REASON_CANNOT_USE, "cannot-use"},
 	items.Locked:       {playv1alpha1.Refused_REASON_LOCKED, "locked"},
 	items.Trapped:      {playv1alpha1.Refused_REASON_TRAPPED, "trapped"},
+	items.NotPossible:  {playv1alpha1.Refused_REASON_NOT_POSSIBLE, "not-possible"},
 	items.CannotPut:    {playv1alpha1.Refused_REASON_CANNOT_PUT, "cannot-put"},
 }
 

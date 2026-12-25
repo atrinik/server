@@ -15,6 +15,8 @@ import (
 type Held struct {
 	Item  *items.Item
 	Count int64
+	// IsFixed: it can be looked at in its chest, but nobody can take it.
+	IsFixed bool
 }
 
 // Loose is a stack that lies on the ground.
@@ -45,6 +47,8 @@ type Chest struct {
 type Treasure struct {
 	List  string
 	Level int64
+	// IsFixed: what it gives can only be looked at.
+	IsFixed bool
 }
 
 // Items are the definitions of items.
@@ -117,12 +121,12 @@ var looksOnly = map[string]bool{
 
 // held returns the item that an object is, or nothing if nobody can have it.
 func (surveyor *surveyor) held(object *twpack.Object, own fields) (*Held, error) {
-	if own.flag("cannot_be_picked_up") || own.flag("is_unpaid") || own.flag("is_hidden_from_players") || own.flag("is_invisible") || own.flag("is_quest_item") {
+	if own.flag("is_unpaid") || own.flag("is_hidden_from_players") || own.flag("is_invisible") || own.flag("is_quest_item") {
 		return nil, nil // Those of a quest are given by it.
 	}
 	count := int64(own.whole("count", 1))
 	if own.text("kind") == "money" {
-		return &Held{surveyor.world.items.Money(), count * int64(own.whole("price", 1))}, nil
+		return &Held{surveyor.world.items.Money(), count * int64(own.whole("price", 1)), own.flag("cannot_be_picked_up")}, nil
 	}
 	if own.text("group") == "" {
 		return nil, nil
@@ -147,7 +151,7 @@ func (surveyor *surveyor) held(object *twpack.Object, own fields) (*Held, error)
 			delete(differs, name)
 		}
 	}
-	return &Held{surveyor.world.items.Item(id, differs), count}, nil
+	return &Held{surveyor.world.items.Item(id, differs), count, own.flag("cannot_be_picked_up")}, nil
 }
 
 // addItem reads a chest or a loose item.
@@ -156,7 +160,7 @@ func (surveyor *surveyor) addItem(at twpiece.Position, object *twpack.Object, ow
 		X: middle(at.CX*ChunkTiles + int64(object.Tile)%ChunkTiles), Y: middle(at.CY*ChunkTiles + int64(object.Tile)/ChunkTiles)}
 	if own.text("kind") != "container" || !own.flag("cannot_be_picked_up") {
 		found, err := surveyor.held(object, own)
-		if found != nil {
+		if found != nil && !found.IsFixed {
 			surveyor.world.loose = append(surveyor.world.loose, Loose{place, *found})
 		}
 		return err
@@ -185,9 +189,6 @@ func (surveyor *surveyor) addItem(at twpiece.Position, object *twpack.Object, ow
 			// What happens there is not built yet, so nobody gets in.
 			chest.IsShut = true
 		case "treasure":
-			if own.flag("cannot_be_picked_up") {
-				continue
-			}
 			level := own.whole("treasure.chest_level", 0)
 			if level == 0 {
 				level = own.whole("container.treasure_level", 0)
@@ -197,7 +198,7 @@ func (surveyor *surveyor) addItem(at twpiece.Position, object *twpack.Object, ow
 					return err
 				}
 			}
-			chest.Treasures = append(chest.Treasures, Treasure{own.text("treasure.list"), int64(level)})
+			chest.Treasures = append(chest.Treasures, Treasure{own.text("treasure.list"), int64(level), own.flag("cannot_be_picked_up")})
 		default:
 			found, err := surveyor.held(inside, own)
 			if err != nil {

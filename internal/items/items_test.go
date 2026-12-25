@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/atrinik/server/internal/character"
 )
@@ -654,5 +655,21 @@ func TestNothingIsLost(t *testing.T) {
 				t.Fatal("saving changes it:", bearer.has())
 			}
 		}
+	}
+}
+
+func TestLongNamesAreCut(t *testing.T) {
+	t.Parallel()
+	bearer := newBearer(t)
+	long := strings.Repeat("ä", 100)
+	stack := Stack{Item: bearer.Catalog.Item("apple", character.Fields{"name": long, "given_name": long, "plural_name": long + "s", "image": long, "is_identified": true}), Count: 2}
+	view := stack.View()
+	for _, name := range []string{view.Name, view.Plural, view.GivenName, view.Image} {
+		if len(name) > MostNameBytes || !utf8.ValidString(name) {
+			t.Fatal(name)
+		}
+	}
+	if len(view.Name) != MostNameBytes {
+		t.Fatal(view.Name)
 	}
 }

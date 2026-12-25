@@ -25,12 +25,11 @@ func TestItemsInTheWorld(t *testing.T) {
 	if len(chests) != 6 {
 		t.Fatalf("%+v", chests)
 	}
-	// An apple that nobody can pick up is not in it.
 	open := chests[[2]int64{35, 1651}]
 	if len(open.Holds) != 3 || open.Holds[1].Count != 2 || open.Holds[2].Count != 7 || !open.Holds[2].Item.IsMoney() || open.Key != "" || open.IsShut || world.Look(open.Look).Image != "chest.111" {
 		t.Fatalf("%+v", open)
 	}
-	if locked, shut, corpse := chests[[2]int64{35, 1650}], chests[[2]int64{35, 1652}], chests[[2]int64{36, 1652}]; locked.Key != "iron" || !shut.IsShut || !corpse.IsCorpse || corpse.MostGrams != 2000 {
+	if locked, shut, corpse := chests[[2]int64{35, 1650}], chests[[2]int64{35, 1652}], chests[[2]int64{36, 1652}]; locked.Key != "iron" || !shut.IsShut || !corpse.IsCorpse || len(locked.Holds) != 2 || locked.Holds[0].IsFixed || !locked.Holds[1].IsFixed || corpse.MostGrams != 2000 {
 		t.Fatalf("%+v %+v %+v", locked, shut, corpse)
 	}
 	if treasure := chests[[2]int64{37, 1650}].Treasures; len(treasure) != 1 || treasure[0].List != "hoard" || treasure[0].Level < 1 {

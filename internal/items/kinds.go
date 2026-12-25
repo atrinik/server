@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // MostNameBytes is how long a name or the name of a picture can be.
@@ -34,7 +35,7 @@ func NewCatalog(definitions map[string]Definition, lists map[string]*List, mater
 	ids := slices.Sorted(maps.Keys(definitions))
 	for _, id := range ids {
 		kind := catalog.newKind(definitions[id].All)
-		if max(len(kind.fullName()), len(kind.fullPlural()), len(kind.image), len(kind.animation), len(kind.identifiedImage)) > MostNameBytes {
+		if max(len(strings.TrimSpace(kind.name+" "+kind.title)), len(strings.TrimSpace(kind.plural+" "+kind.title)), len(kind.image), len(kind.animation), len(kind.identifiedImage)) > MostNameBytes {
 			return nil, errors.New("the name or picture of an item is longer than browsers can be told")
 		}
 		if max(len(kind.image), len(kind.identifiedImage))+len(kind.animation) > mostPictureBytes {
@@ -161,8 +162,23 @@ func groupOf(name string) Group {
 	return Materials
 }
 
-func (kind *Kind) fullName() string   { return strings.TrimSpace(kind.name + " " + kind.title) }
-func (kind *Kind) fullPlural() string { return strings.TrimSpace(kind.plural + " " + kind.title) }
+func (kind *Kind) fullName() string { return short(strings.TrimSpace(kind.name + " " + kind.title)) }
+func (kind *Kind) fullPlural() string {
+	return short(strings.TrimSpace(kind.plural + " " + kind.title))
+}
+
+// short cuts a name to what browsers can be told. Those of the definitions are
+// checked, but an object in the world or an artifact can make one longer.
+func short(name string) string {
+	if len(name) <= MostNameBytes {
+		return name
+	}
+	end := MostNameBytes
+	for end > 0 && !utf8.RuneStart(name[end]) {
+		end--
+	}
+	return name[:end]
+}
 
 // Coins are the kinds of money, from the most valuable to the least.
 func (catalog *Catalog) Coins() []Coin { return catalog.coins }
