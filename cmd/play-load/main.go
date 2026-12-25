@@ -9,10 +9,12 @@ import (
 	"context"
 	crand "crypto/rand"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"math/rand/v2"
 	"net"
 	"os"
@@ -30,6 +32,7 @@ import (
 	"github.com/atrinik/server/internal/accounts"
 	"github.com/atrinik/server/internal/character"
 	"github.com/atrinik/server/internal/game"
+	"github.com/atrinik/server/internal/items"
 	"github.com/atrinik/server/internal/observability"
 	"github.com/atrinik/server/internal/playserver"
 	"github.com/atrinik/server/internal/saving"
@@ -70,6 +73,8 @@ type settings struct {
 	talks   bool
 	trades  bool
 	shots   bool
+	gear    bool
+	dress   bool
 	profile string
 	connect string
 	state   string
@@ -92,6 +97,8 @@ func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) erro
 	flags.BoolVar(&settings.talks, "talks", false, "one in five stays beside somebody, and says something twice a second")
 	flags.BoolVar(&settings.trades, "trades", false, "like -talks with traders: they also buy or sell something twice a second")
 	flags.BoolVar(&settings.shots, "shots", false, "like -fights, but they shoot arrows or cast spells twice a second instead")
+	flags.BoolVar(&settings.gear, "gear", false, "everybody wears something everywhere, and sees what others wear")
+	flags.BoolVar(&settings.dress, "dress", false, "like -gear, and everybody puts something on or takes it off twice a second")
 	flags.StringVar(&settings.profile, "cpuprofile", "", "write what the server spends its time on to a `file` for go tool pprof")
 	flags.StringVar(&settings.state, "state", "", "`folder` on the disk to save to, for a while (default: that for temporary files)")
 	flags.StringVar(&settings.connect, "connect", "", "only for play-load itself: be the players of this server")
@@ -99,10 +106,11 @@ func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) erro
 		return err
 	}
 	if flags.NArg() != 0 || settings.players < 1 || settings.players > mostPlayers || settings.time <= 0 || (settings.pack == "") == (settings.connect == "") {
-		return errors.New("usage: play-load -pack FILE [-players NUMBER] [-time DURATION] [-crowd] [-items] [-fights] [-talks] [-trades] [-shots] [-state FOLDER] [-cpuprofile FILE]")
+		return errors.New("usage: play-load -pack FILE [-players NUMBER] [-time DURATION] [-crowd] [-items] [-fights] [-talks] [-trades] [-shots] [-gear] [-dress] [-state FOLDER] [-cpuprofile FILE]")
 	}
 	settings.talks = settings.talks || settings.trades
 	settings.fights = settings.fights || settings.shots
+	settings.gear = settings.gear || settings.dress
 	if settings.connect != "" {
 		return playAll(ctx, settings)
 	}
@@ -278,7 +286,7 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 	}
 	others, stopPlayers := context.WithCancel(ctx)
 	defer stopPlayers()
-	command := exec.CommandContext(others, self, "-connect", listener.Addr().String(), "-players", fmt.Sprint(settings.players), fmt.Sprintf("-crowd=%t", settings.crowd), fmt.Sprintf("-items=%t", settings.items), fmt.Sprintf("-fights=%t", settings.fights), fmt.Sprintf("-talks=%t", settings.talks), fmt.Sprintf("-trades=%t", settings.trades), fmt.Sprintf("-shots=%t", settings.shots))
+	command := exec.CommandContext(others, self, "-connect", listener.Addr().String(), "-players", fmt.Sprint(settings.players), fmt.Sprintf("-crowd=%t", settings.crowd), fmt.Sprintf("-items=%t", settings.items), fmt.Sprintf("-fights=%t", settings.fights), fmt.Sprintf("-talks=%t", settings.talks), fmt.Sprintf("-trades=%t", settings.trades), fmt.Sprintf("-shots=%t", settings.shots), fmt.Sprintf("-gear=%t", settings.gear), fmt.Sprintf("-dress=%t", settings.dress))
 	command.Stdout, command.Stderr = stderr, stderr
 	if err := command.Start(); err != nil {
 		return err
@@ -360,7 +368,7 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 	if settings.shots {
 		fmt.Fprintf(stdout, "shots: %d with bows, %d spells\n", count(metrics, shot)-shotBefore, count(metrics, cast)-castBefore)
 	}
-	if settings.items || settings.talks || settings.shots {
+	if settings.items || settings.talks || settings.shots || settings.dress {
 		fmt.Fprintf(stdout, "requests: %d done, %d refused\n", count(metrics, done)-doneBefore, count(metrics, refused)-refusedBefore)
 	}
 	if settings.fights {
@@ -373,12 +381,38 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 	return nil
 }
 
+// outfit is what shows most in each slot, with magic, and dyed.
+func outfit(places *world.World) []character.Item {
+	best := make(map[string]character.Item)
+	most := make(map[string]int)
+	for _, id := range places.Items().Wearable() {
+		for _, slot := range items.SlotsFor(places.Items().Look(id).Fits) {
+			one := character.Item{Definition: id, Count: 1, Slot: slot, Fields: character.Fields{"is_identified": true, "enchantment": json.Number("1"), "weight_kg": json.Number("0.1")}}
+			figure := places.ItemLooks().Figure(items.Bring(places.Items(), &character.Items{List: []character.Item{one}}, 0, 1000))
+			if figure.Bytes > most[slot] {
+				best[slot], most[slot] = one, figure.Bytes
+			}
+		}
+	}
+	var gear []character.Item
+	for _, slot := range slices.Sorted(maps.Keys(best)) {
+		gear = append(gear, best[slot])
+	}
+	return gear
+}
+
 // spread puts everybody into the world, before they have a connection.
 func spread(running *game.Game, places *world.World, settings settings) error {
 	random := rand.New(rand.NewPCG(1, 2))
 	// So strong that most survive the creatures around them for a while.
 	skills := &character.Skills{List: []character.Skill{{Name: "skill_unarmed", Experience: strongExperience}}}
 	look := places.PlayerLook("")
+	var gear []character.Item
+	if settings.gear {
+		if gear = outfit(places); len(gear) == 0 {
+			return errors.New("nothing in this world shows when it is worn")
+		}
+	}
 	visits, walkers := make([]*game.Visit, settings.players), make([]walker, settings.players)
 	var dens, people []world.Position
 	if settings.fights {
@@ -400,6 +434,9 @@ func spread(running *game.Game, places *world.World, settings settings) error {
 			state.Skills = &character.Skills{List: append(slices.Clone(skills.List), character.Skill{Name: "skill_wizardry_spells", Experience: strongExperience})}
 			state.Items = &character.Items{List: []character.Item{{Definition: bow, Count: 1, Slot: "ranged"}, {Definition: arrow, Count: 5000, Slot: "ammunition"}}}
 			state.Spells = &character.Spells{List: []character.Spell{{Name: spell}}}
+		}
+		if settings.gear {
+			state.Items = &character.Items{List: gear}
 		}
 		if settings.talksTo(index+1) && len(people) > 0 {
 			state.Self = &character.Self{At: character.Place(people[index/5%len(people)]), Money: 10_000_000}

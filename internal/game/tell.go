@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"slices"
 
+	"github.com/atrinik/server/internal/items"
 	"github.com/atrinik/server/internal/world"
 	"github.com/seraphinastudios/tilewright-world/go/sight"
 	"github.com/seraphinastudios/tilewright-world/go/walk"
@@ -93,6 +94,22 @@ type Sight struct {
 	Speed *SpeedChange
 	// Health is that of others about whom nothing else is new.
 	Health []Health
+	// Figures and Conditions are for whoever only looks different now, the
+	// player's character included.
+	Figures    []NewFigure
+	Conditions []NewConditions
+}
+
+// NewFigure is what somebody looks like now.
+type NewFigure struct {
+	ID     uint32
+	Figure *items.Figure
+}
+
+// NewConditions are all that somebody has now.
+type NewConditions struct {
+	ID         uint32
+	Conditions Conditions
 }
 
 // Health is that of somebody, in steps of 5 percent.
@@ -110,6 +127,9 @@ type Own struct {
 	// Name and Look are there if it is new.
 	Name string
 	Look uint16
+	// Figure is nil if the page does not know about it.
+	Figure     *items.Figure
+	Conditions Conditions
 }
 
 // TileState is how a tile differs from its piece.
@@ -146,6 +166,17 @@ func (update *Update) size() int {
 	if update.Sight != nil {
 		// Whoever is new comes with names.
 		bytes += 32 + 20*len(update.Sight.Tiles) + 96*len(update.Sight.Others) + 32*len(update.Sight.Moved) + 4*len(update.Sight.Gone) + 96*len(update.Sight.Things) + 8*len(update.Sight.Health)
+	}
+	if sight := update.Sight; sight != nil {
+		for index := range sight.Others {
+			if figure := sight.Others[index].Figure; figure != nil {
+				bytes += figure.Bytes
+			}
+		}
+		for index := range sight.Figures {
+			bytes += 16 + sight.Figures[index].Figure.Bytes
+		}
+		bytes += 16 * len(sight.Conditions)
 	}
 	if update.Fight != nil {
 		bytes += 24*len(update.Fight.Hits) + 12*len(update.Fight.Acts) + 64*len(update.Fight.Shots)
@@ -190,7 +221,14 @@ type view struct {
 	hasMore bool
 
 	others []other // by number
-	level  int64   // that of the player, for which their danger was told
+	// figure and conditions are the player's own, as they were told.
+	figure     uint64
+	conditions Conditions
+	// room is how many bytes this update may still have for what is new or looks
+	// different in sight. isBehind: only creatures come now.
+	room     int
+	isBehind bool
+	level    int64 // that of the player, for which their danger was told
 
 	// piles are those in sight, by the number of the pile. morePiles: there are
 	// more to tell of. All were looked at from pilesFrom, with pilesRooms rooms
@@ -214,7 +252,12 @@ func (game *Game) tell(character *character) {
 		character.own.target = Target{}
 		character.settleSpeed()
 		update.Arrived = &Arrived{Self: character.self(), Own: view.own, Speed: game.speeds[character.slow]}
-		update.sight().Own = &Own{ID: view.own, New: true, Position: position, Facing: character.facing, Name: character.name, Look: character.look}
+		own := &Own{ID: view.own, New: true, Position: position, Facing: character.facing, Name: character.name, Look: character.look}
+		if character.seesFigures {
+			own.Figure, own.Conditions = character.ownFigure, character.conditions
+			view.figure, view.conditions = own.Figure.Print, own.Conditions
+		}
+		update.sight().Own = own
 	}
 	corner := position
 	corner.X, corner.Y = corner.X&^(walk.UnitsPerTile-1), corner.Y&^(walk.UnitsPerTile-1)
@@ -241,6 +284,7 @@ func (game *Game) tell(character *character) {
 		update.sight().Own = &Own{ID: view.own, Position: position, Facing: character.facing}
 		view.told = position
 	}
+	game.tellOwnLook(character, &update)
 	game.tellOthers(character, &update)
 	game.tellPiles(character, &update)
 	if update.Sight != nil {

@@ -143,10 +143,12 @@ type opened struct {
 
 // holding is what a connection was told of what the player carries.
 type holding struct {
-	last    uint32 // the highest number of an item
-	carried *items.Carried
-	stacks  []told
-	load    items.Load
+	last uint32 // the highest number of an item
+	// seesDyes: the page can show what an item is dyed with.
+	seesDyes bool
+	carried  *items.Carried
+	stacks   []told
+	load     items.Load
 	// speeches is how many there were, and journal what is known of quests.
 	speeches uint32
 	// offers is how many offers in trade windows there were.
@@ -516,6 +518,15 @@ func (game *Game) openPile(character *character, id uint32) items.Refusal {
 	return items.None
 }
 
+// state is what the page can show of a stack.
+func (holding *holding) state(id uint32, stack *items.Stack) ItemState {
+	state := ItemState{id, stack.View()}
+	if !holding.seesDyes {
+		state.Dyes = items.View{}.Dyes
+	}
+	return state
+}
+
 // compare says what is new, different or gone since a player was told.
 func (holding *holding) compare(before []told, now []items.Stack) (after []told, changed []ItemState, gone []uint32) {
 	index := make(map[uint64]int, len(before))
@@ -537,7 +548,7 @@ func (holding *holding) compare(before []told, now []items.Stack) (after []told,
 			one.id = holding.last
 		}
 		after = append(after, one)
-		changed = append(changed, ItemState{one.id, one.stack.View()})
+		changed = append(changed, holding.state(one.id, &one.stack))
 	}
 	for number := range before {
 		if _, isLeft := index[before[number].stack.Key]; isLeft {

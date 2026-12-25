@@ -432,12 +432,30 @@ func (game *Game) tellPiles(character *character, update *Update) {
 		return update.Sight == nil || len(update.Sight.Others)+len(update.Sight.Things) < game.mostOthers && len(update.Sight.Gone) < 4*game.mostOthers
 	}
 	leaves := func(one *shownPile) { update.sight().Gone = append(update.sight().Gone, one.id) }
-	enters := func(pile *pile) shownPile {
-		view.lastID++
-		one := shownPile{pile: pile, id: view.lastID}
+	// tells says what there is to see now, if there is room for it.
+	tells := func(one *shownPile) bool {
+		if hasRoom() && !view.isBehind {
+			thing := one.thing()
+			look := world.Look{Name: thing.Name, Image: thing.Image, Animation: thing.Animation}
+			if thing.Kind != LooseItem {
+				look = game.options.World.Look(thing.Look)
+			}
+			if !character.seesFigures || view.takes(bytesOf(&look)) {
+				update.sight().Things = append(update.sight().Things, thing)
+				return true
+			}
+		}
+		view.morePiles = true
+		return false
+	}
+	enters := func(pile *pile) (shownPile, bool) {
+		one := shownPile{pile: pile, id: view.lastID + 1}
 		one.look(character)
-		update.sight().Things = append(update.sight().Things, one.thing())
-		return one
+		if !tells(&one) {
+			return one, false
+		}
+		view.lastID++
+		return one, true
 	}
 	// check says whether what was told is still so, and tells what is not.
 	check := func(one *shownPile) {
@@ -445,17 +463,16 @@ func (game *Game) tellPiles(character *character, update *Update) {
 		if now.look(character); now == *one {
 			return
 		}
-		if !hasRoom() {
-			view.morePiles = true
-			return
-		}
 		if now.key != one.key {
+			next, isTold := enters(one.pile)
+			if !isTold {
+				return
+			}
 			leaves(one)
-			now = enters(one.pile)
-		} else {
-			update.sight().Things = append(update.sight().Things, now.thing())
+			*one = next
+		} else if tells(&now) {
+			*one = now
 		}
-		*one = now
 	}
 	if !character.allPiles {
 		for _, pile := range game.piles.changed {
@@ -470,10 +487,10 @@ func (game *Game) tellPiles(character *character, update *Update) {
 				view.piles = slices.Delete(view.piles, index, index+1)
 			case isKnown && isSeen:
 				check(&view.piles[index])
-			case isSeen && !hasRoom():
-				view.morePiles = true
 			case isSeen:
-				view.piles = slices.Insert(view.piles, index, enters(pile))
+				if one, isTold := enters(pile); isTold {
+					view.piles = slices.Insert(view.piles, index, one)
+				}
 			}
 		}
 		return
@@ -495,10 +512,10 @@ func (game *Game) tellPiles(character *character, update *Update) {
 			now = append(now, known[0])
 			check(&now[len(now)-1])
 			known = known[1:]
-		case hasRoom():
-			now = append(now, enters(pile))
 		default:
-			view.morePiles = true
+			if one, isTold := enters(pile); isTold {
+				now = append(now, one)
+			}
 		}
 	}
 	view.piles = now

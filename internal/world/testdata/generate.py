@@ -9,7 +9,8 @@ it, for `creatures.twpack`, and with `items` the same with items, chests and
 treasure lists, for `items.twpack`. With `creatures items fights` it has both, and
 all that a fight needs, for `fights.twpack`. With `talks` after these three there
 are people to talk to, and quests, for `talks.twpack`. With `shots` after these four
-there are bows, wands and spells, for `shots.twpack`.
+there are bows, wands and spells, for `shots.twpack`. With `looks` after these five
+others see what somebody wears, for `looks.twpack`.
 
 `tilewright` is the command of a tilewright-world release; 0.41.0 wrote the
 pack. Players start at tile 36,1651 of `overworld`, as rules.json says.
@@ -545,6 +546,31 @@ SHOTS = {
     "skill_magic_devices": {"kind": "skill", "name": "magic devices", "image": "icon_devices.111"},
     "skill_wizardry_spells": {"kind": "skill", "name": "wizardry spells", "image": "icon_wizardry.111"},
 }
+
+# What others see of worn things. What only the owner may know is in a name with
+# "secret" in it, and must not show.
+GEAR = {
+    "plate_mail": {"kind": "armor", "group": "clothing", "name": "plate mail", "image": "plate_mail.101", "is_identified": True, "weight_kg": 5.0},
+    "secret_plate": {"kind": "armor", "group": "clothing", "base": "plate_mail", "title": "of secrets", "image": "secret_plate.101", "is_identified": False,
+                     "is_magical": True, "protection": {"fire": 50}, "artifact": {"weight": 1}},
+    "cape": {"kind": "cloak", "group": "clothing", "name": "cape", "image": "cape.111", "is_identified": True},
+    "greaves": {"kind": "pants", "group": "clothing", "name": "greaves", "image": "greaves.111", "is_identified": True},
+    "boots": {"kind": "boots", "group": "clothing", "name": "boots", "image": "boots.111", "is_identified": True},
+    "ice_blade": {"kind": "weapon", "group": "weapons", "name": "ice blade", "image": "sword.121", "is_identified": True, "is_magical": True,
+                  "requires": {"skill": "skill_slash_weapons"}, "weapon": {"damage": 7}, "attack": {"slash": 100, "cold": 20, "electricity": 20, "fire": 5}},
+    "whip": {"kind": "weapon", "group": "weapons", "name": "whip", "image": "whip.111", "is_identified": True,
+             "requires": {"skill": "skill_slash_weapons"}, "weapon": {"damage": 1}, "attack": {"slash": 100}},
+    "charm": {"kind": "trinket", "group": "jewellery", "name": "charm", "image": "charm.111", "is_identified": True},
+}
+ITEM_LOOKS = {
+    "colours": [{"name": name, "group": group, "colour": colour} for name, group, colour in (
+        ("steel", "metals", "#8a94a0"), ("brass", "metals", "#b08d3c"), ("dark_red", "dyes", "#7a1f1c"), ("black", "dyes", "#000000"))],
+    "pictures": [{"picture": picture, "parts": [{"name": name, "colours": colours} for name, colours in parts]} for picture, parts in {
+        "axe": [("axe", ["steel"])], "boots": [("boots", ["dark_red"])], "bow": [("bow", [])], "buckler": [("round_shield", ["steel", "brass"])],
+        "cape": [("cape", ["dark_red"])], "charm": [], "greaves": [("greaves", ["steel"])], "helmet": [("helmet", ["steel"])],
+        "plate_mail": [("plate", ["steel", "brass"]), ("pauldrons", ["brass", "", "steel"])], "secret_plate": [("dark_plate", ["black"])],
+        "sword": [("sword", ["steel"])], "whip": []}.items()],
+}
 LESSON = {"secret_teacher": {"openings": [{"talk": "all"}], "topics": [
     topic("all", "hello", {"do": "open_trade"}, {"choose": [
         {"if": [{"check": "knows_spell", "spell": "secret_mend"}], "steps": [{"say": "You know it."}]},
@@ -645,6 +671,9 @@ def main():
         PEOPLE.append(spawn(43, 1649, ("teacher", {}), tries_per_second=5.0))
         PEOPLE[-1]["inventory"][0]["inventory"] = [talks("", "secret_teacher")]
         PEOPLE[-1]["inventory"][0]["inventory"][0]["fields"]["event"]["trade"] = "secret_teacher"
+    looking = "looks" in sys.argv[2:]
+    if looking:
+        TALKS.update({name: ITEM | {"is_invisible": False} | values for name, values in GEAR.items()})
     alive = "creatures" in sys.argv[2:]
     if alive:
         DEFINITIONS["spawn_point"] = {"layer": "sys", "kind": "spawn_point", "is_hidden_from_players": True, **FIXED}
@@ -670,6 +699,7 @@ def main():
         | ({"faction": {"schema": "schema/faction.jsonc"}} if alive else {})
         | ({name: {"schema": f"schema/{name}.jsonc"} for name in ("material", "treasure_list")} if lying else {})
         | ({"level_table": {"schema": "schema/level_table.jsonc"}} if fighting else {})
+        | ({"item_looks": {"schema": "schema/item_looks.jsonc"}} if looking else {})
         | ({name: {"schema": f"schema/{name}.jsonc"} for name in ("quest", "dialogue", "trade")} if talking else {}),
         "object_fields": "schema/object.jsonc", "zone_properties": "schema/zone.jsonc", "layer_height": 50,
     })
@@ -722,7 +752,7 @@ def main():
                 return {"type": "list", "items": shape(value[0])}
             return {bool: boolean, int: integer, float: number, str: text}[type(value)]
 
-        for values in [*ITEMS.values(), *(FIGHTS.values() if fighting else ()), *(SHOTS.values() if shooting else ())]:
+        for values in [*ITEMS.values(), *(FIGHTS.values() if fighting else ()), *(SHOTS.values() if shooting else ()), *(GEAR.values() if looking else ())]:
             for name, value in values.items():
                 if name in ("base", "terrain"):
                     continue
@@ -743,6 +773,10 @@ def main():
                     "format": "tilewright.schema/1", "fields": shape_of(list(all_of_them.values()))["items"]["fields"]})
                 for name, values in all_of_them.items():
                     write(root / f"defs/{kind}/{name}.jsonc", {"format": "tilewright.def/1", "type": kind, "id": name, "fields": values})
+        if looking:
+            write(root / "profile/schema/item_looks.jsonc", {"format": "tilewright.schema/1", "fields": shape(ITEM_LOOKS)["fields"]})
+            write(root / "defs/item_looks/item_looks.jsonc", {
+                "format": "tilewright.def/1", "type": "item_looks", "id": "item_looks", "fields": ITEM_LOOKS})
         fields["count"] = integer
         fields["key"] = fields["starting_items"] = text
         fields["is_unpaid"] = boolean

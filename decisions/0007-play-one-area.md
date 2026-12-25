@@ -104,7 +104,7 @@ where Sam Goodberry already stands.
   row, so that none looks like another. Characters from step 2 have their login name; they
   get a new one at the next login.
 - **What others see:** look, name, how healthy someone is, what they wear and what is the matter
-  with them. [What others see](#what-others-see) says how. Until that is built, worn items do not change the look.
+  with them. [What others see](#what-others-see) says how. Until the browser shows it, worn items do not change the look.
 - A new character starts on the island once that is built, before that where step 2 starts,
   at 36,1651 in Brynknot.
 
@@ -506,7 +506,7 @@ less than 4 cores. The range is over the three runs.
 
 ## What others see
 
-Decided on 2026-12-25 and not built yet. Rows G1 to G4 [below](#order-of-the-work) build it.
+Decided on 2026-12-25. Rows G1 to G4 [below](#order-of-the-work) build it. The server tells it since G3; the browser shows it with G4.
 
 ### Worn gear
 
@@ -640,6 +640,17 @@ loses nothing. G3 tests this with a dyed item.
 
 Tests hold this up: over every item of the world, the figure must be the same for any quality, condition, curse, level and name, and for any strength of
 enchantment but none. And the part of an item that is not identified must be that of its plain kind but for its magic. The check in the content lists the looks that only special items have, so that a new one is noticed.
+
+**As built in G3.** What the text above leaves open:
+
+- **The world** has the looks in one definition, `item_looks`, with the colours by name and the parts by picture. The server does not start with one
+  that it could not tell browsers in full. An empty colour name is as the picture has it. In a world without the definition the feature is not offered.
+- **One second between two looks** counts for the character and not for each who sees it. So everybody who comes sees the same look as the others.
+  Whoever changes something and back within that second shows nothing.
+- **Conditions of the player's own character** come with the others, beside the full effects.
+- **The limits** of 32 KiB and for slow connections are for pages with `FEATURE_FIGURES`. All others get what they got before, but creatures come before
+  players for them, too. The size that the server counts is the largest that somebody or something can have with these names.
+- **Items on the ground that change** are held back for a slow connection like new ones. That they are gone is told at once.
 
 ## Talking, trade and quests
 

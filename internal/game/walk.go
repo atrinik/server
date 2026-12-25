@@ -43,8 +43,12 @@ type character struct {
 	visit  *Visit
 	look   uint16
 	names  uint32 // how often the name has changed
-	struck uint32 // the last tick in which the character struck, shot or cast
-	act    ActKind
+	// print is that of figure, or 0 for a creature, and conditions what is the
+	// matter with the character.
+	print      uint64
+	conditions Conditions
+	struck     uint32 // the last tick in which the character struck, shot or cast
+	act        ActKind
 	// flight is what the character has shot in this tick.
 	flight *flight
 	// fighter is nil for whom nobody can hurt.
@@ -81,6 +85,11 @@ type character struct {
 	load                         items.Load
 	burning                      int // ticks since the lamp has burnt down a little
 	hero                         *hero
+	// figure is what others see of what the character wears, since the tick
+	// figured, and ownFigure what it is now, for what was carried as dressed.
+	figure, ownFigure *items.Figure
+	figured           uint32
+	dressed           *items.Carried
 	// slow is how slow the character is now, and slower has what is ahead.
 	slow   int
 	slower []slowness
@@ -93,7 +102,10 @@ type character struct {
 	seesFights bool
 	// seesTalks: the page can show a talk and the journal.
 	seesTalks bool
-	own       ownTold
+	// seesFigures: the page can show what others wear, and what is the matter
+	// with them.
+	seesFigures bool
+	own         ownTold
 
 	// piles are those that the player sees, of all if allPiles is set, and of
 	// those that have changed otherwise. They were looked at from pilesFrom, with

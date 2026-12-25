@@ -28,6 +28,8 @@ type View struct {
 	BagPercent              int64 // 0 is no bag
 	BagOnlyFor, BagUsedFor  Group
 	Copper                  int64 // for money that nobody has
+	// Dyes are the names of its dyes, by the number of the colour.
+	Dyes [mostDyes]string
 }
 
 // View says what a player may know of a stack. Of one that is not identified
@@ -41,7 +43,7 @@ func (stack *Stack) View() View {
 	view := View{
 		Count: stack.Count, Name: shown.name, Plural: shown.plural, GivenName: kind.givenName, Group: kind.group, Image: shown.image, Animation: shown.animation,
 		Grams: stack.Grams(), Worn: stack.Slot, Fits: kind.slot, Use: kind.use, IsIdentified: kind.isIdentified, IsLit: stack.Slot == Light,
-		CannotBeDropped: stack.CannotDrop(), IsUnusable: kind.isUnusable, BagPercent: shown.bagPercent, BagOnlyFor: shown.bagOnlyFor, BagUsedFor: stack.BagFor,
+		CannotBeDropped: stack.CannotDrop(), IsUnusable: kind.isUnusable, BagPercent: shown.bagPercent, BagOnlyFor: shown.bagOnlyFor, BagUsedFor: stack.BagFor, Dyes: kind.dyes,
 	}
 	if kind.isIdentified {
 		view.Name, view.Plural = kind.fullName(), kind.fullPlural()

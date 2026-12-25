@@ -5,6 +5,7 @@ import (
 
 	playv1alpha1 "github.com/atrinik/protocol/gen/go/atrinik/play/v1alpha1"
 	"github.com/atrinik/server/internal/game"
+	"github.com/atrinik/server/internal/items"
 	"github.com/atrinik/server/internal/world"
 	"github.com/seraphinastudios/tilewright-world/go/walk"
 )
@@ -142,7 +143,8 @@ func sight(tick uint32, sight *game.Sight, places *world.World) *playv1alpha1.Si
 	if own := sight.Own; own != nil && own.New {
 		message.Things = []*playv1alpha1.Thing{{
 			Id: own.ID, Kind: playv1alpha1.Thing_KIND_PLAYER, Position: position(own.Position), Facing: uint32(own.Facing),
-			Name: own.Name, Image: places.Look(own.Look).Image, Animation: places.Look(own.Look).Animation}}
+			Name: own.Name, Image: places.Look(own.Look).Image, Animation: places.Look(own.Look).Animation,
+			Figure: figure(own.Figure), Conditions: conditions(own.Conditions)}}
 	} else if own != nil {
 		message.Moved = []*playv1alpha1.Moved{{Id: own.ID, Position: position(own.Position), Facing: uint32(own.Facing)}}
 	}
@@ -152,7 +154,8 @@ func sight(tick uint32, sight *game.Sight, places *world.World) *playv1alpha1.Si
 		thing := &playv1alpha1.Thing{
 			Id: other.ID, Kind: playv1alpha1.Thing_KIND_CREATURE, Position: point(other.Position), Facing: uint32(other.Facing),
 			Name: look.Name, Image: look.Image, Animation: look.Animation,
-			HealthPercent: uint32(other.Health), Danger: playv1alpha1.Thing_Danger(other.Danger), CanBeAttacked: other.CanBeAttacked, CanTalk: other.CanTalk}
+			HealthPercent: uint32(other.Health), Danger: playv1alpha1.Thing_Danger(other.Danger), CanBeAttacked: other.CanBeAttacked, CanTalk: other.CanTalk,
+			Figure: figure(other.Figure), Conditions: conditions(other.Conditions)}
 		if other.IsPlayer {
 			thing.Kind, thing.Name = playv1alpha1.Thing_KIND_PLAYER, other.Name
 		}
@@ -169,6 +172,12 @@ func sight(tick uint32, sight *game.Sight, places *world.World) *playv1alpha1.Si
 	for _, one := range sight.Health {
 		message.Health = append(message.Health, &playv1alpha1.Health{Id: one.ID, Percent: uint32(one.Percent)})
 	}
+	for _, one := range sight.Figures {
+		message.Figures = append(message.Figures, &playv1alpha1.NewFigure{Id: one.ID, Figure: figure(one.Figure)})
+	}
+	for _, one := range sight.Conditions {
+		message.Conditions = append(message.Conditions, &playv1alpha1.NewConditions{Id: one.ID, Conditions: conditions(one.Conditions)})
+	}
 	if speed := sight.Speed; speed != nil {
 		message.Speed = &playv1alpha1.SpeedChange{FromStep: speed.From, Speed: speed.Speed}
 	}
@@ -184,6 +193,34 @@ func sight(tick uint32, sight *game.Sight, places *world.World) *playv1alpha1.Si
 		message.Tiles = append(message.Tiles, tile)
 	}
 	return message
+}
+
+// figure returns nil for whoever has none, or for a page that does not know
+// about them. One without parts is something else.
+func figure(figure *items.Figure) *playv1alpha1.Figure {
+	if figure == nil {
+		return nil
+	}
+	message := &playv1alpha1.Figure{Parts: make([]*playv1alpha1.FigurePart, len(figure.Parts))}
+	for index := range figure.Parts {
+		part := &figure.Parts[index]
+		told := &playv1alpha1.FigurePart{Slot: playv1alpha1.Slot(part.Slot), Name: part.Name, Magic: playv1alpha1.FigurePart_Magic(part.Glow)}
+		for _, colour := range part.Colours[:part.Count] {
+			told.Colours = append(told.Colours, uint32(colour))
+		}
+		message.Parts[index] = told
+	}
+	return message
+}
+
+func conditions(all game.Conditions) []playv1alpha1.Condition {
+	var told []playv1alpha1.Condition
+	for number := playv1alpha1.Condition(1); all>>number != 0; number++ {
+		if all>>number&1 != 0 {
+			told = append(told, number)
+		}
+	}
+	return told
 }
 
 func directions(steps *playv1alpha1.Steps) []game.Direction {

@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 
 	"github.com/atrinik/server/internal/fight"
+	"github.com/atrinik/server/internal/items"
 	"github.com/atrinik/server/internal/world"
 	"github.com/seraphinastudios/tilewright-world/go/sight"
 	"github.com/seraphinastudios/tilewright-world/go/walk"
@@ -50,6 +51,9 @@ type Newcomer struct {
 	CanBeAttacked bool
 	// CanTalk: it says something, at least sometimes.
 	CanTalk bool
+	// Figure is nil for creatures, and if the page does not know about it.
+	Figure     *items.Figure
+	Conditions Conditions
 }
 
 // Point is a position on the plane that the player is on.
@@ -66,6 +70,11 @@ type other struct {
 	names   uint32 // that of the character when its name was told
 	health  uint8  // as it was told
 	danger  fight.Danger
+	// conditions and print are as they were told, and waits is the tick since
+	// which a new figure waits.
+	conditions Conditions
+	waits      uint32
+	print      uint64
 }
 
 // area is a part of a plane, on all levels. Whoever is further away than the
@@ -402,7 +411,20 @@ func (game *Game) tellOthers(player *character, update *Update) {
 			known.health, known.danger = one.percent(), game.dangerOf(player, one)
 			told.Health, told.Danger, told.CanBeAttacked = known.health, known.danger, one.isPrey()
 		}
+		if player.seesFigures {
+			told.Figure, told.Conditions = one.figure, one.conditions
+			known.print, known.conditions, known.waits = one.print, one.conditions, 0
+		}
 		return told
+	}
+	// enter tells of somebody new. If there is no room, they follow later.
+	enter := func(one *character) {
+		if one.creature == nil && view.isBehind || !game.hasRoom(player, update, one) {
+			return
+		}
+		view.lastID++
+		view.others = append(view.others, other{character: one, seen: game.tick, newest: one.as(view.lastID)})
+		update.sight().Others = append(update.sight().Others, describe(one, &view.others[len(view.others)-1]))
 	}
 	// known has for everybody in the world, by index, which of view.others
 	// they are, counted from 1.
@@ -415,32 +437,61 @@ func (game *Game) tellOthers(player *character, update *Update) {
 			known[one.index] = int32(index + 1)
 		}
 	}
+	late, waiting := game.late[:0], game.waiting[:0]
 	for _, one := range player.inSight {
-		if index := known[one.index]; index != 0 {
-			known := &view.others[index-1]
-			known.seen = game.tick
-			hasRoom := update.Sight == nil || len(update.Sight.Others) < game.mostOthers
-			isDifferent := known.names != one.names || hasNewLevel && known.danger != game.dangerOf(player, one)
-			switch {
-			case isDifferent && hasRoom:
-				known.newest = one.as(known.newest.ID)
-				update.sight().Others = append(update.sight().Others, describe(one, known))
-			case isDifferent && hasNewLevel:
-				view.level = 0 // The rest follows in the next tick.
-			case player.seesFights && known.health != one.percent() && (update.Sight == nil || len(update.Sight.Health) < game.mostOthers):
-				known.health = one.percent()
-				update.sight().Health = append(update.sight().Health, Health{known.newest.ID, known.health})
+		index := known[one.index]
+		if index == 0 {
+			if one.creature == nil {
+				late = append(late, one)
+			} else {
+				enter(one)
 			}
 			continue
 		}
-		if update.Sight != nil && len(update.Sight.Others) >= game.mostOthers {
-			continue // The rest follows in the next tick.
+		known := &view.others[index-1]
+		known.seen = game.tick
+		isDifferent := known.names != one.names || hasNewLevel && known.danger != game.dangerOf(player, one)
+		if isDifferent && game.hasRoom(player, update, one) {
+			known.newest = one.as(known.newest.ID)
+			update.sight().Others = append(update.sight().Others, describe(one, known))
+			continue
 		}
-		view.lastID++
-		now := one.as(view.lastID)
-		view.others = append(view.others, other{character: one, seen: game.tick, newest: now})
-		update.sight().Others = append(update.sight().Others, describe(one, &view.others[len(view.others)-1]))
+		if isDifferent && hasNewLevel {
+			view.level = 0 // The rest follows in the next tick.
+		}
+		if player.seesFights && known.health != one.percent() && (update.Sight == nil || len(update.Sight.Health) < game.mostOthers) {
+			known.health = one.percent()
+			update.sight().Health = append(update.sight().Health, Health{known.newest.ID, known.health})
+		}
+		if !player.seesFigures {
+			continue
+		}
+		if known.conditions != one.conditions && (update.Sight == nil || len(update.Sight.Conditions) < game.mostOthers) {
+			known.conditions = one.conditions
+			update.sight().Conditions = append(update.sight().Conditions, NewConditions{known.newest.ID, known.conditions})
+		}
+		if known.print == one.print {
+			known.waits = 0
+		} else {
+			if known.waits == 0 {
+				known.waits = game.tick
+			}
+			waiting = view.wait(waiting, int(index-1))
+		}
 	}
+	// Creatures come first, because they can attack.
+	for _, one := range late {
+		enter(one)
+	}
+	for _, index := range waiting {
+		known := &view.others[index]
+		if figure := known.character.figure; !view.isBehind && view.takes(16+figure.Bytes) {
+			known.print, known.waits = figure.Print, 0
+			update.sight().Figures = append(update.sight().Figures, NewFigure{known.newest.ID, figure})
+		}
+	}
+	clear(late)
+	game.late, game.waiting = late[:0], waiting[:0]
 	moved, stay := game.moved[:0], 0
 	for index := range view.others {
 		known := &view.others[index]

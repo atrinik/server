@@ -106,6 +106,10 @@ type Game struct {
 	mostTiles int
 	// mostOthers is how many come, stop or go in one update, each.
 	mostOthers int
+	// waiting are those in sight of a player whose new figures wait, and late
+	// the players who have come into sight. Both are for a single player.
+	waiting []int
+	late    []*character
 	// areas has everybody by where they are, in this tick, players first.
 	areas map[area][]*character
 
@@ -226,6 +230,9 @@ func (game *Game) Tick() {
 	stood := time.Now()
 	game.handle()
 	handled := time.Now()
+	for _, character := range game.everybody {
+		game.contain(character, game.dress)
+	}
 	game.look()
 	for _, character := range game.characters {
 		if character.visit != nil {
@@ -318,6 +325,8 @@ type Entry struct {
 	SeesTalks bool
 	// SeesTrade is about the trade window.
 	SeesTrade bool
+	// SeesFigures is about what others wear, and what is the matter with them.
+	SeesFigures bool
 	// IsMale and IsFemale are for how people speak to the character.
 	IsMale, IsFemale bool
 	// LastStep, Arrivals, Things and Items are the highest numbers that the
@@ -369,6 +378,8 @@ func (game *Game) Enter(entry Entry) *Visit {
 		current.shop, current.shopEnded, current.seesTrade = nil, false, entry.SeesTrade
 		current.seesTalks, current.isMale, current.isFemale = entry.SeesTalks, entry.IsMale, entry.IsFemale
 		current.seesItems, current.knowsSpeed, current.seesFights = entry.SeesItems, entry.KnowsSpeed, entry.SeesFights
+		current.seesFigures = entry.SeesFigures && game.options.World.ItemLooks() != nil
+		current.holding.seesDyes = current.seesFigures
 		current.own = ownTold{}
 		current.hero.target, current.hero.attacks, current.hero.hits, current.hero.busy = nil, false, nil, 0
 		current.hero.isAimless, current.hero.waiting, current.later = false, nil, nil

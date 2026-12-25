@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 
 	"github.com/atrinik/server/internal/character"
 	"github.com/atrinik/server/internal/items"
@@ -64,6 +65,54 @@ func (world *World) Chests() []Chest { return world.chests }
 // Loose are all items that lie on the ground, always in the same order. The
 // caller must not change them.
 func (world *World) Loose() []Loose { return world.loose }
+
+// ItemLooks says what others see of worn items. It is nil in a world that says
+// nothing about it.
+func (world *World) ItemLooks() *items.Looks { return world.itemLooks }
+
+// readItemLooks reads what the pictures of items look like when they are worn.
+func (surveyor *surveyor) readItemLooks() error {
+	for row, err := range surveyor.pack.DefinitionsOfType(surveyor.ctx, "item_looks") {
+		if err != nil {
+			return err
+		}
+		var document struct {
+			Fields struct {
+				Colours []struct {
+					Name   string `json:"name"`
+					Colour string `json:"colour"`
+				} `json:"colours"`
+				Pictures []struct {
+					Picture string           `json:"picture"`
+					Parts   []items.LookPart `json:"parts"`
+				} `json:"pictures"`
+			} `json:"fields"`
+		}
+		if err := json.Unmarshal([]byte(row.Document), &document); err != nil || surveyor.world.itemLooks != nil {
+			return errors.Join(errors.New("what worn items look like cannot be read, or is there twice"), err)
+		}
+		colours := make(map[string]items.Colour)
+		for _, one := range document.Fields.Colours {
+			digits, hasSign := strings.CutPrefix(one.Colour, "#")
+			value, err := strconv.ParseUint(digits, 16, 24)
+			if _, isKnown := colours[one.Name]; err != nil || !hasSign || len(digits) != 6 || isKnown {
+				return errors.New("a colour of worn items is none, or is there twice")
+			}
+			colours[one.Name] = items.ColourIsSet | items.Colour(value)
+		}
+		pictures := make(map[string][]items.LookPart)
+		for _, one := range document.Fields.Pictures {
+			if _, isKnown := pictures[one.Picture]; isKnown {
+				return errors.New("a picture of worn items is there twice")
+			}
+			pictures[one.Picture] = one.Parts
+		}
+		if surveyor.world.itemLooks, err = items.NewLooks(colours, pictures); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // readItems reads the definitions of items, and those of treasure.
 func (surveyor *surveyor) readItems() error {

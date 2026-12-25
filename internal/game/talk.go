@@ -493,6 +493,11 @@ func (game *Game) tellStory(one *character, update *Update) {
 			if speech.Parts[index].Item != nil {
 				one.holding.last++
 				speech.Items[index] = one.holding.last
+				if !one.seesFigures {
+					view := *speech.Parts[index].Item
+					view.Dyes = items.View{}.Dyes
+					speech.Parts[index].Item = &view
+				}
 			}
 		}
 		update.Speech = speech

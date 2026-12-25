@@ -108,6 +108,7 @@ In the world it says where you are, and fetches the pieces of the world around y
   what to do with them, such as `take 8`, `wear 4`, `open 3`, `put 4` and `drop 4`;
 - `foes` to see whom you could fight, `fight` to go for the nearest until one of you is dead, or `attack 12` and
   `target 0` to do it by hand. `self` says how you are, and `rest` waits until you are well;
+- `seen` to see what the people in sight wear, and who is weak or poisoned;
 - `people` to see who can be talked to, `talk 12` to begin, `answer 1` to give an answer, `bye` to end it, and `journal` for
   your quests;
 - `offers` to see what a trader has once a talk has opened the window, `buy 3 2` for two of offer 3, `sell 14 5` for five of your item 14, and
@@ -261,6 +262,22 @@ design](decisions/0007-play-one-area.md#items) says why they are so.
 - **`atrinik_dropped_items`** and **`atrinik_unknown_items_total`** count them, and
   **`atrinik_limits_reached_total`** has `item-requests` and `dropped-items`.
 
+### What others see
+
+If the world says what items look like, pages with `FEATURE_FIGURES` are told what everybody in sight wears and what is the matter with
+them. [The design](decisions/0007-play-one-area.md#what-others-see) says why, and
+[`internal/items/figure.go`](internal/items/figure.go) decides what shows.
+
+- **A figure** has the slot, the picture, the colours and the kind of magic of each worn item. Its name, quality, condition, curse and the strength
+  of its magic never show. The magic shows on items that are not identified, too.
+- **Conditions** are weakness after death and poison so far, also those of creatures.
+- **The world** has all of it in one definition of the type `item_looks`. In a world without it the feature is not offered.
+- **Figures of others** change at most once a second, and a player gets at most 8 of these a tick. Newcomers, items on the ground and
+  figures share 32 KiB in an update. For a connection that has fallen behind by 64 KiB only creatures and conditions still come at once.
+- **Dyes** are the fields `dye.1` to `dye.4` of an item, with the names of the world. Nothing makes them yet. A dyed item never pays for a barter.
+
+`ATRINIK_TEST_PACK=world.twpack go test ./internal/world -run FiguresSay -v` checks for every item of a world that its figure gives nothing away.
+
 ### Fights
 
 [`internal/fight`](internal/fight) has the rules, and the world has the values. [The
@@ -338,13 +355,16 @@ go run ./cmd/play-load -pack world.twpack -fights
 go run ./cmd/play-load -pack world.twpack -talks
 go run ./cmd/play-load -pack world.twpack -trades
 go run ./cmd/play-load -pack world.twpack -shots
+go run ./cmd/play-load -pack world.twpack -crowd -gear
+go run ./cmd/play-load -pack world.twpack -crowd -dress
 ```
 
 The first runs a server on this computer with 500 simulated players, who connect like browsers
 and walk for a minute. It prints how long the ticks and the saves took, what each player was sent, how much
 memory was in use, and how many connections were lost. With `-crowd` all of them walk on a single
 spot, where everybody sees everybody. With `-items` everybody also takes or drops something twice a second, and with `-fights` everybody
-stands where creatures appear around the start, and attacks the nearest one. With `-talks` one in five stands beside somebody and talks without a pause, while the others walk. `-trades` does the same with traders, where they also buy and sell. With `-shots` everybody stands where creatures appear, and half of them shoot with bows and half cast magic bullet. `-players`, `-time` and `-cpuprofile` change or explain the
+stands where creatures appear around the start, and attacks the nearest one. With `-talks` one in five stands beside somebody and talks without a pause, while the others walk. `-trades` does the same with traders, where they also buy and sell. With `-shots` everybody stands where creatures appear, and half of them shoot with bows and half cast magic bullet. With `-gear` everybody wears something everywhere and sees
+what the others wear, and with `-dress` everybody also puts something on or takes it off twice a second. Both need a world that says what items look like. `-players`, `-time` and `-cpuprofile` change or explain the
 result, and `-state` names a folder on the disk that should be measured. Nothing else heavy should run meanwhile.
 
 `ATRINIK_TEST_PACK=world.twpack go test ./internal/game -run '^$' -bench Tick -benchtime 300x`
