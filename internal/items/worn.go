@@ -128,10 +128,10 @@ const nutritionForHealth = 50
 
 func (kind *Kind) meal() Meal {
 	meal := Meal{Health: kind.fields.Thousandths("food.health_restored"), Mana: kind.fields.Thousandths("food.mana_restored")}
+	meal.Health += max(kind.fields.Thousandths("food.nutrition"), 0) / nutritionForHealth
 	if kind.isCursed || kind.isDamned {
 		meal.Health, meal.Mana = -meal.Health, -meal.Mana
 	}
-	meal.Health += max(kind.fields.Thousandths("food.nutrition"), 0) / nutritionForHealth
 	return meal
 }
 

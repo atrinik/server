@@ -5,6 +5,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	crand "crypto/rand"
 	"encoding/binary"
@@ -80,7 +81,7 @@ func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) erro
 	flags.DurationVar(&settings.time, "time", time.Minute, "how long to measure")
 	flags.BoolVar(&settings.crowd, "crowd", false, "everybody stays on one spot, and walks there")
 	flags.BoolVar(&settings.items, "items", false, "everybody also takes and drops something twice a second")
-	flags.BoolVar(&settings.fights, "fights", false, "everybody also attacks the nearest creature")
+	flags.BoolVar(&settings.fights, "fights", false, "everybody stays beside a place where creatures appear, and attacks the nearest one")
 	flags.StringVar(&settings.profile, "cpuprofile", "", "write what the server spends its time on to a `file` for go tool pprof")
 	flags.StringVar(&settings.state, "state", "", "`folder` on the disk to save to, for a while (default: that for temporary files)")
 	flags.StringVar(&settings.connect, "connect", "", "only for play-load itself: be the players of this server")
@@ -352,13 +353,21 @@ func spread(running *game.Game, places *world.World, settings settings) error {
 	skills := &character.Skills{List: []character.Skill{{Name: "skill_unarmed", Experience: strongExperience}}}
 	look := places.PlayerLook("")
 	visits, walkers := make([]*game.Visit, settings.players), make([]walker, settings.players)
+	var dens []world.Position
+	if settings.fights {
+		dens = nearestDens(places)
+	}
 	for index := range visits {
+		state := &character.State{Skills: skills}
+		if len(dens) > 0 {
+			state.Self = &character.Self{At: character.Place(dens[index%len(dens)])}
+		}
 		// Every connection has a seat with a higher number, and takes over.
-		visits[index] = running.Enter(game.Entry{ID: session.Character(index + 1), State: &character.State{Skills: skills}, Fighter: look.Fighter, Look: look.Look, Strength: look.Strength, StartingItems: look.StartingItems})
-		walkers[index].crowd = settings.crowd
+		visits[index] = running.Enter(game.Entry{ID: session.Character(index + 1), State: state, Fighter: look.Fighter, Look: look.Look, Strength: look.Strength, StartingItems: look.StartingItems})
+		walkers[index].crowd = settings.crowd || settings.fights
 	}
 	ticks := spreadTicks
-	if settings.crowd {
+	if settings.crowd || settings.fights {
 		ticks = 1
 	}
 	for tick := range ticks {
@@ -371,6 +380,25 @@ func spread(running *game.Game, places *world.World, settings settings) error {
 		running.Tick()
 	}
 	return nil
+}
+
+// nearestDens returns the places near the start where creatures appear that can
+// be attacked: as many as the players can fill with some company.
+func nearestDens(places *world.World) []world.Position {
+	const mostDens = 100
+	startX, startY := places.Start().Tile()
+	away := func(at world.Position) int64 {
+		x, y := at.Tile()
+		return int64(x-startX)*int64(x-startX) + int64(y-startY)*int64(y-startY)
+	}
+	var found []world.Position
+	for _, spawn := range places.Spawns() {
+		if spawn.At.Plane == places.Start().Plane && slices.ContainsFunc(spawn.Creatures, func(creature world.Creature) bool { return creature.Fighter != nil }) {
+			found = append(found, spawn.At)
+		}
+	}
+	slices.SortStableFunc(found, func(one, two world.Position) int { return cmp.Compare(away(one), away(two)) })
+	return found[:min(len(found), mostDens)]
 }
 
 // walker decides where somebody goes.

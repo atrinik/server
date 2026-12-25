@@ -432,7 +432,7 @@ func (game *Game) hunt(one *character) {
 		}
 	}
 	creature.inReach = isSeen && isWithin(one.at, creature.last, reach)
-	if creature.inReach || len(creature.shares) == 0 {
+	if creature.inReach || len(creature.shares) == 0 || game.canStrike(one, creature.target) {
 		creature.noWay = 0
 	} else {
 		creature.noWay++

@@ -1023,3 +1023,92 @@ func TestManyFight(t *testing.T) {
 	}
 	t.Log(won, "won,", lost, "lost")
 }
+
+func TestDyingAgainRenewsTheWeakness(t *testing.T) {
+	t.Parallel()
+	game := newArena(t)
+	hero := fightWith(t, game, 1, arena, nil)
+	die := func() { game.contain(hero.me(), func(one *character) { game.die(one, nil) }) }
+	die()
+	hero.tick()
+	delete(hero.effects, Weakness)
+	for range 100 * ticksPerSecond {
+		hero.tick()
+	}
+	if len(hero.effects) != 0 {
+		t.Fatal("told that time passes")
+	}
+	die()
+	if hero.tick(); hero.effects[Weakness].Seconds != 300 {
+		t.Errorf("%+v", hero.effects)
+	}
+}
+
+// One that stands still fights whom it can strike, though it comes no closer.
+func TestWhoeverStandsStillKeepsFighting(t *testing.T) {
+	t.Parallel()
+	game := newArena(t, spawnAt(beside(1, 0), kindOf(t, "big rat")))
+	hero := fightWith(t, game, 1, arena, nil)
+	hero.tick()
+	rat := game.creature(0)
+	rat.creature.kind = &world.Creature{Weight: 1, StandsStill: true, Notices: 4, Fighter: rat.creature.kind.Fighter}
+	hero.me().at = walk.Position{X: rat.at.X + 13*unit/10, Y: rat.at.Y}
+	rat.fighter.MaxHealth, rat.fighter.health = 1e9, 1e9
+	hero.me().fighter.MaxHealth, hero.me().fighter.health = 1e9, 1e9
+	hero.attack()
+	hero.until("is hurt", 400, func() bool { return rat.fighter.health < rat.fighter.MaxHealth })
+	for range 3 * noWayTicks {
+		if hero.tick(); rat.creature.mood != hunting || rat.fighter.health == rat.fighter.MaxHealth {
+			t.Fatal("gave up")
+		}
+	}
+}
+
+// Somebody whom creatures do not strike does not keep them busy for others.
+func TestNobodyIsADecoy(t *testing.T) {
+	t.Parallel()
+	game := newArena(t, spawnAt(beside(1, 0), kindOf(t, "big rat")))
+	decoy := &carrier{T: t, game: game, id: 1}
+	decoy.enter(&saved.State{Items: &saved.Items{}, Self: &saved.Self{At: saved.Place{Plane: arena.plane, X: int32(arena.x * unit), Y: int32(arena.y * unit)}}})
+	rat := game.creature(0)
+	for range 100 {
+		game.Tick()
+		decoy.hear()
+	}
+	if rat.creature.target != decoy.me() {
+		t.Fatal("does not follow")
+	}
+	hero := fightWith(t, game, 2, beside(1, 1), nil)
+	rat.fighter.MaxHealth, rat.fighter.health = 1e9, 1e9
+	hero.attack()
+	hero.until("is struck", 600, func() bool { return hero.me().hero.hasFought && rat.creature.target == hero.me() && rat.struck > 0 })
+}
+
+// Another page is no way out of a fight.
+func TestChangingThePageInAFight(t *testing.T) {
+	t.Parallel()
+	game := newArena(t, spawnAt(beside(1, 0), kindOf(t, "big rat")))
+	hero := fightWith(t, game, 1, arena, nil)
+	hero.until("is struck", 200, func() bool { return hero.target.ID != 0 })
+	fought := hero.me().hero.fought
+	page := &carrier{T: t, game: game, id: 1}
+	page.visit = game.Enter(Entry{ID: 1, Seat: 2, Strength: 4, SeesItems: true, KnowsSpeed: true})
+	page.things, page.carried, page.contents = map[uint32]Thing{}, map[uint32]ItemState{}, map[uint32]ItemState{}
+	channel := game.WaitToLeave(1)
+	game.Tick()
+	page.hear()
+	if wait := <-channel; wait != leaveTicks*TickTime {
+		t.Error("may leave after", wait)
+	}
+	rat, last := game.creature(0), uint32(0)
+	for range 2 * dangerTicks {
+		game.Tick()
+		page.hear()
+		if rat.struck > fought {
+			last = rat.struck
+		}
+	}
+	if last == 0 || last >= fought+dangerTicks {
+		t.Errorf("struck last at %d after a fight at %d", last, fought)
+	}
+}

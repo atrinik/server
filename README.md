@@ -289,7 +289,8 @@ go run ./cmd/play-load -pack world.twpack -fights
 The first runs a server on this computer with 500 simulated players, who connect like browsers
 and walk for a minute. It prints how long the ticks and the saves took, what each player was sent, how much
 memory was in use, and how many connections were lost. With `-crowd` all of them walk on a single
-spot, where everybody sees everybody. With `-items` everybody also takes or drops something twice a second, and with `-fights` everybody attacks the nearest creature. `-players`, `-time` and `-cpuprofile` change or explain the
+spot, where everybody sees everybody. With `-items` everybody also takes or drops something twice a second, and with `-fights` everybody
+stands where creatures appear around the start, and attacks the nearest one. `-players`, `-time` and `-cpuprofile` change or explain the
 result, and `-state` names a folder on the disk that should be measured. Nothing else heavy should run meanwhile.
 
 `ATRINIK_TEST_PACK=world.twpack go test ./internal/game -run '^$' -bench Tick -benchtime 300x`

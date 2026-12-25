@@ -114,7 +114,7 @@ func playOne(ctx context.Context, settings settings, number int) error {
 // walk makes a step 20 times a second, and sends the last five each time.
 func walk(ctx context.Context, socket *websocket.Conn, settings settings, number int) error {
 	random := rand.New(rand.NewPCG(3, uint64(number)))
-	walker := walker{crowd: settings.crowd}
+	walker := walker{crowd: settings.crowd || settings.fights}
 	ticker := time.NewTicker(game.TickTime)
 	defer ticker.Stop()
 	var steps []*playv1alpha1.Step

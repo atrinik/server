@@ -197,6 +197,9 @@ func (one *character) giveUp() {
 func (game *Game) fights() {
 	isSecond := game.tick%ticksPerSecond == 0
 	for _, one := range game.characters {
+		game.contain(one, game.noteTile) // They have walked since it was noted.
+	}
+	for _, one := range game.characters {
 		game.contain(one, game.takeHurts)
 		if isSecond {
 			game.contain(one, game.passSecond)
@@ -248,12 +251,20 @@ func (game *Game) strikeTarget(one *character) {
 func (game *Game) strikePlayer(one *character) {
 	creature := one.creature
 	target := creature.target
-	if creature.mood != hunting || target == nil || !target.seesFights || one.fighter.Damage <= 0 || game.tick < one.fighter.ready || !game.canStrike(one, target) {
+	if creature.mood != hunting || target == nil || !game.canBeStruck(target) || one.fighter.Damage <= 0 || game.tick < one.fighter.ready || !game.canStrike(one, target) {
 		return
 	}
 	one.fighter.ready, one.struck = game.tick+inTicks(one.fighter.Delay), game.tick
 	one.turnTo(target.at)
 	game.strike(one, target, fight.Strike(&one.fighter.Body, &target.fighter.Body, creature.den.random), "")
+}
+
+// canBeStruck says whether creatures strike a player: not if the page shows no
+// fights. But whoever changes to such a page in a fight does not get out of it.
+func (game *Game) canBeStruck(one *character) bool { return one.seesFights || game.isInFight(one) }
+
+func (game *Game) isInFight(one *character) bool {
+	return one.hero.hasFought && game.tick-one.hero.fought < dangerTicks
 }
 
 func (hero *hero) isFighting(tick uint32) { hero.fought, hero.hasFought = tick, true }
@@ -276,7 +287,9 @@ func (game *Game) strike(one, target *character, blow fight.Blow, skill string) 
 	if target.hero == nil {
 		target.provoke(game, one)
 	} else {
-		target.hero.isFighting(game.tick)
+		if target.seesFights {
+			target.hero.isFighting(game.tick)
+		}
 		if target.hero.target == nil && target.view.finds(one) != 0 {
 			target.hero.target = one
 		}
@@ -297,10 +310,10 @@ func (one *character) changeState() {
 }
 
 // provoke makes a creature go for whoever attacks it, unless it is after
-// somebody whom it sees.
+// somebody whom it sees and can strike.
 func (one *character) provoke(game *Game, by *character) {
 	creature := one.creature
-	if creature.mood == returning || creature.mood == hunting && game.sees(one, creature.target) {
+	if creature.mood == returning || creature.mood == hunting && game.canBeStruck(creature.target) && game.sees(one, creature.target) {
 		return
 	}
 	one.calmDown()
@@ -638,7 +651,7 @@ func (game *Game) WaitToLeave(id session.Character) <-chan time.Duration {
 	wait := make(chan time.Duration, 1)
 	game.later(func() {
 		one := game.find(id)
-		if one != nil && one.seesFights && one.hero.hasFought && game.tick-one.hero.fought < dangerTicks {
+		if one != nil && game.isInFight(one) {
 			wait <- cmp.Or(game.options.LeaveAfterFight, leaveTicks*TickTime)
 		} else {
 			wait <- 0

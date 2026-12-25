@@ -102,7 +102,7 @@ type ownTold struct {
 type effectTold struct {
 	id   uint32
 	each int64
-	left int
+	ends int64 // the tick, to within a second
 }
 
 func points(value int64) uint32 { return uint32((max(value, 0) + fight.Whole - 1) / fight.Whole) }
@@ -254,9 +254,11 @@ func (game *Game) tellOwn(character *character, update *Update) {
 func (game *Game) tellEffects(character *character, own *OwnState) {
 	hero, poison, told := character.hero, &character.fighter.poison, &character.own
 	look := game.options.World.PoisonLook()
-	for kind, now := range [effectKinds]effectTold{Weakness: {left: hero.weak}, Poisoned: {left: poison.left * ticksPerSecond, each: poison.each}} {
+	lasts := [effectKinds]int{Weakness: hero.weak, Poisoned: poison.left * ticksPerSecond}
+	for kind, now := range [effectKinds]effectTold{Weakness: {}, Poisoned: {each: poison.each}} {
+		left := lasts[kind]
 		before := &told.effects[kind]
-		if now.left == 0 {
+		if left == 0 {
 			if before.id != 0 {
 				own.Gone = append(own.Gone, before.id)
 				*before = effectTold{}
@@ -264,8 +266,8 @@ func (game *Game) tellEffects(character *character, own *OwnState) {
 			continue
 		}
 		// That time passes is known without a word.
-		if before.id != 0 && now.each == before.each && now.left <= before.left {
-			before.left = now.left
+		now.ends = int64(game.tick) + int64(left)
+		if before.id != 0 && now.each == before.each && now.ends <= before.ends+ticksPerSecond {
 			continue
 		}
 		if now.id = before.id; now.id == 0 {
@@ -273,7 +275,7 @@ func (game *Game) tellEffects(character *character, own *OwnState) {
 			now.id = told.last
 		}
 		*before = now
-		state := EffectState{ID: now.id, Kind: EffectKind(kind), Seconds: uint32((now.left + ticksPerSecond - 1) / ticksPerSecond)}
+		state := EffectState{ID: now.id, Kind: EffectKind(kind), Seconds: uint32((left + ticksPerSecond - 1) / ticksPerSecond)}
 		if state.Kind == Weakness {
 			state.Name, state.Description = "weakness", "You have died a short while ago. You have a fifth less health and do a fifth less damage."
 		} else {

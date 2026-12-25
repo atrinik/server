@@ -42,7 +42,7 @@ func testCatalog(t testing.TB) *Catalog {
 		add(name, "", Fields{"kind": "money", "name": name, "plural_name": name + "s", "image": name, "price": worth, "weight_kg": 0.01})
 	}
 	add("stone", "", plain("misc", "materials", 1, nil))
-	add("apple", "", plain("food", "food", 0.1, Fields{"price": 3.0}))
+	add("apple", "", plain("food", "food", 0.1, Fields{"price": 3.0, "food.nutrition": 100.0}))
 	add("sword", "", plain("weapon", "weapons", 2, Fields{"is_identified": false, "price": 100.0, "material": "steel", "weapon.damage": 7.0, "text": "Old."}))
 	add("axe", "", plain("weapon", "weapons", 3, Fields{"weapon.is_two_handed": true}))
 	add("arrow", "", plain("ammunition", "weapons", 0.05, nil))
@@ -671,5 +671,13 @@ func TestLongNamesAreCut(t *testing.T) {
 	}
 	if len(view.Name) != MostNameBytes {
 		t.Fatal(view.Name)
+	}
+}
+
+func TestCursedFoodHurts(t *testing.T) {
+	bearer := newBearer(t)
+	apple, cursed := bearer.Catalog.Item("apple", nil).meal(), bearer.Catalog.Item("apple", character.Fields{"is_cursed": true}).meal()
+	if apple.Health <= 0 || cursed.Health != -apple.Health || cursed.Mana != -apple.Mana {
+		t.Error(apple, cursed)
 	}
 }
