@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/atrinik/server/internal/items"
+	"github.com/atrinik/server/internal/session"
 	"github.com/atrinik/server/internal/world"
 	"github.com/seraphinastudios/tilewright-world/go/walk"
 )
@@ -45,9 +46,21 @@ type pile struct {
 	random *rand.Rand
 	// isFilled: it has got its treasure. It is as new again in the tick renews,
 	// or never if that is 0.
-	isFilled, isTrapped bool
-	renews              uint32
+	isFilled bool
+	renews   uint32
+	// trap is one that has not gone off, by its definition.
+	trap      string
+	trapLevel int64
+
+	// A corpse of a creature is there until vanishesAt, and only for its owners
+	// until opensAt. It is 0 for anything else. Nil owners are everybody.
+	owners              []session.Character
+	opensAt, vanishesAt uint32
+	isRemoved           bool
 }
+
+// isGone says whether there is nothing any more.
+func (pile *pile) isGone() bool { return pile.isRemoved || pile.chest == nil && len(pile.stacks) == 0 }
 
 // lying is a stack in a pile.
 type lying struct {
@@ -96,6 +109,10 @@ type piles struct {
 	// never more than mostDropped: then the oldest vanish early.
 	dropped, mostDropped int
 	early                int // in this tick
+	// corpses are those of creatures, the oldest first. So many of them are
+	// open for everybody.
+	corpses []*pile
+	opened  int
 }
 
 func (game *Game) furnish() {
@@ -164,13 +181,23 @@ func (game *Game) note(pile *pile) {
 	}
 	if len(pile.stacks) == 0 {
 		delete(game.piles.heaps, heapPlace{pile.plane, pile.level, pile.tile})
-		near := pile.area()
-		if left := slices.DeleteFunc(game.piles.near[near], pileIs(pile)); len(left) > 0 {
-			game.piles.near[near] = left
-		} else {
-			delete(game.piles.near, near)
-		}
+		game.forget(pile)
 	}
+	game.show(pile)
+}
+
+// forget takes a pile out of the world.
+func (game *Game) forget(pile *pile) {
+	near := pile.area()
+	if left := slices.DeleteFunc(game.piles.near[near], pileIs(pile)); len(left) > 0 {
+		game.piles.near[near] = left
+	} else {
+		delete(game.piles.near, near)
+	}
+}
+
+// show lets those who see a pile look at it again.
+func (game *Game) show(pile *pile) {
 	if pile.noted != game.tick || len(game.piles.changed) == 0 {
 		pile.noted = game.tick
 		game.piles.changed = append(game.piles.changed, pile)
@@ -256,19 +283,19 @@ func (game *Game) tidy() {
 // fill makes what is in a chest, if it has nothing yet or it is time for
 // something new. While somebody looks into it, it stays as it is.
 func (game *Game) fill(chest *pile) {
-	if chest.isFilled && (chest.renews == 0 || game.tick < chest.renews || slices.ContainsFunc(game.characters, func(one *character) bool {
+	if chest.isFilled && (chest.vanishesAt != 0 || chest.renews == 0 || game.tick < chest.renews || slices.ContainsFunc(game.characters, func(one *character) bool {
 		return one.view.open != nil && one.view.open.pile == chest
 	})) {
 		return
 	}
-	chest.isFilled, chest.isTrapped, chest.stacks = true, false, nil
+	chest.isFilled, chest.trap, chest.stacks = true, "", nil
 	for _, one := range chest.chest.Holds {
 		game.layAs(chest, one.Item, one.Count, one.IsFixed)
 	}
 	for _, treasure := range chest.chest.Treasures {
 		for _, found := range game.options.World.Items().Roll(treasure.List, treasure.Level, chest.random) {
 			if found.Trap != "" {
-				chest.isTrapped = true
+				chest.trap, chest.trapLevel = found.Trap, treasure.Level
 			} else {
 				game.layAs(chest, found.Item, found.Count, treasure.IsFixed)
 			}
@@ -330,7 +357,7 @@ func (game *Game) glancePiles(grid **sightGrid, one *character) {
 		len(one.found) != one.view.pilesRooms; !one.allPiles {
 		for _, pile := range game.piles.changed {
 			at := pile.area()
-			if len(pile.stacks) > 0 && at.plane == near.plane && max(at.x-near.x, near.x-at.x, at.y-near.y, near.y-at.y) <= 1 && game.isInView(sight, one, pile) {
+			if !pile.isGone() && at.plane == near.plane && max(at.x-near.x, near.x-at.x, at.y-near.y, near.y-at.y) <= 1 && game.isInView(sight, one, pile) {
 				one.piles = append(one.piles, pile)
 			}
 		}
@@ -371,6 +398,8 @@ type Thing struct {
 	Name, Image, Animation string
 	// Count is how many there are, and Others how many stacks lie below them.
 	Count, Others uint32
+	// Opens: the player may try to open it.
+	Opens bool
 }
 
 // shownPile is what a player was told of a pile.
@@ -380,6 +409,7 @@ type shownPile struct {
 	key    uint64 // of the stack on top
 	count  int64
 	others int
+	opens  bool
 }
 
 // tellPiles tells of chests and items that come into sight, change and go.
@@ -396,14 +426,14 @@ func (game *Game) tellPiles(character *character, update *Update) {
 	enters := func(pile *pile) shownPile {
 		view.lastID++
 		one := shownPile{pile: pile, id: view.lastID}
-		one.look()
+		one.look(character)
 		update.sight().Things = append(update.sight().Things, one.thing())
 		return one
 	}
 	// check says whether what was told is still so, and tells what is not.
 	check := func(one *shownPile) {
 		now := *one
-		if now.look(); now == *one {
+		if now.look(character); now == *one {
 			return
 		}
 		if !hasRoom() {
@@ -422,7 +452,7 @@ func (game *Game) tellPiles(character *character, update *Update) {
 		for _, pile := range game.piles.changed {
 			index, isKnown := view.findPile(pile)
 			switch isSeen := slices.Contains(character.piles, pile); {
-			case isKnown && len(pile.stacks) == 0:
+			case isKnown && pile.isGone():
 				if !hasRoom() {
 					view.morePiles = true
 					continue
@@ -470,7 +500,8 @@ func (view *view) findPile(pile *pile) (int, bool) {
 }
 
 // look notes what there is to see now.
-func (one *shownPile) look() {
+func (one *shownPile) look(character *character) {
+	one.opens = one.pile.mayOpen(character)
 	if one.pile.chest != nil || len(one.pile.stacks) == 0 {
 		return
 	}
@@ -480,7 +511,7 @@ func (one *shownPile) look() {
 
 func (one *shownPile) thing() Thing {
 	pile := one.pile
-	thing := Thing{ID: one.id, Position: Point{pile.level, int32(pile.at.X), int32(pile.at.Y)}}
+	thing := Thing{ID: one.id, Opens: one.opens, Position: Point{pile.level, int32(pile.at.X), int32(pile.at.Y)}}
 	if chest := pile.chest; chest != nil {
 		thing.Kind, thing.Look, thing.Facing = Chest, chest.Look, chest.Facing
 		if chest.IsCorpse {

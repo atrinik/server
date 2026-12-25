@@ -268,6 +268,8 @@ type surveyor struct {
 	lookIndex   map[Look]uint16
 	// factions says which of them attack players. Nil is one being looked at.
 	factions map[string]*bool
+	// corpses has the look of a corpse by race. The usual one has none.
+	corpses map[string]uint16
 }
 
 type levelZone struct{ plane, zone string }

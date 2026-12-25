@@ -195,7 +195,6 @@ read, light), and look at the details. Reach is 1.5 tiles, with nothing in betwe
 - The limit is 5 kg for each point of strength. Beyond it a character gets slower in ten even
   steps. The browser is told from which step on, so that both walk alike.
 - Items that weigh nothing, quest items and money always go in.
-- Everybody is level 1 until S4, so what needs a higher level cannot be worn yet.
 - An item that is not identified is its plain kind to its owner: no magic, no quality, no text.
   A cursed one can be put on, but not taken off. Only trying that shows the curse.
 - A two-handed weapon and a shield push each other off. A lamp is lit exactly while it is worn as
@@ -210,11 +209,11 @@ read, light), and look at the details. Reach is 1.5 tiles, with nothing in betwe
   taken. In the converted world that is most of what chests hold, above all the books in libraries.
   Reading them there needs a change of the protocol, because only what one carries can be used.
 - A chest whose content depends on an event or quest is locked until S6. A key opens a chest
-  while it is carried, and is kept. A trap goes off once and does nothing until S4.
+  while it is carried, and is kept. A trap goes off once.
 - Quest items, and those that the world lets vanish, are gone when dropped. Nothing can be dropped in a
   secret passage, because it would show where that is, and what the world has there is not shown.
 - At most 500 stacks lie on a tile and 20,000 in the world. Beyond that the oldest go early, which is counted.
-- Food is eaten without effect until S4. Potions and scrolls cannot be used until S7. Locked doors
+- Potions and scrolls cannot be used until S7. Locked doors
   do not open with keys yet.
 - New characters get the starting items of their look, identified and with the clothes on. Characters from before S3 get
   them once.
@@ -366,6 +365,80 @@ priest or using a bed sets the safe place.
 **Spells** cost mana. Magic bullet and cause light wounds fly at up to 12 tiles in a line
 and hit the first enemy; walls stop them. Minor healing heals the caster or a selected
 player. Health and mana come back by themselves.
+
+**As built in S4.** What the text above leaves open:
+
+*Who fights*
+
+- Players can attack a creature if the world's factions make it their enemy and it can be hurt.
+  Townspeople and other players never.
+- A creature gets a level when it appears. If the world gives it a colour, that is a level at random
+  among those which the table of levels gives this colour at its difficulty.
+- It keeps its target while it sees it, and otherwise turns to whoever strikes it. When its target
+  dies, it goes for the nearest of those who have hurt it, or gives up. Nobody can hurt it on its way back.
+- Creatures, traps and bad food do no harm to players whose page cannot show a fight. Nor do such players open
+  corpses that are kept for others. A creature that follows such a player turns to whoever attacks it.
+  Changing to such a page in a fight is no way out: it goes on for 10 seconds, and leaving takes as long as before.
+- Nothing protects those who just came into the world.
+
+*Strikes*
+
+- The chance to hit is that a roll from 1 to 20, or as the world says, plus the attacker's bonus reaches the armor class.
+  A shield blocks at most half of what hits. A weapon made against a race does three quarters more to it.
+- Bare hands do 3 points. A new character of the usual kind has 32 health; each level adds a quarter of that.
+- Worn items count with their real values, also when they are not identified. Then the own state shows
+  what they do: this is trying them out. Those in bad condition help less.
+- All health and mana come back in 2 minutes, sooner with some items. That goes on in a fight.
+- Poison does its harm over 10 seconds. More of it adds to what is left, and starts the time anew.
+- Draining, blinding, confusing, paralyzing and slowing do nothing yet.
+
+*Experience*
+
+- What a creature is worth grows with its level as the table of levels does. Grey ones are worth
+  nothing, and those far above the player only as much as the weakest purple one.
+- It goes to the skill of the weapon. All skills together make the character's level, by the
+  parts that the world gives them. So finding and removing traps count a fifth.
+- Whoever has left the world before the end gets none, but may open the corpse on coming back.
+
+*Death*
+
+- What a creature carries is decided when it appears. What a quest or an event needs is left out until S5.
+  A creature without a picture for its corpse drops its things on the ground.
+- Nothing can be put into such a corpse. Each player is told only whether they themselves may open
+  it, and never who else may.
+- A player loses neither items nor experience.
+- Whoever dies while the server has not yet noticed that the line is broken hears of it only by where they are and by the weakness.
+- A new level and a death are saved early. A crash in a fight takes both sides back to the same moment: what was
+  learnt and taken since is gone together, and the creatures are new.
+
+*Items*
+
+- Food heals a point for each 50 of its nutrition. Nobody gets hungry. Cursed food hurts as much.
+- A trap goes off once, and hurts whoever opened the chest or corpse. Those that would cast a spell do nothing yet.
+- What traps and bad food do comes a tick after the answer to the request, together with all else that hurts in that tick.
+
+*Leaving*
+
+- Whoever struck or was struck at in the last 10 seconds waits 30 seconds, and can go on playing meanwhile. The same
+  holds for entering with another character while the first is in a fight.
+
+*Until S7*, shooting, casting and quick slots are refused.
+
+**Measured** on 2026-12-24 with `cmd/play-load`, 500 players in the converted world, saving on, the server on 7 of 28 processor
+cores. Each kind ran three times for 20 seconds, before and after in turns, while other programs used
+less than 4 cores. The range is over the three runs.
+
+| 500 players | Before S4: half within, 99 of 100 within | Now |
+| --- | --- | --- |
+| Spread out, walking | 3.5–3.7 ms, 6.1–9.3 ms | 3.8–5.1 ms, 6.3–9.8 ms |
+| All in one place (`-crowd`) | 5.9–6.9 ms, 11.1–18.0 ms | 5.9–6.2 ms, 9.2–11.0 ms |
+| Standing where creatures appear, and fighting (`-fights`) | | 3.7–3.8 ms, 4.6–5.3 ms |
+
+- Fighting itself takes 0.1 to 0.3 ms of a tick. In the runs with fights, 47 creatures and 15 players died in 20 seconds each.
+- 99 of 100 ticks stay below 10 ms, except in the crowd. There the server from before S4 missed it as well, though it
+  had kept it when S3 was measured, so the computer was slower this time. The crowd differs so much from run to
+  run that its better numbers now mean nothing.
+- New levels and deaths save early: 14 times in 20 seconds instead of 2. No save took longer than 8.3 ms there, beside the ticks.
 
 ## Talking, trade and quests
 

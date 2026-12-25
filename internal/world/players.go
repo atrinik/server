@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/atrinik/protocol/play"
+	"github.com/atrinik/server/internal/fight"
 )
 
 // usualLook is what characters have that never chose a look.
@@ -23,6 +24,8 @@ type PlayerLook struct {
 	// with what it has.
 	Strength      int64
 	StartingItems string
+	// Fighter is how one without any items fights.
+	Fighter fight.Player
 }
 
 // PlayerLooks are all that a new character can have, by ID. The caller must not
@@ -68,6 +71,13 @@ func (surveyor *surveyor) findPlayers() error {
 		}
 		player := PlayerLook{ID: id, Race: own.text("race"), IsMale: own.flag("is_male"), IsFemale: own.flag("is_female"), Look: number,
 			Strength: int64(own.whole("strength", 1)), StartingItems: own.text("starting_items")}
+		whole := func(name string) int64 { return int64(min(max(own.number(name), -1000), 1000)) }
+		player.Fighter = fight.Player{
+			Attributes: fight.Attributes{Strength: whole("strength"), Dexterity: whole("dexterity"), Constitution: whole("constitution"),
+				Intelligence: whole("intelligence"), Power: whole("power")},
+			Health: max(whole("max_health"), 1), Mana: max(whole("max_mana"), 0), Hit: whole("hit_bonus"), Range: max(whole("hit_range"), 0),
+			Armor: whole("armor_class"), Race: player.Race,
+		}
 		if len(player.Race) > play.MaximumTextBytes {
 			return errors.New("the name of a race is longer than browsers can be told")
 		}

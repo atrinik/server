@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/atrinik/server/internal/fight"
 	"github.com/atrinik/server/internal/world"
 	"github.com/seraphinastudios/tilewright-world/go/sight"
 	"github.com/seraphinastudios/tilewright-world/go/walk"
@@ -42,6 +43,11 @@ type Newcomer struct {
 	Name string
 	// Look is for World.Look.
 	Look uint16
+	// Health is in steps of 5 percent, or 0 for whom nobody can hurt. Danger is
+	// that of a creature for this player.
+	Health        uint8
+	Danger        fight.Danger
+	CanBeAttacked bool
 }
 
 // Point is a position on the plane that the player is on.
@@ -56,6 +62,8 @@ type other struct {
 	newest  Other
 	isLoose bool
 	names   uint32 // that of the character when its name was told
+	health  uint8  // as it was told
+	danger  fight.Danger
 }
 
 // area is a part of a plane, on all levels. Whoever is further away than the
@@ -379,8 +387,20 @@ func onLine(from, to walk.Position, part, parts int64) (at walk.TileXY, isInside
 }
 
 // tellOthers tells who came into sight, moved, and went out of sight.
-func (game *Game) tellOthers(character *character, update *Update) {
-	view := &character.view
+func (game *Game) tellOthers(player *character, update *Update) {
+	view := &player.view
+	hasNewLevel := player.seesFights && view.level != player.fighter.level
+	view.level = player.fighter.level
+	// describe adds what the player may know for a fight.
+	describe := func(one *character, known *other) Newcomer {
+		told := one.newcomer(known.newest)
+		known.names, known.isLoose = one.names, false
+		if player.seesFights {
+			known.health, known.danger = one.percent(), game.dangerOf(player, one)
+			told.Health, told.Danger, told.CanBeAttacked = known.health, known.danger, one.isPrey()
+		}
+		return told
+	}
 	// known has for everybody in the world, by index, which of view.others
 	// they are, counted from 1.
 	known := slices.Grow(game.known[:0], len(game.everybody))[:len(game.everybody)]
@@ -392,13 +412,21 @@ func (game *Game) tellOthers(character *character, update *Update) {
 			known[one.index] = int32(index + 1)
 		}
 	}
-	for _, one := range character.inSight {
+	for _, one := range player.inSight {
 		if index := known[one.index]; index != 0 {
 			known := &view.others[index-1]
 			known.seen = game.tick
-			if known.names != one.names && (update.Sight == nil || len(update.Sight.Others) < game.mostOthers) {
-				known.names, known.newest, known.isLoose = one.names, one.as(known.newest.ID), false
-				update.sight().Others = append(update.sight().Others, one.newcomer(known.newest))
+			hasRoom := update.Sight == nil || len(update.Sight.Others) < game.mostOthers
+			isDifferent := known.names != one.names || hasNewLevel && known.danger != game.dangerOf(player, one)
+			switch {
+			case isDifferent && hasRoom:
+				known.newest = one.as(known.newest.ID)
+				update.sight().Others = append(update.sight().Others, describe(one, known))
+			case isDifferent && hasNewLevel:
+				view.level = 0 // The rest follows in the next tick.
+			case player.seesFights && known.health != one.percent() && (update.Sight == nil || len(update.Sight.Health) < game.mostOthers):
+				known.health = one.percent()
+				update.sight().Health = append(update.sight().Health, Health{known.newest.ID, known.health})
 			}
 			continue
 		}
@@ -407,15 +435,17 @@ func (game *Game) tellOthers(character *character, update *Update) {
 		}
 		view.lastID++
 		now := one.as(view.lastID)
-		view.others = append(view.others, other{character: one, seen: game.tick, newest: now, names: one.names})
-		update.sight().Others = append(update.sight().Others, one.newcomer(now))
+		view.others = append(view.others, other{character: one, seen: game.tick, newest: now})
+		update.sight().Others = append(update.sight().Others, describe(one, &view.others[len(view.others)-1]))
 	}
 	moved, stay := game.moved[:0], 0
 	for index := range view.others {
 		known := &view.others[index]
 		one := known.character
 		if known.seen != game.tick {
-			if game.tick-known.seen > lingerTicks && (update.Sight == nil || len(update.Sight.Gone) < game.mostOthers) {
+			// Whoever dies in sight is gone at once.
+			isDead := one.hasLeft && one.creature != nil && known.seen+1 == game.tick
+			if (isDead || game.tick-known.seen > lingerTicks) && (update.Sight == nil || len(update.Sight.Gone) < game.mostOthers) {
 				update.sight().Gone = append(update.sight().Gone, known.newest.ID)
 				continue
 			}
@@ -438,6 +468,14 @@ func (game *Game) tellOthers(character *character, update *Update) {
 	if len(moved) > 0 {
 		update.Moved = slices.Clone(moved)
 	}
+}
+
+// dangerOf is how dangerous a creature is for a player, if it is one that fights.
+func (game *Game) dangerOf(player, one *character) fight.Danger {
+	if !one.isPrey() {
+		return fight.Grey
+	}
+	return game.options.World.Levels().Danger(player.fighter.level, one.fighter.level)
 }
 
 // as says where the character is, under a number.

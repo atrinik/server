@@ -5,13 +5,14 @@ import (
 	"testing"
 
 	"github.com/atrinik/server/internal/character"
+	"github.com/atrinik/server/internal/fight"
 )
 
 func TestPlayerLooks(t *testing.T) {
 	t.Parallel()
 	world := loadTown(t)
 	looks := world.PlayerLooks()
-	want := []PlayerLook{{ID: "dwarf_female", Race: "dwarf", IsFemale: true, Look: looks[0].Look, Strength: 1}, {ID: "human_male", Race: "human", IsMale: true, Look: looks[1].Look, Strength: 1}}
+	want := []PlayerLook{{ID: "dwarf_female", Race: "dwarf", IsFemale: true, Look: looks[0].Look, Strength: 1, Fighter: fight.Player{Health: 1, Race: "dwarf"}}, {ID: "human_male", Race: "human", IsMale: true, Look: looks[1].Look, Strength: 1, Fighter: fight.Player{Health: 1, Race: "human"}}}
 	if !slices.Equal(looks, want) {
 		t.Fatalf("%+v", looks)
 	}

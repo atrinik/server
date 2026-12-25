@@ -149,7 +149,9 @@ func defaultDescriptors() []Descriptor {
 		{Name: "atrinik_saved_characters_total", Help: "Characters in the transactions that were committed", Unit: "characters", Kind: Counter},
 		{Name: "atrinik_unsaved_seconds", Help: "Age of the oldest change to a character that is not saved", Unit: "seconds", Kind: Gauge},
 		{Name: "atrinik_requests_refused_total", Help: "Requests at the list of characters and about items that were refused", Unit: "requests", Kind: Counter, Labels: map[string][]string{"reason": {"too-many-attempts", "cannot-save", "name-taken", "name-not-allowed", "name-missing", "too-many-characters", "stayed", "gone", "out-of-reach", "too-heavy", "too-many-items",
-			"cannot-drop", "cannot-wear", "level-too-low", "cursed", "no-bag-slot", "not-for-group", "cannot-use", "locked", "trapped", "cannot-put", "not-possible", "other"}}},
+			"cannot-drop", "cannot-wear", "level-too-low", "cursed", "no-bag-slot", "not-for-group", "cannot-use", "locked", "trapped", "cannot-put", "not-possible", "not-yours", "no-target", "wrong-target", "nothing-to-shoot", "other"}}},
+		{Name: "atrinik_fights_total", Help: "Creatures that players have beaten, and characters of players that have died, by the level of who died", Unit: "fights", Kind: Counter,
+			Labels: map[string][]string{"result": {"won", "lost"}, "levels": {"from-1", "from-5", "from-10", "from-20", "from-50"}}},
 		{Name: "atrinik_dropped_items", Help: "Stacks that players have dropped and that lie on the ground", Unit: "stacks", Kind: Gauge},
 		{Name: "atrinik_unknown_items_total", Help: "Stacks of characters that came into the world whose items it does not know. They are kept", Unit: "stacks", Kind: Counter},
 		{Name: "atrinik_plugin_failures_total", Help: "Native extension failures", Unit: "failures", Kind: Counter, Labels: map[string][]string{"kind": {"compiled-content", "native-handler"}}},
@@ -164,7 +166,7 @@ func defaultDescriptors() []Descriptor {
 		{Name: "atrinik_path_searches_total", Help: "Searches for the way of a creature", Unit: "searches", Kind: Counter},
 		{Name: "atrinik_path_places_total", Help: "Places that searches for a way looked at", Unit: "places", Kind: Counter},
 		{Name: "atrinik_path_searches_waited_total", Help: "Times that a search was left for the next tick", Unit: "searches", Kind: Counter},
-		{Name: "atrinik_tick_seconds", Help: "How long a tick of the game and its parts took", Unit: "seconds", Kind: Histogram, Labels: map[string][]string{"part": {"walking", "creatures", "paths", "items", "telling", "saving", "all"}}, Buckets: []float64{0.0001, 0.00025, 0.001, 0.005, 0.01, 0.025, 0.05, 0.1}},
+		{Name: "atrinik_tick_seconds", Help: "How long a tick of the game and its parts took", Unit: "seconds", Kind: Histogram, Labels: map[string][]string{"part": {"walking", "fights", "creatures", "paths", "items", "telling", "saving", "all"}}, Buckets: []float64{0.0001, 0.00025, 0.001, 0.005, 0.01, 0.025, 0.05, 0.1}},
 		{Name: "atrinik_operation_seconds", Help: "Bounded operation duration", Unit: "seconds", Kind: Histogram, Labels: map[string][]string{"operation": {"packet", "map-load", "save", "content-handler", "password-check"}}, Buckets: []float64{0.001, 0.01, 0.1, 1, 5}},
 	}
 }

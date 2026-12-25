@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/atrinik/server/internal/items"
 	"github.com/atrinik/server/internal/world"
 	"github.com/seraphinastudios/tilewright-world/go/nav"
 	"github.com/seraphinastudios/tilewright-world/go/walk"
@@ -102,6 +103,12 @@ type creature struct {
 	dx, dy int32
 	until  uint32
 
+	// shares are what others have done to it, and loot what it has. noWay counts
+	// the ticks since it was hurt and could not get nearer to whom it is after.
+	shares []share
+	loot   []items.Found
+	noWay  int
+
 	// watched is the last tick in which a player saw it.
 	watched uint32
 }
@@ -192,6 +199,7 @@ func (game *Game) appear(den *den) {
 	}
 	den.who = &character{plane: den.spawn.At.Plane, level: den.spawn.At.Level, at: den.at, facing: facingSouth, look: kind.Look,
 		idle: 2 * stoppedTicks, creature: &creature{den: den, kind: kind, calm: game.gaitOf(kind.Speed), fast: game.gaitOf(2 * kind.Speed)}}
+	game.arm(den.who)
 }
 
 // gaitOf returns how to move at so many tiles a second. Whoever is slower or
@@ -303,6 +311,7 @@ func (game *Game) live() {
 		den.isAwake = false
 		if den.who != nil {
 			den.who.calmDown()
+			den.who.recover()
 			den.who.at, den.who.apart = den.at, 0
 		}
 		return true
@@ -408,8 +417,11 @@ func (game *Game) hunt(one *character) {
 		creature.last, creature.seenAt = creature.target.at, game.tick
 	}
 	if game.tick-creature.seenAt >= giveUpTicks || !isWithin(one.at, creature.den.at, giveUpTiles) {
-		one.calmDown()
-		creature.mood = returning
+		one.giveUp()
+		return
+	}
+	if creature.noWay >= noWayTicks {
+		one.giveUp()
 		return
 	}
 	reach := closeTiles
@@ -420,6 +432,11 @@ func (game *Game) hunt(one *character) {
 		}
 	}
 	creature.inReach = isSeen && isWithin(one.at, creature.last, reach)
+	if creature.inReach || len(creature.shares) == 0 || game.canStrike(one, creature.target) {
+		creature.noWay = 0
+	} else {
+		creature.noWay++
+	}
 	if creature.inReach || creature.kind.StandsStill {
 		creature.way.forget()
 		one.stand()
@@ -428,7 +445,10 @@ func (game *Game) hunt(one *character) {
 		}
 		return
 	}
-	game.follow(one, creature.fast, creature.last)
+	before := one.at
+	if game.follow(one, creature.fast, creature.last); one.at != before {
+		creature.noWay = 0
+	}
 }
 
 // turnTo turns a creature that stands, but not for every little step of who is

@@ -20,7 +20,7 @@ import (
 
 // knownFeatures are what this server can do beyond what every browser knows.
 var knownFeatures = []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING, playv1alpha1.Feature_FEATURE_CORRECTIONS, playv1alpha1.Feature_FEATURE_CHARACTERS,
-	playv1alpha1.Feature_FEATURE_ITEMS, playv1alpha1.Feature_FEATURE_SPEED}
+	playv1alpha1.Feature_FEATURE_ITEMS, playv1alpha1.Feature_FEATURE_SPEED, playv1alpha1.Feature_FEATURE_FIGHTING}
 
 // ending is why a connection ends. With a goodbye the browser is told.
 type ending struct {
@@ -107,16 +107,21 @@ type connection struct {
 	hasList       bool        // the browser can choose a character
 	hasItems      bool        // the browser knows about items
 	knowsSpeed    bool        // the browser knows that the speed can change
+	seesFights    bool        // the browser can show a fight
 	// waitingRequests counts the requests about items without an answer. The
 	// player wants to leave after beforeLeaving more answers, if leaving is set.
 	waitingRequests int
 	leaving         *playv1alpha1.Leave
 	beforeLeaving   int
-	toldFailing     bool // the browser believes that saving fails
-	known           knowledge
-	list            []session.Character // by number, from 1
-	reported        time.Time           // the last report that counted, or the arrival
-	waiting         bool                // counted as not yet logged in
+	// entering is another character that the player wants to enter with. departure
+	// ends the time for which it, or leaving, has to wait after a fight.
+	entering    *playv1alpha1.Enter
+	departure   *time.Timer
+	toldFailing bool // the browser believes that saving fails
+	known       knowledge
+	list        []session.Character // by number, from 1
+	reported    time.Time           // the last report that counted, or the arrival
+	waiting     bool                // counted as not yet logged in
 }
 
 // newConnection counts what arrives on a line and cuts it at the end. Spare is
@@ -409,6 +414,10 @@ func (connection *connection) run() *ending {
 		if connection.seat != nil {
 			taken = connection.seat.Taken()
 		}
+		var departs <-chan time.Time
+		if connection.departure != nil {
+			departs = connection.departure.C
+		}
 		var told, changed <-chan struct{}
 		if connection.visit != nil {
 			told = connection.visit.Wake()
@@ -424,7 +433,11 @@ func (connection *connection) run() *ending {
 		case <-told:
 			end = connection.tell()
 		case <-changed:
-			end = connection.sendList(0)
+			if end = connection.sendList(0); end == nil && connection.entering != nil {
+				end = connection.depart() // The other one has left.
+			}
+		case <-departs:
+			end = connection.depart()
 		case <-login.C:
 			if connection.seat == nil {
 				return endLoginTimeout
@@ -493,17 +506,17 @@ func (connection *connection) handle(message *playv1alpha1.ClientMessage) *endin
 		connection.tokenReceived = true
 		connection.seat.TokenReceived()
 	case *playv1alpha1.ClientMessage_MakeCharacter:
-		if !connection.atList() {
+		if !connection.atList() || connection.entering != nil {
 			return connection.unexpected()
 		}
 		return connection.makeCharacter(kind.MakeCharacter)
 	case *playv1alpha1.ClientMessage_NameCharacter:
-		if !connection.atList() {
+		if !connection.atList() || connection.entering != nil {
 			return connection.unexpected()
 		}
 		return connection.nameCharacter(kind.NameCharacter)
 	case *playv1alpha1.ClientMessage_Enter:
-		if !connection.atList() {
+		if !connection.atList() || connection.entering != nil {
 			return connection.unexpected()
 		}
 		return connection.enterFromList(kind.Enter)
@@ -539,6 +552,9 @@ func (connection *connection) handle(message *playv1alpha1.ClientMessage) *endin
 		connection.countCorrections(kind.Corrections, time.Now())
 	default:
 		if request := itemRequest(message); request != nil {
+			return connection.ask(request)
+		}
+		if request := fightRequest(message); request != nil && connection.seesFights {
 			return connection.ask(request)
 		}
 		return connection.unexpected()
@@ -587,12 +603,14 @@ func (connection *connection) greet(hello *playv1alpha1.ClientHello) *ending {
 		{playv1alpha1.Feature_FEATURE_SPEED, playv1alpha1.Feature_FEATURE_WALKING},
 		{playv1alpha1.Feature_FEATURE_CHARACTERS, playv1alpha1.Feature_FEATURE_WORLD},
 		{playv1alpha1.Feature_FEATURE_ITEMS, playv1alpha1.Feature_FEATURE_CHARACTERS},
+		{playv1alpha1.Feature_FEATURE_FIGHTING, playv1alpha1.Feature_FEATURE_ITEMS},
 	} {
 		if !slices.Contains(features, needs[1]) {
 			features = slices.DeleteFunc(features, func(feature playv1alpha1.Feature) bool { return feature == needs[0] })
 		}
 	}
 	connection.hasItems = slices.Contains(features, playv1alpha1.Feature_FEATURE_ITEMS)
+	connection.seesFights = slices.Contains(features, playv1alpha1.Feature_FEATURE_FIGHTING)
 	connection.knowsSpeed = slices.Contains(features, playv1alpha1.Feature_FEATURE_SPEED)
 	connection.hasList = slices.Contains(features, playv1alpha1.Feature_FEATURE_CHARACTERS)
 	connection.corrects = slices.Contains(features, playv1alpha1.Feature_FEATURE_CORRECTIONS)

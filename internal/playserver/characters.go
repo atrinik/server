@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"math"
+	"slices"
 	"time"
 
 	playv1alpha1 "github.com/atrinik/protocol/gen/go/atrinik/play/v1alpha1"
@@ -192,7 +193,7 @@ func (connection *connection) enter(id session.Character) (*ending, playv1alpha1
 	look := server.options.World.PlayerLook(chosen.Look)
 	entry := game.Entry{
 		ID: id, Seat: connection.seat.Number(), Name: chosen.Name, Look: look.Look, Strength: look.Strength, StartingItems: look.StartingItems,
-		SeesItems: connection.hasItems, KnowsSpeed: connection.knowsSpeed,
+		Fighter: look.Fighter, SeesItems: connection.hasItems, KnowsSpeed: connection.knowsSpeed, SeesFights: connection.seesFights,
 		LastStep: connection.known.lastStep, Arrivals: connection.known.arrival, Things: connection.known.things, Items: connection.known.items,
 	}
 	for {
@@ -349,7 +350,33 @@ func (connection *connection) withName(request uint32, act func(context.Context,
 	return connection.refuseRequest(request, reason, 0)
 }
 
+// enterFromList enters with a character. If another one is in a fight, that one
+// has to leave first.
 func (connection *connection) enterFromList(wish *playv1alpha1.Enter) *ending {
+	if number := wish.GetCharacter(); int64(number) <= int64(len(connection.list)) {
+		if present, _ := connection.seat.Character(); present != 0 && present != connection.list[number-1] {
+			wait, end := connection.waitToLeave(present)
+			if end != nil {
+				return end
+			}
+			if wait > 0 {
+				// Nobody waits only to hear that a name is missing.
+				all, err := connection.server.options.Accounts.Characters(connection.open, connection.seat.Account())
+				if err != nil {
+					return connection.storageFailed()
+				}
+				if slices.ContainsFunc(all, func(one accounts.Character) bool { return one.ID == connection.list[number-1] && one.Name == "" }) {
+					return connection.refuseRequest(wish.GetRequest(), playv1alpha1.Refused_REASON_NAME_MISSING, 0)
+				}
+				connection.entering, connection.departure = wish, time.NewTimer(wait)
+				return connection.sendLeaving(wish.GetRequest(), wait)
+			}
+		}
+	}
+	return connection.enterNow(wish)
+}
+
+func (connection *connection) enterNow(wish *playv1alpha1.Enter) *ending {
 	reason := playv1alpha1.Refused_REASON_UNSPECIFIED
 	if number := wish.GetCharacter(); int64(number) <= int64(len(connection.list)) {
 		var end *ending
@@ -360,12 +387,12 @@ func (connection *connection) enterFromList(wish *playv1alpha1.Enter) *ending {
 	return connection.refuseRequest(wish.GetRequest(), reason, 0)
 }
 
-// leave takes the character out of the world at once: nothing can attack yet,
-// so nobody has to wait.
+// leave takes the character out of the world.
 func (connection *connection) leave(wish *playv1alpha1.Leave) *ending {
 	connection.server.options.Game.Leave(connection.visit)
 	connection.visit, connection.isThere = nil, false
-	connection.leaving, connection.waitingRequests = nil, 0 // Those get no answer.
+	connection.stopWaitingToLeave()
+	connection.waitingRequests = 0 // Those get no answer.
 	connection.seat.LeaveWorld()
 	return connection.sendList(wish.GetRequest())
 }

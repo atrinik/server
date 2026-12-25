@@ -1,0 +1,295 @@
+package main
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"maps"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	playv1alpha1 "github.com/atrinik/protocol/gen/go/atrinik/play/v1alpha1"
+	"github.com/seraphinastudios/tilewright-world/go/walk"
+)
+
+const (
+	fightHelp = `In a fight: foes, target THING (0 for nobody), attack THING, self, fight [THING] until one of you is dead (without a number, the nearest),
+and rest until you are well.`
+	// longestFight is after how long the client gives up, or stops resting.
+	longestFight = 5 * time.Minute
+	// closeTiles is how near the client goes to somebody it fights.
+	closeTiles = 1.2
+)
+
+// arms is what the client knows about fights. The mutex of the picture protects
+// it.
+type arms struct {
+	vitals   *playv1alpha1.Vitals
+	progress *playv1alpha1.Progress
+	skills   map[uint32]*playv1alpha1.Skill
+	effects  map[uint32]*playv1alpha1.Effect
+	facts    map[string]*playv1alpha1.Fact
+	target   *playv1alpha1.Targeted
+	// foes are the creatures in sight that can be attacked.
+	foes   map[uint32]*playv1alpha1.Thing
+	deaths int
+	// serverHasFights: the server has them, and the client asked for them.
+	serverHasFights bool
+}
+
+func (client *client) forgetFights() {
+	client.vitals, client.progress, client.target = nil, nil, nil
+	client.skills, client.effects, client.facts = make(map[uint32]*playv1alpha1.Skill), make(map[uint32]*playv1alpha1.Effect), make(map[string]*playv1alpha1.Fact)
+	client.foes = make(map[uint32]*playv1alpha1.Thing)
+}
+
+// nameFor says what to call somebody in a fight. The caller has the mutex.
+func (client *client) nameFor(id uint32) string {
+	switch {
+	case id == client.arrived.GetOwnId():
+		return "you"
+	case id == 0:
+		return "something"
+	}
+	return cmp.Or(client.names[id], "somebody")
+}
+
+// hearFights takes in a message about fights. The caller has the mutex.
+func (client *client) hearFights(message *playv1alpha1.ServerMessage) {
+	switch kind := message.GetMessage().(type) {
+	case *playv1alpha1.ServerMessage_Characters:
+		client.forgetFights()
+	case *playv1alpha1.ServerMessage_Arrived:
+		client.target = nil
+		clear(client.foes)
+	case *playv1alpha1.ServerMessage_Sight:
+		for _, thing := range kind.Sight.GetThings() {
+			if thing.GetCanBeAttacked() {
+				client.foes[thing.GetId()] = thing
+			}
+		}
+		for _, health := range kind.Sight.GetHealth() {
+			if foe := client.foes[health.GetId()]; foe != nil {
+				foe.HealthPercent = health.GetPercent()
+			}
+		}
+		for _, id := range kind.Sight.GetGone() {
+			delete(client.foes, id)
+		}
+	case *playv1alpha1.ServerMessage_Fight:
+		for _, hit := range kind.Fight.GetHits() {
+			by, on := client.nameFor(hit.GetBy()), client.nameFor(hit.GetOn())
+			switch hit.GetResult() {
+			case playv1alpha1.Hit_RESULT_MISSED:
+				fmt.Fprintf(client.output, "Miss: %s at %s.\n", by, on)
+			case playv1alpha1.Hit_RESULT_HEALED:
+				fmt.Fprintf(client.output, "Healed: %s by %d.\n", on, hit.GetAmount())
+			case playv1alpha1.Hit_RESULT_HIT:
+				damage := ""
+				if hit.GetDamage() != "" {
+					damage = ", " + hit.GetDamage()
+				}
+				fmt.Fprintf(client.output, "Hit: %s at %s for %d%s.\n", by, on, hit.GetAmount(), damage)
+			}
+		}
+	case *playv1alpha1.ServerMessage_Died:
+		client.deaths++
+		fmt.Fprintf(client.output, "You died, by %s. You wake up at your safe place.\n", cmp.Or(kind.Died.GetBy(), "nobody"))
+	case *playv1alpha1.ServerMessage_Targeted:
+		client.target = kind.Targeted
+	case *playv1alpha1.ServerMessage_Own:
+		own := kind.Own
+		if own.GetIsStart() {
+			foes := client.foes
+			client.forgetFights()
+			client.foes = foes
+		}
+		client.vitals = cmp.Or(own.GetVitals(), client.vitals)
+		if progress := own.GetProgress(); progress != nil {
+			if client.progress != nil && client.progress.GetLevel() != progress.GetLevel() {
+				fmt.Fprintf(client.output, "You are level %d now.\n", progress.GetLevel())
+			}
+			client.progress = progress
+		}
+		for _, skill := range own.GetSkills() {
+			client.skills[skill.GetId()] = skill
+		}
+		for _, effect := range own.GetEffects() {
+			client.effects[effect.GetId()] = effect
+		}
+		for _, id := range own.GetEffectsGone() {
+			delete(client.effects, id)
+		}
+		for _, fact := range own.GetFacts() {
+			client.facts[fact.GetName()] = fact
+		}
+	}
+}
+
+func (client *client) showSelf() {
+	fmt.Fprintf(client.output, "Health %d of %d, mana %d of %d, level %d with %d experience; the next begins with %d.\n", client.vitals.GetHealth(), client.vitals.GetMaxHealth(),
+		client.vitals.GetMana(), client.vitals.GetMaxMana(), client.progress.GetLevel(), client.progress.GetExperience(), client.progress.GetNextLevel())
+	for _, id := range slices.Sorted(maps.Keys(client.skills)) {
+		skill := client.skills[id]
+		fmt.Fprintf(client.output, "  skill %s: level %d, %d experience\n", skill.GetName(), skill.GetProgress().GetLevel(), skill.GetProgress().GetExperience())
+	}
+	for _, id := range slices.Sorted(maps.Keys(client.effects)) {
+		effect := client.effects[id]
+		fmt.Fprintf(client.output, "  effect %s: %s, %d s\n", effect.GetName(), effect.GetDescription(), effect.GetSeconds())
+	}
+	for _, name := range slices.Sorted(maps.Keys(client.facts)) {
+		fmt.Fprintf(client.output, "  %s: %d\n", name, client.facts[name].GetNumber())
+	}
+}
+
+func (client *client) aim(thing uint32, attacks bool) error {
+	return client.ask(func() bool { return client.done == client.request }, func(request uint32) *playv1alpha1.ClientMessage {
+		return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Target{Target: &playv1alpha1.Target{Request: request, Thing: thing, Attack: attacks}}}
+	})
+}
+
+// handleFight does the commands about fights. It says whether it was one.
+func (client *client) handleFight(words []string) (bool, error) {
+	switch words[0] {
+	case "foes", "target", "attack", "self", "fight", "rest":
+	default:
+		return false, nil
+	}
+	client.mu.Lock()
+	isThere, knows := client.arrived != nil, client.serverHasFights
+	client.mu.Unlock()
+	if !knows {
+		return true, errors.New("this server has no fights")
+	}
+	if !isThere {
+		return true, errNotThere
+	}
+	thing := uint32(0)
+	if len(words) > 1 {
+		number, err := strconv.ParseUint(words[1], 10, 32)
+		if err != nil {
+			return true, errItemUsage
+		}
+		thing = uint32(number)
+	} else if words[0] == "target" || words[0] == "attack" {
+		return true, errItemUsage
+	}
+	switch words[0] {
+	case "self":
+		if err := client.waitFor(patience, func() bool { return client.vitals != nil }); err != nil {
+			return true, err
+		}
+		client.mu.Lock()
+		defer client.mu.Unlock()
+		client.showSelf()
+	case "foes":
+		client.mu.Lock()
+		defer client.mu.Unlock()
+		for _, id := range slices.Sorted(maps.Keys(client.foes)) {
+			foe := client.foes[id]
+			fmt.Fprintf(client.output, "  %d: %s, %s, health %d %%%s\n", id, foe.GetName(), shortName(foe.GetDanger(), "DANGER_"), foe.GetHealthPercent(), client.distance(client.others[id]))
+		}
+	case "rest":
+		if err := client.waitFor(longestFight, func() bool { return client.vitals != nil && client.vitals.GetHealth() == client.vitals.GetMaxHealth() }); err != nil {
+			return true, err
+		}
+		fmt.Fprintln(client.output, "You are well.")
+	case "fight":
+		return true, client.fight(thing)
+	default:
+		if err := client.aim(thing, words[0] == "attack"); err != nil {
+			return true, err
+		}
+		fmt.Fprintln(client.output, "Done.")
+	}
+	return true, nil
+}
+
+// waitFor waits until something is so. It is asked with the mutex.
+func (client *client) waitFor(longest time.Duration, isSo func() bool) error {
+	late := time.After(longest)
+	for {
+		client.mu.Lock()
+		is := isSo()
+		client.mu.Unlock()
+		if is {
+			return nil
+		}
+		select {
+		case <-client.news:
+		case <-client.ended:
+			return errBroke
+		case <-late:
+			return errors.New("it takes too long")
+		}
+	}
+}
+
+// nearest returns the nearest foe on this level, or 0. The caller has the
+// mutex.
+func (client *client) nearest() uint32 {
+	found, shortest := uint32(0), math.Inf(1)
+	for id := range client.foes {
+		at := client.others[id]
+		if away := math.Hypot(float64(at.at.X-client.at.X), float64(at.at.Y-client.at.Y)); at.level == client.level && (away < shortest || away == shortest && id < found) {
+			found, shortest = id, away
+		}
+	}
+	return found
+}
+
+// fight attacks somebody, and goes after them until one is dead.
+func (client *client) fight(thing uint32) error {
+	client.mu.Lock()
+	if thing == 0 {
+		thing = client.nearest()
+	}
+	name, deaths := client.names[thing], client.deaths
+	client.mu.Unlock()
+	if thing == 0 {
+		return errors.New("nobody is here whom you could fight")
+	}
+	if err := client.aim(thing, true); err != nil {
+		return err
+	}
+	fmt.Fprintf(client.output, "You attack %s.\n", name)
+	ticker := time.NewTicker(stepTime)
+	defer ticker.Stop()
+	for deadline := time.Now().Add(longestFight); time.Now().Before(deadline); {
+		client.mu.Lock()
+		foe, isThere := client.others[thing]
+		hasDied := client.deaths != deaths
+		if hasDied || !isThere {
+			if !hasDied {
+				fmt.Fprintf(client.output, "%s is gone. ", strings.ToUpper(name[:1])+name[1:])
+				client.showSelf()
+			}
+			client.mu.Unlock()
+			return client.stop(ticker)
+		}
+		x, y := foe.at.X-client.at.X, foe.at.Y-client.at.Y
+		isNear := foe.level == client.level && math.Hypot(float64(x), float64(y)) <= closeTiles*walk.UnitsPerTile
+		if way := client.findWay(foe.at.Tile()); !isNear && len(way) > 0 {
+			x, y = way[0].X*walk.UnitsPerTile+walk.UnitsPerTile/2-client.at.X, way[0].Y*walk.UnitsPerTile+walk.UnitsPerTile/2-client.at.Y
+		} else if !isNear && foe.level != client.level {
+			x, y = 0, 0
+		}
+		client.mu.Unlock()
+		if longest := max(x, -x, y, -y); isNear || longest == 0 {
+			x, y = 0, 0
+		} else {
+			x, y = x*127/longest, y*127/longest
+		}
+		if err := client.sendStep(int32(x), int32(y)); err != nil {
+			return err
+		}
+		<-ticker.C
+		if _, _, err := client.fetchMissing(); err != nil {
+			return err
+		}
+	}
+	return errors.Join(errors.New("nobody wins"), client.stop(ticker))
+}

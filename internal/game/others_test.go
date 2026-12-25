@@ -701,6 +701,13 @@ func TestKeepingPositions(t *testing.T) {
 	if updates, _ := visit.Take(); len(updates) != 1 || updates[0].hasPositions() {
 		t.Fatalf("%+v", updates)
 	}
+	// Somebody whose look or danger is told anew has a place there too, and those
+	// are in no order.
+	visit.give(Update{Tick: 6, Moved: []Other{at(3, 1), at(4, 1), at(8, 1)}})
+	visit.give(Update{Tick: 7, Sight: &Sight{Others: []Newcomer{{Other: at(8, 2)}, {Other: at(3, 2)}}}})
+	if updates, _ := visit.Take(); len(updates) != 1 || !slices.Equal(updates[0].Moved, []Other{at(4, 1)}) {
+		t.Fatalf("%+v", updates)
+	}
 }
 
 // continueStanding makes a tick in which the viewer does nothing, so that those

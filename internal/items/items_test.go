@@ -42,7 +42,7 @@ func testCatalog(t testing.TB) *Catalog {
 		add(name, "", Fields{"kind": "money", "name": name, "plural_name": name + "s", "image": name, "price": worth, "weight_kg": 0.01})
 	}
 	add("stone", "", plain("misc", "materials", 1, nil))
-	add("apple", "", plain("food", "food", 0.1, Fields{"price": 3.0}))
+	add("apple", "", plain("food", "food", 0.1, Fields{"price": 3.0, "food.nutrition": 100.0}))
 	add("sword", "", plain("weapon", "weapons", 2, Fields{"is_identified": false, "price": 100.0, "material": "steel", "weapon.damage": 7.0, "text": "Old."}))
 	add("axe", "", plain("weapon", "weapons", 3, Fields{"weapon.is_two_handed": true}))
 	add("arrow", "", plain("ammunition", "weapons", 0.05, nil))
@@ -353,9 +353,9 @@ func TestUsing(t *testing.T) {
 	t.Parallel()
 	bearer := newBearer(t)
 	use := func(key uint64) (string, Refusal) {
-		after, _, text, refusal := bearer.Use(&bearer.keys, key, 1)
+		after, used, refusal := bearer.Use(&bearer.keys, key, 1)
 		bearer.Carried = after
-		return text, refusal
+		return used.Text, refusal
 	}
 	apples := bearer.add("apple", 2)
 	bearer.add("lamp", 2)
@@ -454,7 +454,7 @@ func TestSavingKeepsEverything(t *testing.T) {
 		if view := stack.View(); view.Name != "unknown item" || !view.IsUnusable || !view.CannotBeDropped || view.Grams != 0 || view.Count != stack.Count || view.Group != Materials {
 			t.Fatalf("%+v", view)
 		}
-		if _, _, _, refusal := bearer.Use(&bearer.keys, stack.Key, 1); refusal != CannotUse || bearer.wear(stack.Key, NoSlot) != CannotWear || !stack.CannotDrop() || !stack.StaysWithOwner() {
+		if _, _, refusal := bearer.Use(&bearer.keys, stack.Key, 1); refusal != CannotUse || bearer.wear(stack.Key, NoSlot) != CannotWear || !stack.CannotDrop() || !stack.StaysWithOwner() {
 			t.Fatal("it can be used")
 		}
 	}
@@ -671,5 +671,13 @@ func TestLongNamesAreCut(t *testing.T) {
 	}
 	if len(view.Name) != MostNameBytes {
 		t.Fatal(view.Name)
+	}
+}
+
+func TestCursedFoodHurts(t *testing.T) {
+	bearer := newBearer(t)
+	apple, cursed := bearer.Catalog.Item("apple", nil).meal(), bearer.Catalog.Item("apple", character.Fields{"is_cursed": true}).meal()
+	if apple.Health <= 0 || cursed.Health != -apple.Health || cursed.Mana != -apple.Mana {
+		t.Error(apple, cursed)
 	}
 }

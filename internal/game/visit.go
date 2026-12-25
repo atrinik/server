@@ -202,13 +202,23 @@ func (update *Update) keep(before *Update) {
 		if update.Sight != nil {
 			_, hasMoved := slices.BinarySearchFunc(update.Sight.Moved, one.ID, byID)
 			_, isGone := slices.BinarySearch(update.Sight.Gone, one.ID)
-			if hasMoved || isGone {
+			// These are not in order: some are known already.
+			isDescribed := slices.ContainsFunc(update.Sight.Others, func(newcomer Newcomer) bool { return newcomer.ID == one.ID })
+			if hasMoved || isGone || isDescribed {
 				continue
 			}
 		}
 		moved = append(moved, one)
 	}
 	update.Moved = append(moved, newer...)
+}
+
+// isBehind says whether so much waits that what is only for showing is better
+// left out.
+func (visit *Visit) isBehind() bool {
+	visit.mu.Lock()
+	defer visit.mu.Unlock()
+	return visit.waiting > mostWaitingBytes/4
 }
 
 func (visit *Visit) fail(err error) {

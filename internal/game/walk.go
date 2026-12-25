@@ -42,6 +42,9 @@ type character struct {
 	visit  *Visit
 	look   uint16
 	names  uint32 // how often the name has changed
+	struck uint32 // the last tick in which the character struck
+	// fighter is nil for whom nobody can hurt.
+	fighter *fighter
 	// creature is nil for the character of a player.
 	creature *creature
 
@@ -73,6 +76,7 @@ type character struct {
 	carried, savedItems, weighed *items.Carried
 	load                         items.Load
 	burning                      int // ticks since the lamp has burnt down a little
+	hero                         *hero
 	// slow is how slow the character is now, and slower has what is ahead.
 	slow   int
 	slower []slowness
@@ -80,6 +84,10 @@ type character struct {
 	view                  view
 	holding               holding
 	seesItems, knowsSpeed bool
+	// seesFights: the page can show a fight. Creatures strike nobody who would
+	// not know what happens.
+	seesFights bool
+	own        ownTold
 
 	// piles are those that the player sees, of all if allPiles is set, and of
 	// those that have changed otherwise. They were looked at from pilesFrom, with
@@ -244,7 +252,9 @@ func (game *Game) leaveBy(character *character, use func(world.Exit) bool) bool 
 		if tile.Solid {
 			continue
 		}
-		character.view.arrives = character.view.arrives || character.plane != to.Plane
+		if character.plane != to.Plane {
+			character.arrive()
+		}
 		character.jumped = true
 		character.plane, character.level = to.Plane, to.Level
 		character.at = walk.Position{X: int64(to.X), Y: int64(to.Y), Z: tile.Height}
@@ -253,6 +263,13 @@ func (game *Game) leaveBy(character *character, use func(world.Exit) bool) bool 
 		return true
 	}
 	return false
+}
+
+// arrive begins a new picture, because the character is on another plane now.
+// It ends the fight.
+func (character *character) arrive() {
+	character.view.arrives = true
+	character.hero.target, character.hero.attacks = nil, false
 }
 
 func (game *Game) open(spot *world.Spot) {
