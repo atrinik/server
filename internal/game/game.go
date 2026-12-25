@@ -133,8 +133,6 @@ type Game struct {
 	// mustSave: somebody came, went or lost the connection in this tick. Those
 	// who went are in gone, and those who wait for the end of the tick in syncs.
 	mustSave bool
-	// isLast says that this is the last tick.
-	isLast bool
 	gone   []saving.Saved
 	syncs  []chan struct{}
 
@@ -175,7 +173,7 @@ func (game *Game) Run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
-			game.mustSave, game.isLast = true, true
+			game.mustSave = true
 			game.Tick()
 			return
 		case <-timer.C:
@@ -249,11 +247,6 @@ func (game *Game) Tick() {
 		}
 	}
 	game.characters = slices.DeleteFunc(game.characters, func(character *character) bool { return character.broken })
-	if game.isLast {
-		for _, character := range game.characters {
-			game.catchAll(character)
-		}
-	}
 	told := time.Now()
 	game.save()
 	if game.options.Ticked != nil {
@@ -405,7 +398,6 @@ func (game *Game) Remove(id session.Character) {
 		if one := game.find(id); one != nil {
 			one.hasLeft = true
 			if !one.broken {
-				game.catchAll(one)
 				game.gone = append(game.gone, game.copyOf(one))
 			}
 			game.mustSave = true

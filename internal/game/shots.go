@@ -75,10 +75,8 @@ type flight struct {
 	attack  fight.Percents
 	skill   string
 	look    items.Look
-	// item lies there afterwards, or comes back.
-	item    *items.Item
-	slot    items.Slot
-	returns bool
+	// item lies there afterwards, if there is one.
+	item *items.Item
 }
 
 func (flight *flight) shot() Shot {
@@ -217,7 +215,15 @@ func (one *character) isThere(two *character) bool {
 // loose shoots or casts. All that it needs is there.
 func (game *Game) loose(one *character, want *wanted, effort *effort) {
 	one.hero.mana = max(one.hero.mana-effort.mana*fight.Whole, 0)
-	one.carried = one.carried.Shoot(&game.piles.keys, &effort.Shooting)
+	// What returns stays with its owner, and only its picture flies. So nothing
+	// can happen to it on the way.
+	returns := effort.Returns
+	if !returns || effort.Item.Breaks(game.random()) {
+		one.carried = one.carried.Shoot(&game.piles.keys, &effort.Shooting)
+	}
+	if returns {
+		effort.Item = nil
+	}
 	one.acts(game, effort.act, inTicks(effort.Delay))
 	if spell := effort.Spell; spell != nil && spell.Aim == items.AimPlayer {
 		game.help(spell, effort.Level, one, effort.to)
@@ -244,7 +250,7 @@ func (one *character) towards(at walk.Position) (x, y float64) {
 
 // shoot lets something fly.
 func (game *Game) shoot(one *character, shooting *items.Shooting, x, y float64) {
-	flight := &flight{by: one, from: one.at, plane: one.plane, level: one.level, skill: shooting.Skill, look: shooting.Look, item: shooting.Item, slot: shooting.Slot, returns: shooting.Returns}
+	flight := &flight{by: one, from: one.at, plane: one.plane, level: one.level, skill: shooting.Skill, look: shooting.Look, item: shooting.Item}
 	hero := one.hero
 	if spell := shooting.Spell; spell != nil {
 		flight.isSpell, flight.look, flight.attack, flight.damage = true, spell.Look, spell.Attack, spell.Damage(shooting.Level)
@@ -331,19 +337,6 @@ func (game *Game) landShots() {
 	game.flights = left
 }
 
-// catchAll gives back what still flies and would return, before somebody leaves
-// or the server stops. Nobody could get it back afterwards.
-func (game *Game) catchAll(one *character) {
-	for _, flight := range game.flights {
-		if flight.by != one || flight.item == nil || !flight.returns {
-			continue
-		}
-		if after, refusal := one.carried.Catch(&game.piles.keys, flight.item, flight.slot); refusal == items.None {
-			one.carried, flight.item = after, nil
-		}
-	}
-}
-
 func (game *Game) land(flight *flight) {
 	// The item is somewhere before anything else happens.
 	if flight.item != nil {
@@ -366,15 +359,9 @@ func (game *Game) land(flight *flight) {
 
 // fall decides what becomes of what has flown.
 func (game *Game) fall(flight *flight) {
-	one, item := flight.by, flight.item
+	item := flight.item
 	if item.Vanishes() || item.Breaks(game.random()) {
 		return
-	}
-	if flight.returns && !one.hasLeft && one.plane == flight.plane {
-		if after, refusal := one.carried.Catch(&game.piles.keys, item, flight.slot); refusal == items.None {
-			one.carried = after
-			return
-		}
 	}
 	// Where nothing can lie, it lies as near as possible on its way.
 	level := game.options.World.Level(flight.plane, flight.level)

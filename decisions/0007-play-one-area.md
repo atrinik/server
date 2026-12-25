@@ -432,7 +432,7 @@ player. Health and mana come back by themselves.
 - A bow reaches as far as the world says for the bow and what it shoots together. Both also add up for harm, hitting and time.
   The skill does not add to the range.
 - What has been shot breaks by the chance that the world gives, or lies where the way ended and can be picked up. A weapon that
-  returns is back in its slot when it arrives, and at once if its owner leaves or the server stops in good order. A crash loses what is in the air, like all that lies on the ground, but nothing is ever there twice.
+  returns stays with its owner, and only its picture flies, so nothing can happen to it on the way. A crash loses what is in the air, like all that lies on the ground, but nothing is ever there twice.
 - A press that comes too early waits for its turn, and goes before the next strike. A newer one replaces it. Other
   requests are answered meanwhile. What somebody had in the air does no more harm once they have died. Death, or being taken to another place, ends the waiting.
 
@@ -457,7 +457,7 @@ player. Health and mana come back by themselves.
 *Quick slots*
 
 - There are 32, saved with the character. Each item and spell is in one at most.
-- When an item is used up its slot stays, and shows its name. The next identified item of the same kind takes the place.
+- When an item is used up its slot stays, and shows its name, unless there are others like it in another slot. The next identified item of the same kind takes the place.
 
 *Still refused:* spell books, potions with an effect other than a spell, balm and dust, all other spells, and weapons that bounce off walls,
 which only fly on. Traps that would cast a spell do nothing.

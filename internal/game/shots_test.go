@@ -267,8 +267,8 @@ func TestWhatOneShootsWith(t *testing.T) {
 	}
 }
 
-// What would come back is neither lost nor there twice when its owner leaves or
-// the server stops while it flies.
+// What comes back is neither lost nor there twice when its owner leaves or the
+// server stops while it flies.
 func TestLeavingWhileItFlies(t *testing.T) {
 	t.Parallel()
 	for name, leave := range map[string]func(game *Game){
@@ -779,7 +779,7 @@ func TestUnknownThingsKeepTheirSlots(t *testing.T) {
 		for index := range hero.updates {
 			if own := hero.updates[index].Own; own != nil {
 				for _, one := range own.Slots {
-					if one.Spell != 0 {
+					if one.Spell != 0 || one.Name != "" {
 						t.Fatalf("%+v", one)
 					}
 				}

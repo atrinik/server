@@ -232,7 +232,7 @@ func (game *Game) tellSlots(one *character, own *OwnState) {
 					state.Item = one.holding.stacks[index].id
 				}
 			}
-		case now.item != nil:
+		case now.item != nil && !now.item.IsUnusable():
 			view := (&items.Stack{Item: now.item, Count: 1}).View()
 			state.Name, state.Image = view.Name, view.Image
 		}
