@@ -36,6 +36,9 @@ const (
 	Shoot               // not built yet, like the next two
 	Cast
 	SetQuickSlot
+	Talk       // to Thing
+	AnswerTalk // Choice of Speech, or in own words
+	EndTalk
 )
 
 // Request is something that a player wants to do. All numbers are those of the
@@ -55,6 +58,9 @@ type Request struct {
 	OnTile  bool
 	Arrival uint32
 	Attack  bool
+	// Speech is the number of what is answered, and Choice that of the answer.
+	Speech, Choice uint32
+	IsTyped        bool
 }
 
 // Answer is what came of a request.
@@ -128,6 +134,9 @@ type holding struct {
 	carried *items.Carried
 	stacks  []told
 	load    items.Load
+	// speeches is how many there were, and journal what is known of quests.
+	speeches uint32
+	journal  journal
 }
 
 // Ask hands over a request. The game answers the next one only after Answered.
@@ -174,6 +183,7 @@ func (game *Game) serve(character *character) {
 	} else if view.open != nil && (view.open.pile.isGone() || !game.canReach(character, view.open.pile)) {
 		view.closed, view.open = view.open.thing, nil
 	}
+	game.keepTalk(character)
 	if character.burning++; character.burning >= burnTicks {
 		character.burning = 0
 		character.carried = character.carried.BurnFor(&game.piles.keys, burnTicks/ticksPerSecond)
@@ -235,6 +245,13 @@ func (game *Game) do(character *character, request *Request, answer *Answer) ite
 		return items.Gone // Nobody knows a spell yet.
 	case SetQuickSlot:
 		return items.NotPossible
+	case Talk:
+		return game.startTalk(character, request.Thing)
+	case AnswerTalk:
+		return game.answerTalk(character, request)
+	case EndTalk:
+		character.talk = nil
+		return items.None
 	case Open:
 		return game.openPile(character, request.Thing)
 	case Close:
@@ -278,8 +295,9 @@ func (game *Game) do(character *character, request *Request, answer *Answer) ite
 	case Examine:
 		stack := carried.Find(key)
 		if stack == nil && open != nil {
-			if index := open.pile.find(itemOf(open.stacks, request.Item)); index >= 0 {
-				stack = &open.pile.stacks[index].Stack
+			seen, wanted := game.seesIn(character, open.pile), itemOf(open.stacks, request.Item)
+			if index := slices.IndexFunc(seen, func(one items.Stack) bool { return one.Key == wanted }); index >= 0 {
+				stack = &seen[index]
 			}
 		}
 		if stack == nil {
@@ -325,6 +343,14 @@ func (game *Game) do(character *character, request *Request, answer *Answer) ite
 func (game *Game) take(character *character, pile *pile, key uint64, count int64) items.Refusal {
 	index := pile.find(key)
 	if index < 0 {
+		for _, find := range game.findsFor(character, pile) {
+			if find.key == key && count > 0 && count < find.Items[0].Count {
+				return items.NotPossible // It stays together.
+			}
+			if find.key == key {
+				return game.takeFind(character, pile, find)
+			}
+		}
 		return items.Gone
 	}
 	stack := &pile.stacks[index]
@@ -344,6 +370,17 @@ func (game *Game) take(character *character, pile *pile, key uint64, count int64
 }
 
 func (game *Game) takeAll(character *character, pile *pile) items.Refusal {
+	hasFound := false
+	for _, find := range game.findsFor(character, pile) {
+		hasFound = game.takeFind(character, pile, find) == items.None || hasFound
+	}
+	if refusal := game.takeRest(character, pile); !hasFound {
+		return refusal
+	}
+	return items.None
+}
+
+func (game *Game) takeRest(character *character, pile *pile) items.Refusal {
 	all := make([]items.Stack, 0, len(pile.stacks))
 	for index := range pile.stacks {
 		if !pile.stacks[index].isFixed {
@@ -508,11 +545,8 @@ func (game *Game) tellItems(character *character, update *Update) {
 		}
 	}
 	update.Closed, view.closed = view.closed, 0
-	if open := view.open; open != nil && (!open.isTold || open.version != open.pile.version) {
-		now := make([]items.Stack, len(open.pile.stacks))
-		for index := range now {
-			now[index] = open.pile.stacks[index].Stack
-		}
+	if open := view.open; open != nil && (!open.isTold || open.version != open.pile.version || len(open.pile.finds) > 0) {
+		now := game.seesIn(character, open.pile)
 		contents := &Contents{Thing: open.thing, IsStart: !open.isTold}
 		open.stacks, contents.Items, contents.Gone = holding.compare(open.stacks, now)
 		open.isTold, open.version = true, open.pile.version

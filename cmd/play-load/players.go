@@ -54,13 +54,16 @@ func playOne(ctx context.Context, settings settings, number int) error {
 	socket.SetReadLimit(play.MaximumServerMessageBytes)
 	group, ctx := errgroup.WithContext(ctx)
 	features := []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING, playv1alpha1.Feature_FEATURE_CHARACTERS}
-	if settings.items || settings.fights {
+	if settings.items || settings.fights || settings.talks {
 		features = append(features, playv1alpha1.Feature_FEATURE_ITEMS, playv1alpha1.Feature_FEATURE_SPEED)
 	}
 	if settings.fights {
 		features = append(features, playv1alpha1.Feature_FEATURE_FIGHTING)
 	}
-	hands := &hands{isFighting: settings.fights, foes: make(map[uint32]*playv1alpha1.Position), random: rand.New(rand.NewPCG(4, uint64(number))), carried: make(map[uint32]bool), lying: make(map[uint32]bool), inside: make(map[uint32]bool)}
+	if settings.talks {
+		features = append(features, playv1alpha1.Feature_FEATURE_TALKING)
+	}
+	hands := &hands{isFighting: settings.fights, isTalking: settings.talksTo(number), people: make(map[uint32]bool), foes: make(map[uint32]*playv1alpha1.Position), random: rand.New(rand.NewPCG(4, uint64(number))), carried: make(map[uint32]bool), lying: make(map[uint32]bool), inside: make(map[uint32]bool)}
 	group.Go(func() error {
 		if err := send(ctx, socket, &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Hello{Hello: &playv1alpha1.ClientHello{
 			Features: features}}}); err != nil {
@@ -94,7 +97,7 @@ func playOne(ctx context.Context, settings settings, number int) error {
 				if !hasArrived {
 					hasArrived = true
 					group.Go(func() error { return walk(ctx, socket, settings, number) })
-					if settings.items || settings.fights {
+					if settings.items || settings.fights || hands.isTalking {
 						group.Go(func() error { return takeAndDrop(ctx, socket, hands) })
 					}
 				}
@@ -114,7 +117,7 @@ func playOne(ctx context.Context, settings settings, number int) error {
 // walk makes a step 20 times a second, and sends the last five each time.
 func walk(ctx context.Context, socket *websocket.Conn, settings settings, number int) error {
 	random := rand.New(rand.NewPCG(3, uint64(number)))
-	walker := walker{crowd: settings.crowd || settings.fights}
+	walker := walker{crowd: settings.crowd || settings.fights || settings.talksTo(number)}
 	ticker := time.NewTicker(game.TickTime)
 	defer ticker.Stop()
 	var steps []*playv1alpha1.Step
@@ -142,8 +145,8 @@ func send(ctx context.Context, socket *websocket.Conn, message *playv1alpha1.Cli
 	return socket.Write(ctx, websocket.MessageBinary, data)
 }
 
-// hands takes and drops things, also out of open heaps and chests, or attacks. It knows what
-// is carried, what lies about and what is inside.
+// hands takes and drops things, also out of open heaps and chests, or attacks,
+// or talks. It knows what is carried, what lies about and what is inside.
 type hands struct {
 	mu             sync.Mutex
 	random         *rand.Rand
@@ -154,6 +157,9 @@ type hands struct {
 	isFighting     bool
 	foes           map[uint32]*playv1alpha1.Position // creatures in sight that can be attacked
 	attacks        bool
+	isTalking      bool
+	people         map[uint32]bool // who can talk and was near on arrival
+	speech         *playv1alpha1.Speech
 	request        uint32
 }
 
@@ -167,6 +173,12 @@ func (hands *hands) hear(message *playv1alpha1.ServerMessage) {
 		clear(hands.foes)
 		hands.attacks = false
 		clear(hands.inside)
+		clear(hands.people)
+		hands.speech = nil
+	case *playv1alpha1.ServerMessage_Speech:
+		hands.speech = kind.Speech
+	case *playv1alpha1.ServerMessage_TalkEnded:
+		hands.speech = nil
 	case *playv1alpha1.ServerMessage_Inventory:
 		for _, item := range kind.Inventory.GetItems() {
 			hands.carried[item.GetId()] = true
@@ -197,10 +209,14 @@ func (hands *hands) hear(message *playv1alpha1.ServerMessage) {
 			if thing.GetKind() == playv1alpha1.Thing_KIND_ITEM && max(x, -x, y, -y) < near {
 				hands.lying[thing.GetId()] = true
 			}
+			if thing.GetCanTalk() && max(x, -x, y, -y) < near {
+				hands.people[thing.GetId()] = true
+			}
 		}
 		for _, id := range kind.Sight.GetGone() {
 			delete(hands.lying, id)
 			delete(hands.foes, id)
+			delete(hands.people, id)
 		}
 	case *playv1alpha1.ServerMessage_Targeted:
 		hands.attacks = kind.Targeted.GetAttacks() && kind.Targeted.GetThing() != 0
@@ -224,7 +240,7 @@ func (hands *hands) next() *playv1alpha1.ClientMessage {
 	if hands.isWaiting {
 		return nil
 	}
-	if hands.isFighting && (hands.attacks || len(hands.foes) == 0) {
+	if hands.isFighting && (hands.attacks || len(hands.foes) == 0) || hands.isTalking && len(hands.people) == 0 {
 		return nil
 	}
 	hands.isWaiting = true
@@ -232,6 +248,14 @@ func (hands *hands) next() *playv1alpha1.ClientMessage {
 	request := hands.request + 1 // 1 was for entering.
 	if hands.isFighting {
 		return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Target{Target: &playv1alpha1.Target{Request: request, Thing: hands.nearest(), Attack: true}}}
+	}
+	if hands.isTalking {
+		// Now and then another talk begins in the middle of one.
+		if speech := hands.speech; speech != nil && len(speech.GetAnswers()) > 0 && hands.random.IntN(8) != 0 {
+			answer := speech.GetAnswers()[hands.random.IntN(len(speech.GetAnswers()))].GetNumber()
+			return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Answer{Answer: &playv1alpha1.Answer{Request: request, Speech: speech.GetNumber(), What: &playv1alpha1.Answer_Answer{Answer: answer}}}}
+		}
+		return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Talk{Talk: &playv1alpha1.Talk{Request: request, Thing: pick(hands.people)}}}
 	}
 	if item := pick(hands.carried); item != 0 && hands.random.IntN(2) == 0 {
 		return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Drop{Drop: &playv1alpha1.Drop{Request: request, Item: item}}}

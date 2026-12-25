@@ -11,6 +11,7 @@ import (
 	"github.com/atrinik/server/internal/fight"
 	"github.com/atrinik/server/internal/items"
 	"github.com/atrinik/server/internal/session"
+	"github.com/atrinik/server/internal/story"
 	"github.com/atrinik/server/internal/world"
 	"github.com/seraphinastudios/tilewright-world/go/walk"
 )
@@ -170,6 +171,11 @@ func (game *Game) arm(one *character) {
 	for index := range kind.Fighter.Carries {
 		if carries := &kind.Fighter.Carries[index]; carries.OneIn <= 1 || random.Int64N(carries.OneIn) == 0 {
 			creature.loot = append(creature.loot, items.Found{Item: carries.Item, Count: carries.Count})
+		}
+	}
+	for index := range kind.Fighter.Finds {
+		if find := &kind.Fighter.Finds[index]; find.OneIn <= 1 || random.Int64N(find.OneIn) == 0 {
+			creature.finds = append(creature.finds, &find.Find)
 		}
 	}
 	if kind.Fighter.Loot != "" {
@@ -405,7 +411,8 @@ func (game *Game) slay(one *character) {
 	creature, fighter := one.creature, one.fighter
 	den, shares, loot := creature.den, creature.shares, creature.loot
 	one.hasLeft = true
-	creature.loot, creature.shares, creature.target = nil, nil, nil
+	finds := creature.finds
+	creature.loot, creature.finds, creature.shares, creature.target = nil, nil, nil, nil
 	den.who = nil
 	den.wait(game.tick + max(uint32(den.spawn.Every/TickTime), 1))
 
@@ -417,7 +424,13 @@ func (game *Game) slay(one *character) {
 			owners = append(owners, share.who.id)
 		}
 	}
-	game.layCorpse(one, owners, loot)
+	game.layCorpse(one, owners, loot, finds)
+	for index := range shares {
+		who := shares[index].who
+		if !who.hasLeft && !who.broken && !slices.ContainsFunc(shares[:index], func(before share) bool { return before.who == who }) {
+			game.countKill(who, finds)
+		}
+	}
 	levels := game.options.World.Levels()
 	// The level is the one from before, whatever was learnt in this fight.
 	before := make([]int64, len(shares))
@@ -440,7 +453,7 @@ func (game *Game) slay(one *character) {
 
 // layCorpse leaves what a creature had. Where it leaves no corpse, that lies on
 // the ground.
-func (game *Game) layCorpse(one *character, owners []session.Character, loot []items.Found) {
+func (game *Game) layCorpse(one *character, owners []session.Character, loot []items.Found, finds []*story.Find) {
 	at, look := one.position(), one.creature.kind.Fighter.Corpse
 	if look == 0 {
 		for _, found := range loot {
@@ -459,6 +472,12 @@ func (game *Game) layCorpse(one *character, owners []session.Character, loot []i
 			corpse.trap, corpse.trapLevel = found.Trap, one.fighter.level
 		} else if len(corpse.stacks) < mostInChest {
 			game.layAs(corpse, found.Item, found.Count, false)
+		}
+	}
+	corpse.finders = owners
+	for _, find := range finds {
+		if !find.IsKill {
+			game.addFind(corpse, find)
 		}
 	}
 	game.piles.corpses = append(game.piles.corpses, corpse)
@@ -559,14 +578,8 @@ func (game *Game) die(one, by *character) {
 	if one.state.Self != nil && one.state.Self.Safe != nil && game.makeWay(world.Position(*one.state.Self.Safe)) {
 		at = world.Position(*one.state.Self.Safe)
 	}
-	x, y := at.Tile()
-	if one.plane != at.Plane {
-		one.arrive()
-	}
-	one.plane, one.level = at.Plane, at.Level
-	one.at = walk.Position{X: int64(at.X), Y: int64(at.Y), Z: game.options.World.Level(at.Plane, at.Level).Cell(x, y).Height}
-	one.facing, one.jumped, one.moved, one.use, one.apart = facingSouth, true, true, nil, 0
-	one.mustSave, game.mustSave = true, true
+	game.moveTo(one, at)
+	one.facing = facingSouth
 	for _, den := range game.awake {
 		if two := den.who; two != nil && two.creature.target == one {
 			game.leaveAlone(two, one)

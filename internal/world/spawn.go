@@ -47,6 +47,11 @@ type Creature struct {
 	OpensDoors  bool
 	// Fighter is nil for one that nobody can attack.
 	Fighter *Fighter
+	// Talk is what it says to players, by its name in World.Stories, or empty.
+	// Option tells apart those with the same one.
+	Talk, Option string
+	Race         string
+	UsesBow      bool
 }
 
 // Look is what a creature, a player or a chest looks like, by the names in the art. The
@@ -114,7 +119,10 @@ func (surveyor *surveyor) creature(object *twpack.Object, own fields, zone level
 		// The other patterns lead along a way, which is not built yet.
 		Wanders: own.flag("monster.wanders") && (pattern == "" || pattern == "none") || pattern == "random",
 		WanderX: own.whole("monster.wander_distance_x", 0), WanderY: own.whole("monster.wander_distance_y", 0),
-		OpensDoors: has("opens_doors"),
+		OpensDoors: has("opens_doors"), Race: own.text("race"), UsesBow: own.flag("monster.can_use_bows"),
+	}
+	if err := surveyor.findTalk(&made, object); err != nil {
+		return Creature{}, err
 	}
 	made.MostLevel = made.Level
 	if color := slices.Index(fight.DangerNames[:], own.text("spawn.level_color")); color > 0 {

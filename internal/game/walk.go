@@ -6,6 +6,7 @@ import (
 	saved "github.com/atrinik/server/internal/character"
 	"github.com/atrinik/server/internal/items"
 	"github.com/atrinik/server/internal/session"
+	"github.com/atrinik/server/internal/story"
 	"github.com/atrinik/server/internal/world"
 	"github.com/seraphinastudios/tilewright-world/go/walk"
 )
@@ -87,7 +88,9 @@ type character struct {
 	// seesFights: the page can show a fight. Creatures strike nobody who would
 	// not know what happens.
 	seesFights bool
-	own        ownTold
+	// seesTalks: the page can show a talk and the journal.
+	seesTalks bool
+	own       ownTold
 
 	// piles are those that the player sees, of all if allPiles is set, and of
 	// those that have changed otherwise. They were looked at from pilesFrom, with
@@ -97,7 +100,14 @@ type character struct {
 	pilesFrom  Tile
 	pilesRooms int
 	answer     *Answer
-	newSpeed   *SpeedChange
+	talk       *talk
+	// speech, lines and talkEnded are what the player is to be told of talks.
+	speech    *story.Speech
+	lines     []line
+	talkEnded bool
+
+	isMale, isFemale bool
+	newSpeed         *SpeedChange
 
 	// The rest is for a single tick, except how many ticks the character was
 	// moved to stand apart since it last walked.

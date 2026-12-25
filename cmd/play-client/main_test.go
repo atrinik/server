@@ -545,3 +545,42 @@ func TestFightARat(t *testing.T) {
 		t.Fatal(told)
 	}
 }
+
+// A talk, a quest and the journal, also after the server has started again.
+func TestTalkAndJournal(t *testing.T) {
+	t.Parallel()
+	state := t.TempDir()
+	var log bytes.Buffer
+	address, store, stop := serveOnce(t, state, "talks", &log)
+	if err := store.Add(t.Context(), "talker", "a long password"); err != nil {
+		t.Fatal(err)
+	}
+	try := func(input string) string {
+		t.Helper()
+		var output bytes.Buffer
+		if err := run([]string{"-server", "ws://" + address + playserver.Path, "-name", "talker"}, strings.NewReader("a long password\n"+input+"quit\n"), &output, &output); err != nil {
+			t.Fatal(output.String(), err)
+		}
+		return output.String()
+	}
+	look := try("make 1 Mira\nenter 1\ngo 36 1649\npeople\nanswer 1\nsay hello\ntalk\ntalk x\njournal\nhelp\n")
+	for _, want := range []string{"nobody talks with you", "The journal has 0 quests", "answer NUMBER"} {
+		if !strings.Contains(look, want) {
+			t.Fatal(want, look)
+		}
+	}
+	woman := numberOf(t, look, "old woman")
+	said := try("enter 1\ngo 36 1649\ntalk " + woman + "\nsay staff\nanswer 9\nanswer 1\nanswer 1\nbye\nanswer 1\njournal\n")
+	for _, want := range []string{"A rat has my staff, miss.", "2) Bye.", "NOT_UNDERSTOOD", "REASON_GONE", "The one over there.", "something new in the journal", "Thank you.",
+		"nobody talks with you", "The Stolen Staff: running", "(0 of 1 Her Staff)"} {
+		if !strings.Contains(said, want) {
+			t.Fatal(want, said)
+		}
+	}
+	stop()
+	address, _, stop = serveOnce(t, state, "talks", &log)
+	defer stop()
+	if after := try("enter 1\njournal\n"); !strings.Contains(after, "The Stolen Staff: running") || !strings.Contains(after, "(0 of 1 Her Staff)") {
+		t.Fatal(after)
+	}
+}

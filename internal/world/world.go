@@ -16,6 +16,7 @@ import (
 	"github.com/atrinik/server/internal/character"
 	"github.com/atrinik/server/internal/fight"
 	"github.com/atrinik/server/internal/items"
+	"github.com/atrinik/server/internal/story"
 	"github.com/seraphinastudios/tilewright-world/go/twpack"
 	"github.com/seraphinastudios/tilewright-world/go/twpiece"
 	"github.com/seraphinastudios/tilewright-world/go/walk"
@@ -103,6 +104,7 @@ type World struct {
 	skills  []Skill
 	unarmed fight.Weapon
 	poison  Look
+	stories *story.Book
 }
 
 // Load checks a pack, cuts it into pieces and finds the hidden rooms. Its
@@ -179,7 +181,13 @@ func arrange(ctx context.Context, pack *twpack.Pack, rules *twpiece.Rules, cut *
 	surveyor := &surveyor{ctx: ctx, pack: pack, rules: rules, world: world, strings: make(map[uint32]string),
 		definitions: make(map[string]*definition), zones: make(map[levelZone]uint16), placeIndex: make(map[Place]uint16),
 		lookIndex: make(map[Look]uint16), factions: make(map[string]*bool), corpses: make(map[string]uint16)}
+	if err := surveyor.readStories(); err != nil {
+		return nil, err
+	}
 	if err := surveyor.readItems(); err != nil {
+		return nil, err
+	}
+	if err := world.stories.CheckGifts(); err != nil {
 		return nil, err
 	}
 	if err := surveyor.readLevels(); err != nil {
@@ -188,12 +196,20 @@ func arrange(ctx context.Context, pack *twpack.Pack, rules *twpiece.Rules, cut *
 	if err := surveyor.survey(); err != nil {
 		return nil, err
 	}
+	if err := world.stories.Moves(world.checkMove); err != nil {
+		return nil, err
+	}
 	if err := surveyor.findPlayers(); err != nil {
 		return nil, err
 	}
 	start := rules.Starts[0]
 	world.start = Position{Plane: start.Plane, Level: start.Layer, X: middle(start.X), Y: middle(start.Y)}
 	return world, nil
+}
+
+// At is the middle of a tile.
+func At(plane string, level int32, x, y int64) Position {
+	return Position{Plane: plane, Level: level, X: middle(x), Y: middle(y)}
 }
 
 // middle is the middle of a tile. The chunk of the tile was checked.

@@ -28,6 +28,7 @@ const (
 // numbers in it go on when the player enters again.
 type knowledge struct {
 	lastStep, arrival, things, items uint32
+	speeches, quests, questParts     uint32
 }
 
 func (knowledge *knowledge) add(update *game.Update) {
@@ -51,6 +52,20 @@ func (knowledge *knowledge) add(update *game.Update) {
 	if update.Contents != nil {
 		for index := range update.Contents.Items {
 			knowledge.items = max(knowledge.items, update.Contents.Items[index].ID)
+		}
+	}
+	if speech := update.Speech; speech != nil {
+		knowledge.speeches = max(knowledge.speeches, speech.Number)
+		for _, number := range speech.Items {
+			knowledge.items = max(knowledge.items, number)
+		}
+	}
+	if update.Journal != nil {
+		for _, one := range update.Journal.Quests {
+			knowledge.quests = max(knowledge.quests, one.Number)
+		}
+		for _, one := range update.Journal.Parts {
+			knowledge.questParts = max(knowledge.questParts, one.Number)
 		}
 	}
 }
@@ -162,7 +177,9 @@ func (connection *connection) enter(id session.Character) (*ending, playv1alpha1
 	entry := game.Entry{
 		ID: id, Seat: connection.seat.Number(), Name: chosen.Name, Look: look.Look, Strength: look.Strength, StartingItems: look.StartingItems,
 		Fighter: look.Fighter, SeesItems: connection.hasItems, KnowsSpeed: connection.knowsSpeed, SeesFights: connection.seesFights,
+		SeesTalks: connection.seesTalks, IsMale: look.IsMale, IsFemale: look.IsFemale,
 		LastStep: connection.known.lastStep, Arrivals: connection.known.arrival, Things: connection.known.things, Items: connection.known.items,
+		Speeches: connection.known.speeches, Quests: connection.known.quests, QuestParts: connection.known.questParts,
 	}
 	for {
 		present, _ := connection.seat.Character()

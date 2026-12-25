@@ -196,7 +196,7 @@ func itemMessages(update *game.Update, places *world.World) []*playv1alpha1.Serv
 			isStart = false
 		})
 	}
-	return messages
+	return append(messages, talkMessages(update)...)
 }
 
 // answerMessages says what came of a request that has worked.
@@ -239,6 +239,8 @@ var refusals = [items.RefusalCount]struct {
 	items.NoTarget:       {playv1alpha1.Refused_REASON_NO_TARGET, "no-target"},
 	items.WrongTarget:    {playv1alpha1.Refused_REASON_WRONG_TARGET, "wrong-target"},
 	items.NothingToShoot: {playv1alpha1.Refused_REASON_NOTHING_TO_SHOOT, "nothing-to-shoot"},
+	items.NothingToSay:   {playv1alpha1.Refused_REASON_NOTHING_TO_SAY, "nothing-to-say"},
+	items.NotUnderstood:  {playv1alpha1.Refused_REASON_NOT_UNDERSTOOD, "not-understood"},
 }
 
 // sendAnswer answers a request about items.

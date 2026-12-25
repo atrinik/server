@@ -67,10 +67,15 @@ type settings struct {
 	crowd   bool
 	items   bool
 	fights  bool
+	talks   bool
 	profile string
 	connect string
 	state   string
 }
+
+// talksTo says whether the player with this number, from 1, stands beside
+// somebody and talks. One in five does.
+func (settings settings) talksTo(number int) bool { return settings.talks && number%5 == 0 }
 
 func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
 	var settings settings
@@ -82,6 +87,7 @@ func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) erro
 	flags.BoolVar(&settings.crowd, "crowd", false, "everybody stays on one spot, and walks there")
 	flags.BoolVar(&settings.items, "items", false, "everybody also takes and drops something twice a second")
 	flags.BoolVar(&settings.fights, "fights", false, "everybody stays beside a place where creatures appear, and attacks the nearest one")
+	flags.BoolVar(&settings.talks, "talks", false, "one in five stays beside somebody, and says something twice a second")
 	flags.StringVar(&settings.profile, "cpuprofile", "", "write what the server spends its time on to a `file` for go tool pprof")
 	flags.StringVar(&settings.state, "state", "", "`folder` on the disk to save to, for a while (default: that for temporary files)")
 	flags.StringVar(&settings.connect, "connect", "", "only for play-load itself: be the players of this server")
@@ -89,7 +95,7 @@ func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) erro
 		return err
 	}
 	if flags.NArg() != 0 || settings.players < 1 || settings.players > mostPlayers || settings.time <= 0 || (settings.pack == "") == (settings.connect == "") {
-		return errors.New("usage: play-load -pack FILE [-players NUMBER] [-time DURATION] [-crowd] [-items] [-fights] [-state FOLDER] [-cpuprofile FILE]")
+		return errors.New("usage: play-load -pack FILE [-players NUMBER] [-time DURATION] [-crowd] [-items] [-fights] [-talks] [-state FOLDER] [-cpuprofile FILE]")
 	}
 	if settings.connect != "" {
 		return playAll(ctx, settings)
@@ -266,7 +272,7 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 	}
 	others, stopPlayers := context.WithCancel(ctx)
 	defer stopPlayers()
-	command := exec.CommandContext(others, self, "-connect", listener.Addr().String(), "-players", fmt.Sprint(settings.players), fmt.Sprintf("-crowd=%t", settings.crowd), fmt.Sprintf("-items=%t", settings.items), fmt.Sprintf("-fights=%t", settings.fights))
+	command := exec.CommandContext(others, self, "-connect", listener.Addr().String(), "-players", fmt.Sprint(settings.players), fmt.Sprintf("-crowd=%t", settings.crowd), fmt.Sprintf("-items=%t", settings.items), fmt.Sprintf("-fights=%t", settings.fights), fmt.Sprintf("-talks=%t", settings.talks))
 	command.Stdout, command.Stderr = stderr, stderr
 	if err := command.Start(); err != nil {
 		return err
@@ -297,6 +303,8 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 
 	const sent = `atrinik_packet_bytes_total{direction="out"}`
 	const done, refused = `atrinik_messages_sent_total{kind="done"}`, `atrinik_messages_sent_total{kind="refused"}`
+	const speeches, journals = `atrinik_messages_sent_total{kind="speech"}`, `atrinik_messages_sent_total{kind="journal"}`
+	speechesBefore, journalsBefore := count(metrics, speeches), count(metrics, journals)
 	doneBefore, refusedBefore := count(metrics, done), count(metrics, refused)
 	before, start := count(metrics, sent), time.Now()
 	if settings.profile != "" {
@@ -333,8 +341,11 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 	fmt.Fprintf(stdout, "saves beside the ticks: %d with %d characters, %s; %d failed\n", len(ticks.saving), ticks.saved, summary(ticks.saving), ticks.failed)
 	fmt.Fprintf(stdout, "creatures awake: %s; after somebody: %s\n", between(ticks.awake), between(ticks.hunting))
 	fmt.Fprintf(stdout, "searches for a way: %d, which looked at %d places; %d times one had to wait for the next tick\n", ticks.searches, ticks.places, ticks.waited)
-	if settings.items {
-		fmt.Fprintf(stdout, "requests about items: %d done, %d refused\n", count(metrics, done)-doneBefore, count(metrics, refused)-refusedBefore)
+	if settings.talks {
+		fmt.Fprintf(stdout, "talks: %d speeches and %d changes of a journal\n", count(metrics, speeches)-speechesBefore, count(metrics, journals)-journalsBefore)
+	}
+	if settings.items || settings.talks {
+		fmt.Fprintf(stdout, "requests: %d done, %d refused\n", count(metrics, done)-doneBefore, count(metrics, refused)-refusedBefore)
 	}
 	if settings.fights {
 		fmt.Fprintf(stdout, "fights: %d creatures and %d players have died\n", won.Load()-wonBefore, lost.Load()-lostBefore)
@@ -353,18 +364,24 @@ func spread(running *game.Game, places *world.World, settings settings) error {
 	skills := &character.Skills{List: []character.Skill{{Name: "skill_unarmed", Experience: strongExperience}}}
 	look := places.PlayerLook("")
 	visits, walkers := make([]*game.Visit, settings.players), make([]walker, settings.players)
-	var dens []world.Position
+	var dens, people []world.Position
 	if settings.fights {
-		dens = nearestDens(places)
+		dens = nearest(places, func(creature world.Creature) bool { return creature.Fighter != nil })
+	}
+	if settings.talks {
+		people = nearest(places, func(creature world.Creature) bool { return creature.Talk != "" })
 	}
 	for index := range visits {
 		state := &character.State{Skills: skills}
 		if len(dens) > 0 {
 			state.Self = &character.Self{At: character.Place(dens[index%len(dens)])}
 		}
+		if settings.talksTo(index+1) && len(people) > 0 {
+			state.Self = &character.Self{At: character.Place(people[index/5%len(people)])}
+		}
 		// Every connection has a seat with a higher number, and takes over.
 		visits[index] = running.Enter(game.Entry{ID: session.Character(index + 1), State: state, Fighter: look.Fighter, Look: look.Look, Strength: look.Strength, StartingItems: look.StartingItems})
-		walkers[index].crowd = settings.crowd || settings.fights
+		walkers[index].crowd = settings.crowd || settings.fights || settings.talksTo(index+1)
 	}
 	ticks := spreadTicks
 	if settings.crowd || settings.fights {
@@ -382,10 +399,10 @@ func spread(running *game.Game, places *world.World, settings settings) error {
 	return nil
 }
 
-// nearestDens returns the places near the start where creatures appear that can
-// be attacked: as many as the players can fill with some company.
-func nearestDens(places *world.World) []world.Position {
-	const mostDens = 100
+// nearest returns the places near the start where such creatures appear: as many
+// as the players can fill with some company.
+func nearest(places *world.World, isOne func(world.Creature) bool) []world.Position {
+	const most = 100
 	startX, startY := places.Start().Tile()
 	away := func(at world.Position) int64 {
 		x, y := at.Tile()
@@ -393,12 +410,12 @@ func nearestDens(places *world.World) []world.Position {
 	}
 	var found []world.Position
 	for _, spawn := range places.Spawns() {
-		if spawn.At.Plane == places.Start().Plane && slices.ContainsFunc(spawn.Creatures, func(creature world.Creature) bool { return creature.Fighter != nil }) {
+		if spawn.At.Plane == places.Start().Plane && slices.ContainsFunc(spawn.Creatures, isOne) {
 			found = append(found, spawn.At)
 		}
 	}
 	slices.SortStableFunc(found, func(one, two world.Position) int { return cmp.Compare(away(one), away(two)) })
-	return found[:min(len(found), mostDens)]
+	return found[:min(len(found), most)]
 }
 
 // walker decides where somebody goes.
