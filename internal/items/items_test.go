@@ -353,9 +353,9 @@ func TestUsing(t *testing.T) {
 	t.Parallel()
 	bearer := newBearer(t)
 	use := func(key uint64) (string, Refusal) {
-		after, _, text, refusal := bearer.Use(&bearer.keys, key, 1)
+		after, used, refusal := bearer.Use(&bearer.keys, key, 1)
 		bearer.Carried = after
-		return text, refusal
+		return used.Text, refusal
 	}
 	apples := bearer.add("apple", 2)
 	bearer.add("lamp", 2)
@@ -454,7 +454,7 @@ func TestSavingKeepsEverything(t *testing.T) {
 		if view := stack.View(); view.Name != "unknown item" || !view.IsUnusable || !view.CannotBeDropped || view.Grams != 0 || view.Count != stack.Count || view.Group != Materials {
 			t.Fatalf("%+v", view)
 		}
-		if _, _, _, refusal := bearer.Use(&bearer.keys, stack.Key, 1); refusal != CannotUse || bearer.wear(stack.Key, NoSlot) != CannotWear || !stack.CannotDrop() || !stack.StaysWithOwner() {
+		if _, _, refusal := bearer.Use(&bearer.keys, stack.Key, 1); refusal != CannotUse || bearer.wear(stack.Key, NoSlot) != CannotWear || !stack.CannotDrop() || !stack.StaysWithOwner() {
 			t.Fatal("it can be used")
 		}
 	}

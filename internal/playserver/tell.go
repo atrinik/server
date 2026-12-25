@@ -65,7 +65,7 @@ const mostMoved = 30
 // messages says an update in the words of the protocol. What the player may
 // know has been decided before.
 func messages(update *game.Update, places *world.World) []*playv1alpha1.ServerMessage {
-	var messages []*playv1alpha1.ServerMessage
+	messages := fightMessages(update, places)
 	if arrived := update.Arrived; arrived != nil {
 		messages = append(messages, &playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Arrived{Arrived: &playv1alpha1.Arrived{
 			Tick: update.Tick, Arrival: arrived.Self.Arrival, Plane: arrived.Self.Position.Plane, ChunkTiles: world.ChunkTiles,
@@ -92,7 +92,7 @@ func messages(update *game.Update, places *world.World) []*playv1alpha1.ServerMe
 	if update.Sight != nil {
 		messages = append(messages, &playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Sight{Sight: sight(update.Tick, update.Sight, places)}})
 	}
-	messages = append(messages, itemMessages(update)...)
+	messages = append(messages, itemMessages(update, places)...)
 	moved, isFirst := others(update.Moved), true
 	for ; isFirst && update.Self != nil || len(moved) > 0; isFirst = false {
 		count := min(len(moved), mostMoved)
@@ -148,7 +148,8 @@ func sight(tick uint32, sight *game.Sight, places *world.World) *playv1alpha1.Si
 		look := places.Look(other.Look)
 		thing := &playv1alpha1.Thing{
 			Id: other.ID, Kind: playv1alpha1.Thing_KIND_CREATURE, Position: point(other.Position), Facing: uint32(other.Facing),
-			Name: look.Name, Image: look.Image, Animation: look.Animation}
+			Name: look.Name, Image: look.Image, Animation: look.Animation,
+			HealthPercent: uint32(other.Health), Danger: playv1alpha1.Thing_Danger(other.Danger), CanBeAttacked: other.CanBeAttacked}
 		if other.IsPlayer {
 			thing.Kind, thing.Name = playv1alpha1.Thing_KIND_PLAYER, other.Name
 		}
@@ -160,7 +161,10 @@ func sight(tick uint32, sight *game.Sight, places *world.World) *playv1alpha1.Si
 			look = places.Look(one.Look)
 		}
 		message.Things = append(message.Things, &playv1alpha1.Thing{Id: one.ID, Kind: pileKinds[one.Kind], Position: point(one.Position), Facing: uint32(one.Facing),
-			Name: look.Name, Image: look.Image, Animation: look.Animation, Opens: true, Count: one.Count, Others: one.Others})
+			Name: look.Name, Image: look.Image, Animation: look.Animation, Opens: one.Opens, Count: one.Count, Others: one.Others})
+	}
+	for _, one := range sight.Health {
+		message.Health = append(message.Health, &playv1alpha1.Health{Id: one.ID, Percent: uint32(one.Percent)})
 	}
 	if speed := sight.Speed; speed != nil {
 		message.Speed = &playv1alpha1.SpeedChange{FromStep: speed.From, Speed: speed.Speed}

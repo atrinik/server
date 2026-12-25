@@ -11,11 +11,11 @@ const (
 	MostRequests = 16
 	// burnTicks is how often a lamp that is lit burns down a little.
 	burnTicks = 10 * ticksPerSecond
-	// startLevel is the level of every character until there is experience.
+	// startLevel is the level of a new character.
 	startLevel = 1
 )
 
-// Act is what a player wants to do with an item.
+// Act is what a player wants to do with an item, or in a fight.
 type Act uint8
 
 // The acts.
@@ -32,6 +32,10 @@ const (
 	Examine             // Item
 	Open                // Thing
 	Close               // Thing
+	Aim                 // at Thing or nobody, to Attack or not
+	Shoot               // not built yet, like the next two
+	Cast
+	SetQuickSlot
 )
 
 // Request is something that a player wants to do. All numbers are those of the
@@ -50,6 +54,7 @@ type Request struct {
 	OnThing uint32
 	OnTile  bool
 	Arrival uint32
+	Attack  bool
 }
 
 // Answer is what came of a request.
@@ -166,7 +171,7 @@ func (game *Game) serve(character *character) {
 	character.answer = nil
 	if view := &character.view; view.arrives {
 		view.open = nil
-	} else if view.open != nil && (len(view.open.pile.stacks) == 0 && view.open.pile.chest == nil || !game.canReach(character, view.open.pile)) {
+	} else if view.open != nil && (view.open.pile.isGone() || !game.canReach(character, view.open.pile)) {
 		view.closed, view.open = view.open.thing, nil
 	}
 	if character.burning++; character.burning >= burnTicks {
@@ -184,6 +189,9 @@ func (game *Game) serve(character *character) {
 		character.load = character.carried.Load()
 		character.weighed = character.carried
 		game.setSpeed(character, character.load.Slowness())
+	}
+	if character.hero.geared != character.carried {
+		game.embody(character)
 	}
 }
 
@@ -219,6 +227,14 @@ func (game *Game) do(character *character, request *Request, answer *Answer) ite
 	keys, carried, open := &game.piles.keys, character.carried, character.view.open
 	key := itemOf(character.holding.stacks, request.Item)
 	switch request.Act {
+	case Aim:
+		return game.aim(character, request)
+	case Shoot:
+		return items.NothingToShoot
+	case Cast:
+		return items.Gone // Nobody knows a spell yet.
+	case SetQuickSlot:
+		return items.NotPossible
 	case Open:
 		return game.openPile(character, request.Thing)
 	case Close:
@@ -281,7 +297,7 @@ func (game *Game) do(character *character, request *Request, answer *Answer) ite
 	after := carried
 	switch request.Act {
 	case Wear:
-		after, refusal = carried.Wear(keys, key, request.Slot, startLevel)
+		after, refusal = carried.Wear(keys, key, request.Slot, character.fighter.level)
 	case TakeOff:
 		after, refusal = carried.TakeOff(key)
 	case UseBag:
@@ -291,7 +307,10 @@ func (game *Game) do(character *character, request *Request, answer *Answer) ite
 		case request.OnItem != 0:
 			after, refusal = carried.Refill(keys, key, itemOf(character.holding.stacks, request.OnItem))
 		case request.OnThing == 0 && !request.OnTile:
-			after, answer.Title, answer.Text, refusal = carried.Use(keys, key, startLevel)
+			var used items.Used
+			after, used, refusal = carried.Use(keys, key, character.fighter.level)
+			answer.Title, answer.Text = used.Title, used.Text
+			game.eat(character, used.Meal)
 		case carried.Find(key) == nil || request.OnThing != 0 && !character.view.sees(request.OnThing) ||
 			request.OnTile && (character.view.arrives || request.Arrival != character.view.arrival):
 			refusal = items.Gone
@@ -378,6 +397,9 @@ func (game *Game) putDown(character *character, request *Request, key uint64) it
 	switch {
 	case isPut:
 		pile, most := open.pile, mostInHeap
+		if pile.vanishesAt != 0 {
+			return items.CannotPut // It would be lost with the corpse.
+		}
 		if pile.chest != nil {
 			most = mostInChest
 			if pile.chest.MostGrams > 0 && pile.grams()+taken.Count*taken.Grams() > pile.chest.MostGrams {
@@ -398,7 +420,7 @@ func (game *Game) putDown(character *character, request *Request, key uint64) it
 // openPile opens a chest, or all that lies on a tile.
 func (game *Game) openPile(character *character, id uint32) items.Refusal {
 	thing := character.view.thing(id)
-	if thing == nil || thing.pile.chest == nil && len(thing.pile.stacks) == 0 {
+	if thing == nil || thing.pile.isGone() {
 		return items.Gone
 	}
 	pile := thing.pile
@@ -409,10 +431,12 @@ func (game *Game) openPile(character *character, id uint32) items.Refusal {
 		if chest.IsShut || chest.Key != "" && !character.carried.HasKey(chest.Key) {
 			return items.Locked
 		}
+		if !pile.mayOpen(character) {
+			return items.NotYours
+		}
 		game.fill(pile)
-		if pile.isTrapped {
-			// It goes off once. What it does comes with health.
-			pile.isTrapped = false
+		if pile.trap != "" {
+			game.springTrap(character, pile) // It goes off once.
 			return items.Trapped
 		}
 	}

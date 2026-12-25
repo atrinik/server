@@ -17,6 +17,9 @@ type choice struct {
 	list    *playv1alpha1.Characters
 	refused *playv1alpha1.Refused
 	request uint32 // the newest that was sent
+	// leaves is how long the character has to stay after a fight, until ask
+	// waits so long.
+	leaves time.Duration
 	// news receives when anything was heard.
 	news chan struct{}
 	// serverHasList: the server has one, and the client asked for it.
@@ -59,8 +62,10 @@ func (client *client) ask(isAnswered func() bool, message func(request uint32) *
 	client.mu.Lock()
 	client.request++
 	request := client.request
-	client.refused = nil
+	client.refused, client.leaves = nil, 0
 	client.mu.Unlock()
+	late := time.NewTimer(patience)
+	defer late.Stop()
 	ctx, cancel := context.WithTimeout(context.Background(), patience)
 	defer cancel()
 	if err := write(ctx, client.line, message(request)); err != nil {
@@ -69,6 +74,10 @@ func (client *client) ask(isAnswered func() bool, message func(request uint32) *
 	for {
 		client.mu.Lock()
 		refused, isDone := client.refused, isAnswered()
+		if client.leaves > 0 {
+			late.Reset(patience + client.leaves)
+			client.leaves = 0
+		}
 		client.mu.Unlock()
 		if refused.GetRequest() == request {
 			if seconds := refused.GetRetrySeconds(); seconds > 0 {
@@ -83,7 +92,7 @@ func (client *client) ask(isAnswered func() bool, message func(request uint32) *
 		case <-client.news:
 		case <-client.ended:
 			return errBroke
-		case <-ctx.Done():
+		case <-late.C:
 			return errors.New("the server does not answer")
 		}
 	}
@@ -160,7 +169,8 @@ func (client *client) hearChoice(message *playv1alpha1.ServerMessage) {
 	case *playv1alpha1.ServerMessage_Refused:
 		client.refused = kind.Refused
 	case *playv1alpha1.ServerMessage_Leaving:
-		fmt.Fprintf(client.output, "The character leaves in %v.\n", time.Duration(kind.Leaving.GetSeconds())*time.Second)
+		client.leaves = time.Duration(kind.Leaving.GetSeconds()) * time.Second
+		fmt.Fprintf(client.output, "The character leaves in %v.\n", client.leaves)
 	case *playv1alpha1.ServerMessage_Saving:
 		if kind.Saving.GetFailing() {
 			fmt.Fprintln(client.output, "The server cannot save what you do now.")

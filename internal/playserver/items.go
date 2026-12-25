@@ -7,6 +7,7 @@ import (
 	"github.com/atrinik/protocol/play"
 	"github.com/atrinik/server/internal/game"
 	"github.com/atrinik/server/internal/items"
+	"github.com/atrinik/server/internal/world"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -75,9 +76,11 @@ func (connection *connection) ask(request *game.Request) *ending {
 // leave and nothing from before that waits any more, it is time now.
 func (connection *connection) answered() *ending {
 	connection.waitingRequests--
-	if connection.leaving != nil {
+	if connection.leaving != nil && connection.departure == nil {
 		if connection.beforeLeaving--; connection.beforeLeaving <= 0 {
-			return connection.leave(connection.leaving)
+			if end := connection.leaveOrWait(); end != nil || connection.visit == nil {
+				return end
+			}
 		}
 	}
 	connection.visit.Answered()
@@ -89,20 +92,20 @@ func (connection *connection) askToLeave(wish *playv1alpha1.Leave) *ending {
 	if connection.leaving != nil {
 		return connection.unexpected()
 	}
-	if connection.waitingRequests == 0 {
-		return connection.leave(wish)
-	}
 	connection.leaving, connection.beforeLeaving = wish, connection.waitingRequests
+	if connection.waitingRequests == 0 {
+		return connection.leaveOrWait()
+	}
 	return nil
 }
 
 // stay ends the waiting, if something waits under this number. Otherwise the
 // answer may have been on its way.
 func (connection *connection) stay(wish *playv1alpha1.Stay) *ending {
-	if connection.leaving.GetRequest() != wish.GetRequest() {
+	if connection.leaving.GetRequest() != wish.GetRequest() && connection.entering.GetRequest() != wish.GetRequest() {
 		return nil
 	}
-	connection.leaving = nil
+	connection.stopWaitingToLeave()
 	return connection.refuseRequest(wish.GetRequest(), playv1alpha1.Refused_REASON_STAYED, 0)
 }
 
@@ -158,8 +161,8 @@ func item(state *game.ItemState) *playv1alpha1.Item {
 	return message
 }
 
-// itemMessages says what an update has about items.
-func itemMessages(update *game.Update) []*playv1alpha1.ServerMessage {
+// itemMessages says what an update has about items and the own state.
+func itemMessages(update *game.Update, places *world.World) []*playv1alpha1.ServerMessage {
 	var messages []*playv1alpha1.ServerMessage
 	if inventory := update.Inventory; inventory != nil {
 		isFirst := true
@@ -181,6 +184,7 @@ func itemMessages(update *game.Update) []*playv1alpha1.ServerMessage {
 			messages = append(messages, &playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Inventory{Inventory: message}})
 		})
 	}
+	messages = append(messages, ownMessages(update, places)...)
 	if update.Closed != 0 {
 		messages = append(messages, &playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Closed{Closed: &playv1alpha1.Closed{Thing: update.Closed}}})
 	}
@@ -198,14 +202,7 @@ func itemMessages(update *game.Update) []*playv1alpha1.ServerMessage {
 // answerMessages says what came of a request that has worked.
 func answerMessages(answer *game.Answer) []*playv1alpha1.ServerMessage {
 	if details := answer.Details; details != nil {
-		message := &playv1alpha1.ItemDetails{Request: answer.Request, Item: answer.Item, Description: details.Description, Copper: uint64(details.Copper)}
-		for _, fact := range details.Facts {
-			if fact.Text != "" {
-				message.Facts = append(message.Facts, &playv1alpha1.Fact{Name: fact.Name, Value: &playv1alpha1.Fact_Text{Text: fact.Text}})
-			} else {
-				message.Facts = append(message.Facts, &playv1alpha1.Fact{Name: fact.Name, Value: &playv1alpha1.Fact_Number{Number: fact.Number}})
-			}
-		}
+		message := &playv1alpha1.ItemDetails{Request: answer.Request, Item: answer.Item, Description: details.Description, Copper: uint64(details.Copper), Facts: facts(details.Facts)}
 		return []*playv1alpha1.ServerMessage{{Message: &playv1alpha1.ServerMessage_ItemDetails{ItemDetails: message}}}
 	}
 	var messages []*playv1alpha1.ServerMessage
@@ -223,21 +220,25 @@ var refusals = [items.RefusalCount]struct {
 	reason playv1alpha1.Refused_Reason
 	label  string
 }{
-	items.Gone:         {playv1alpha1.Refused_REASON_GONE, "gone"},
-	items.OutOfReach:   {playv1alpha1.Refused_REASON_OUT_OF_REACH, "out-of-reach"},
-	items.TooHeavy:     {playv1alpha1.Refused_REASON_TOO_HEAVY, "too-heavy"},
-	items.TooManyItems: {playv1alpha1.Refused_REASON_TOO_MANY_ITEMS, "too-many-items"},
-	items.CannotDrop:   {playv1alpha1.Refused_REASON_CANNOT_DROP, "cannot-drop"},
-	items.CannotWear:   {playv1alpha1.Refused_REASON_CANNOT_WEAR, "cannot-wear"},
-	items.LevelTooLow:  {playv1alpha1.Refused_REASON_LEVEL_TOO_LOW, "level-too-low"},
-	items.Cursed:       {playv1alpha1.Refused_REASON_CURSED, "cursed"},
-	items.NoBagSlot:    {playv1alpha1.Refused_REASON_NO_BAG_SLOT, "no-bag-slot"},
-	items.NotForGroup:  {playv1alpha1.Refused_REASON_NOT_FOR_GROUP, "not-for-group"},
-	items.CannotUse:    {playv1alpha1.Refused_REASON_CANNOT_USE, "cannot-use"},
-	items.Locked:       {playv1alpha1.Refused_REASON_LOCKED, "locked"},
-	items.Trapped:      {playv1alpha1.Refused_REASON_TRAPPED, "trapped"},
-	items.NotPossible:  {playv1alpha1.Refused_REASON_NOT_POSSIBLE, "not-possible"},
-	items.CannotPut:    {playv1alpha1.Refused_REASON_CANNOT_PUT, "cannot-put"},
+	items.Gone:           {playv1alpha1.Refused_REASON_GONE, "gone"},
+	items.OutOfReach:     {playv1alpha1.Refused_REASON_OUT_OF_REACH, "out-of-reach"},
+	items.TooHeavy:       {playv1alpha1.Refused_REASON_TOO_HEAVY, "too-heavy"},
+	items.TooManyItems:   {playv1alpha1.Refused_REASON_TOO_MANY_ITEMS, "too-many-items"},
+	items.CannotDrop:     {playv1alpha1.Refused_REASON_CANNOT_DROP, "cannot-drop"},
+	items.CannotWear:     {playv1alpha1.Refused_REASON_CANNOT_WEAR, "cannot-wear"},
+	items.LevelTooLow:    {playv1alpha1.Refused_REASON_LEVEL_TOO_LOW, "level-too-low"},
+	items.Cursed:         {playv1alpha1.Refused_REASON_CURSED, "cursed"},
+	items.NoBagSlot:      {playv1alpha1.Refused_REASON_NO_BAG_SLOT, "no-bag-slot"},
+	items.NotForGroup:    {playv1alpha1.Refused_REASON_NOT_FOR_GROUP, "not-for-group"},
+	items.CannotUse:      {playv1alpha1.Refused_REASON_CANNOT_USE, "cannot-use"},
+	items.Locked:         {playv1alpha1.Refused_REASON_LOCKED, "locked"},
+	items.Trapped:        {playv1alpha1.Refused_REASON_TRAPPED, "trapped"},
+	items.NotPossible:    {playv1alpha1.Refused_REASON_NOT_POSSIBLE, "not-possible"},
+	items.CannotPut:      {playv1alpha1.Refused_REASON_CANNOT_PUT, "cannot-put"},
+	items.NotYours:       {playv1alpha1.Refused_REASON_NOT_YOURS, "not-yours"},
+	items.NoTarget:       {playv1alpha1.Refused_REASON_NO_TARGET, "no-target"},
+	items.WrongTarget:    {playv1alpha1.Refused_REASON_WRONG_TARGET, "wrong-target"},
+	items.NothingToShoot: {playv1alpha1.Refused_REASON_NOTHING_TO_SHOOT, "nothing-to-shoot"},
 }
 
 // sendAnswer answers a request about items.

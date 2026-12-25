@@ -260,7 +260,7 @@ func TestListsInParts(t *testing.T) {
 		}
 		var ids, gone, open []uint32
 		starts, isOver := 0, false
-		for _, message := range itemMessages(update) {
+		for _, message := range itemMessages(update, nil) {
 			data, err := play.EncodeServer(message)
 			if err != nil {
 				t.Fatal(count, err)

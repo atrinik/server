@@ -11,6 +11,7 @@ import (
 	"time"
 
 	saved "github.com/atrinik/server/internal/character"
+	"github.com/atrinik/server/internal/fight"
 	"github.com/atrinik/server/internal/items"
 	"github.com/atrinik/server/internal/saving"
 	"github.com/atrinik/server/internal/session"
@@ -38,7 +39,10 @@ const (
 
 // Options are what a game needs.
 type Options struct {
-	World *world.World
+	// LeaveAfterFight is how long somebody has to stay who wants to leave in a
+	// fight. It is 30 s if it is 0.
+	LeaveAfterFight time.Duration
+	World           *world.World
 	// Seed is where chance comes from. It must be another one at each start,
 	// and nobody may learn it.
 	Seed [2]uint64
@@ -53,11 +57,14 @@ type Options struct {
 	// Panicked is called from a deferred function while a mistake is being
 	// contained.
 	Panicked func()
+	// Fought is called with the level of a creature that players have beaten, or
+	// of a character that has died. It must not wait.
+	Fought func(level int64, isWon bool)
 }
 
 // Ticked says how long the parts of a tick took, and what creatures did in it.
 type Ticked struct {
-	Walking, Creatures, Items, Telling, Saving time.Duration
+	Walking, Fights, Creatures, Items, Telling, Saving time.Duration
 	// Effort has the time for finding ways, which is not part of Creatures.
 	Effort
 	// Dropped is how many stacks lie on the ground for a while, and Early how
@@ -67,7 +74,7 @@ type Ticked struct {
 
 // All is how long the whole tick took.
 func (ticked *Ticked) All() time.Duration {
-	return ticked.Walking + ticked.Creatures + ticked.Paths + ticked.Items + ticked.Telling + ticked.Saving
+	return ticked.Walking + ticked.Fights + ticked.Creatures + ticked.Paths + ticked.Items + ticked.Telling + ticked.Saving
 }
 
 // Game is the world and everybody in it.
@@ -190,6 +197,9 @@ func (game *Game) Tick() {
 	for _, character := range game.characters {
 		game.contain(character, game.walk)
 	}
+	stepped := time.Now()
+	game.fights()
+	fought := time.Now()
 	game.gather()
 	walked := time.Now()
 	game.live()
@@ -229,7 +239,7 @@ func (game *Game) Tick() {
 	told := time.Now()
 	game.save()
 	if game.options.Ticked != nil {
-		game.options.Ticked(Ticked{Walking: walked.Sub(start) + stood.Sub(lived), Creatures: lived.Sub(walked) - game.effort.Paths,
+		game.options.Ticked(Ticked{Walking: stepped.Sub(start) + walked.Sub(fought) + stood.Sub(lived), Fights: fought.Sub(stepped), Creatures: lived.Sub(walked) - game.effort.Paths,
 			Items: handled.Sub(stood), Telling: told.Sub(handled), Saving: time.Since(told), Effort: game.effort,
 			Dropped: game.piles.dropped, Early: game.piles.early})
 		game.piles.early = 0
@@ -288,9 +298,11 @@ type Entry struct {
 	// treasure list for one that never had any.
 	Strength      int64
 	StartingItems string
-	// SeesItems and KnowsSpeed say whether the page knows about items, and that
-	// the speed can change.
-	SeesItems, KnowsSpeed bool
+	// Fighter is how the character fights without items and levels.
+	Fighter fight.Player
+	// SeesItems, KnowsSpeed and SeesFights say whether the page knows about
+	// items, that the speed can change, and about fights.
+	SeesItems, KnowsSpeed, SeesFights bool
 	// LastStep, Arrivals, Things and Items are the highest numbers that the
 	// connection has used so far, for steps, for Arrived, for things and for
 	// items.
@@ -334,7 +346,10 @@ func (game *Game) Enter(entry Entry) *Visit {
 		current.visit, current.seat, current.use = visit, entry.Seat, nil
 		current.view = view{arrives: true, arrival: entry.Arrivals, lastID: entry.Things}
 		current.holding = holding{last: entry.Items}
-		current.seesItems, current.knowsSpeed = entry.SeesItems, entry.KnowsSpeed
+		current.seesItems, current.knowsSpeed, current.seesFights = entry.SeesItems, entry.KnowsSpeed, entry.SeesFights
+		current.own = ownTold{}
+		current.hero.target, current.hero.attacks, current.hero.hits, current.hero.busy = nil, false, nil, 0
+		current.hero.isAimless = false
 		current.settleSpeed()
 		current.lastStep = entry.LastStep
 		current.mustSave, game.mustSave = true, true

@@ -444,29 +444,37 @@ func (carried *Carried) UseBag(keys *NewKeys, key uint64, group Group) (*Carried
 	return after, None
 }
 
-// Use eats, drinks, reads, lights or puts out one of a stack. What is read comes
-// back with its title.
-func (carried *Carried) Use(keys *NewKeys, key uint64, level int64) (after *Carried, title, text string, refusal Refusal) {
+// Used is what came of using something: what is read, with its title, or what
+// eating it does.
+type Used struct {
+	Title, Text string
+	Meal        Meal
+}
+
+// Use eats, drinks, reads, lights or puts out one of a stack.
+func (carried *Carried) Use(keys *NewKeys, key uint64, level int64) (after *Carried, used Used, refusal Refusal) {
 	index := carried.index(key)
 	if index < 0 {
-		return carried, "", "", Gone
+		return carried, Used{}, Gone
 	}
 	switch stack := &carried.Stacks[index]; stack.use {
 	case Eat, Drink:
-		// What it does to the character comes with health.
-		after, _, refusal = carried.Remove(key, 1)
-		return after, "", "", refusal
+		meal := stack.meal()
+		if after, _, refusal = carried.Remove(key, 1); refusal == None {
+			used.Meal = meal
+		}
+		return after, used, refusal
 	case Read:
-		return carried, stack.shown().fullName(), stack.text, None
+		return carried, Used{Title: stack.shown().fullName(), Text: stack.text}, None
 	case Burn:
 		if stack.Slot == Light {
 			after, refusal = carried.TakeOff(key)
 		} else if after, refusal = carried.Wear(keys, key, Light, level); refusal == CannotWear {
 			refusal = CannotUse // It has burnt out.
 		}
-		return after, "", "", refusal
+		return after, Used{}, refusal
 	}
-	return carried, "", "", CannotUse
+	return carried, Used{}, CannotUse
 }
 
 // Refill uses fuel on a lamp.

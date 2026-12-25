@@ -211,6 +211,14 @@ func (update *Update) keep(before *Update) {
 	update.Moved = append(moved, newer...)
 }
 
+// isBehind says whether so much waits that what is only for showing is better
+// left out.
+func (visit *Visit) isBehind() bool {
+	visit.mu.Lock()
+	defer visit.mu.Unlock()
+	return visit.waiting > mostWaitingBytes/4
+}
+
 func (visit *Visit) fail(err error) {
 	visit.mu.Lock()
 	visit.err = err

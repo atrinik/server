@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"strings"
 	"sync"
@@ -473,5 +474,71 @@ func TestItemsAreShownOnceAllAreTold(t *testing.T) {
 	close(client.ended)
 	if err := <-shown; !errors.Is(err, errBroke) {
 		t.Fatal(err)
+	}
+}
+
+// heard can be read while the client writes.
+type heard struct {
+	mu   sync.Mutex
+	text strings.Builder
+}
+
+func (heard *heard) Write(data []byte) (int, error) {
+	heard.mu.Lock()
+	defer heard.mu.Unlock()
+	return heard.text.Write(data)
+}
+
+func (heard *heard) String() string {
+	heard.mu.Lock()
+	defer heard.mu.Unlock()
+	return heard.text.String()
+}
+
+func TestFightARat(t *testing.T) {
+	t.Parallel()
+	state := t.TempDir()
+	var log bytes.Buffer
+	address, store, stop := serveOnce(t, state, "fights", &log)
+	defer stop()
+	if err := store.Add(t.Context(), "fighter", "a long password"); err != nil {
+		t.Fatal(err)
+	}
+	reader, input := io.Pipe()
+	output, finished := &heard{}, make(chan error, 1)
+	go func() {
+		finished <- run([]string{"-server", "ws://" + address + playserver.Path, "-name", "fighter"}, reader, output, output)
+	}()
+	say := func(line string) {
+		if _, err := io.WriteString(input, line+"\n"); err != nil {
+			t.Error(err)
+		}
+	}
+	wait := func(wanted string) {
+		t.Helper()
+		for deadline := time.Now().Add(time.Minute); !strings.Contains(output.String(), wanted); time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("no %q in %s", wanted, output.String())
+			}
+		}
+	}
+	say("a long password")
+	say("make 2 Mira")
+	say("enter 1")
+	say("fight")
+	wait("nobody is here whom you could fight")
+	wait("is here: tile 40,165")
+	say("self")
+	wait("level 1 with 0 experience; the next begins with 2000")
+	// Whoever wins, somebody dies.
+	say("fight")
+	say("rest")
+	wait("You are well.")
+	say("quit")
+	if err := <-finished; err != nil {
+		t.Fatal(err)
+	}
+	if told := output.String(); !strings.Contains(told, "Hit: ") || strings.Contains(told, "Big rat") == strings.Contains(told, "You died, by big rat.") {
+		t.Fatal(told)
 	}
 }

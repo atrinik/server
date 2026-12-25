@@ -44,13 +44,15 @@ func (game *Game) save() {
 // changed is shared with the copy before.
 func (game *Game) copyOf(character *character) saving.Saved {
 	at := saved.Place(character.position())
+	character.copyFight()
 	self := character.state.Self
-	if self == nil || self.At != at || self.Facing != character.facing || character.unsavedRooms > 0 || self.Money != character.carried.Money {
+	health, mana := character.vitals()
+	if self == nil || !isSame(self.Health, health) || !isSame(self.Mana, mana) || self.At != at || self.Facing != character.facing || character.unsavedRooms > 0 || self.Money != character.carried.Money {
 		now := saved.Self{}
 		if self != nil {
 			now = *self
 		}
-		now.At, now.Facing, now.Money = at, character.facing, character.carried.Money
+		now.At, now.Facing, now.Money, now.Health, now.Mana = at, character.facing, character.carried.Money, health, mana
 		for _, room := range character.found[len(character.found)-character.unsavedRooms:] {
 			// Nobody who has the shorter list sees what is added to it.
 			now.Rooms = append(now.Rooms, game.options.World.RoomTile(room))
@@ -99,6 +101,7 @@ func (game *Game) bring(entry *Entry) *character {
 	made.plane, made.level = at.Plane, at.Level
 	made.at = walk.Position{X: int64(at.X), Y: int64(at.Y), Z: game.options.World.Level(at.Plane, at.Level).Cell(x, y).Height}
 	game.carry(made, entry)
+	game.prepare(made, entry)
 	return made
 }
 

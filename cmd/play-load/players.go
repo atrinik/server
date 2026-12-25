@@ -54,10 +54,13 @@ func playOne(ctx context.Context, settings settings, number int) error {
 	socket.SetReadLimit(play.MaximumServerMessageBytes)
 	group, ctx := errgroup.WithContext(ctx)
 	features := []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING}
-	if settings.items {
+	if settings.items || settings.fights {
 		features = append(features, playv1alpha1.Feature_FEATURE_CHARACTERS, playv1alpha1.Feature_FEATURE_ITEMS, playv1alpha1.Feature_FEATURE_SPEED)
 	}
-	hands := &hands{random: rand.New(rand.NewPCG(4, uint64(number))), carried: make(map[uint32]bool), lying: make(map[uint32]bool), inside: make(map[uint32]bool)}
+	if settings.fights {
+		features = append(features, playv1alpha1.Feature_FEATURE_FIGHTING)
+	}
+	hands := &hands{isFighting: settings.fights, foes: make(map[uint32]*playv1alpha1.Position), random: rand.New(rand.NewPCG(4, uint64(number))), carried: make(map[uint32]bool), lying: make(map[uint32]bool), inside: make(map[uint32]bool)}
 	group.Go(func() error {
 		if err := send(ctx, socket, &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Hello{Hello: &playv1alpha1.ClientHello{
 			Features: features}}}); err != nil {
@@ -91,7 +94,7 @@ func playOne(ctx context.Context, settings settings, number int) error {
 				if !hasArrived {
 					hasArrived = true
 					group.Go(func() error { return walk(ctx, socket, settings, number) })
-					if settings.items {
+					if settings.items || settings.fights {
 						group.Go(func() error { return takeAndDrop(ctx, socket, hands) })
 					}
 				}
@@ -139,7 +142,7 @@ func send(ctx context.Context, socket *websocket.Conn, message *playv1alpha1.Cli
 	return socket.Write(ctx, websocket.MessageBinary, data)
 }
 
-// hands takes and drops things, also out of open heaps and chests. It knows what
+// hands takes and drops things, also out of open heaps and chests, or attacks. It knows what
 // is carried, what lies about and what is inside.
 type hands struct {
 	mu             sync.Mutex
@@ -148,6 +151,9 @@ type hands struct {
 	inside         map[uint32]bool
 	self           *playv1alpha1.Position // on arrival
 	isWaiting      bool
+	isFighting     bool
+	foes           map[uint32]*playv1alpha1.Position // creatures in sight that can be attacked
+	attacks        bool
 	request        uint32
 }
 
@@ -158,6 +164,8 @@ func (hands *hands) hear(message *playv1alpha1.ServerMessage) {
 	case *playv1alpha1.ServerMessage_Arrived:
 		hands.self = kind.Arrived.GetSelf().GetPosition()
 		clear(hands.lying)
+		clear(hands.foes)
+		hands.attacks = false
 		clear(hands.inside)
 	case *playv1alpha1.ServerMessage_Inventory:
 		for _, item := range kind.Inventory.GetItems() {
@@ -180,6 +188,9 @@ func (hands *hands) hear(message *playv1alpha1.ServerMessage) {
 		clear(hands.inside)
 	case *playv1alpha1.ServerMessage_Sight:
 		for _, thing := range kind.Sight.GetThings() {
+			if thing.GetCanBeAttacked() {
+				hands.foes[thing.GetId()] = thing.GetPosition()
+			}
 			// The others are out of reach, at least for a crowd.
 			const near = 3 * 1024
 			x, y := thing.GetPosition().GetX()-hands.self.GetX(), thing.GetPosition().GetY()-hands.self.GetY()
@@ -189,7 +200,10 @@ func (hands *hands) hear(message *playv1alpha1.ServerMessage) {
 		}
 		for _, id := range kind.Sight.GetGone() {
 			delete(hands.lying, id)
+			delete(hands.foes, id)
 		}
+	case *playv1alpha1.ServerMessage_Targeted:
+		hands.attacks = kind.Targeted.GetAttacks() && kind.Targeted.GetThing() != 0
 	case *playv1alpha1.ServerMessage_Done:
 		hands.isWaiting = false
 	case *playv1alpha1.ServerMessage_Refused:
@@ -210,9 +224,15 @@ func (hands *hands) next() *playv1alpha1.ClientMessage {
 	if hands.isWaiting {
 		return nil
 	}
+	if hands.isFighting && (hands.attacks || len(hands.foes) == 0) {
+		return nil
+	}
 	hands.isWaiting = true
 	hands.request++
 	request := hands.request + 1 // 1 was for entering.
+	if hands.isFighting {
+		return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Target{Target: &playv1alpha1.Target{Request: request, Thing: hands.nearest(), Attack: true}}}
+	}
 	if item := pick(hands.carried); item != 0 && hands.random.IntN(2) == 0 {
 		return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Drop{Drop: &playv1alpha1.Drop{Request: request, Item: item}}}
 	}
@@ -227,6 +247,19 @@ func (hands *hands) next() *playv1alpha1.ClientMessage {
 		return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Take{Take: &playv1alpha1.Take{Request: request, What: &playv1alpha1.Take_Thing{Thing: thing}, Count: count}}}
 	}
 	return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Open{Open: &playv1alpha1.Open{Request: request, Thing: thing}}}
+}
+
+// nearest returns the foe that is nearest to where the player has arrived. It is
+// a guess, as the simulated players do not read positions.
+func (hands *hands) nearest() uint32 {
+	found, shortest := uint32(0), int64(0)
+	for id, at := range hands.foes {
+		x, y := int64(at.GetX()-hands.self.GetX()), int64(at.GetY()-hands.self.GetY())
+		if away := x*x + y*y; found == 0 || away < shortest || away == shortest && id < found {
+			found, shortest = id, away
+		}
+	}
+	return found
 }
 
 func takeAndDrop(ctx context.Context, socket *websocket.Conn, hands *hands) error {

@@ -111,7 +111,7 @@ func (application *App) SetReady(what string) { application.health.SetReady(true
 // Ticked records one tick of the game and how long its parts took.
 func (application *App) Ticked(ticked game.Ticked) {
 	application.health.Tick(time.Now())
-	for part, took := range map[string]time.Duration{"walking": ticked.Walking, "creatures": ticked.Creatures, "items": ticked.Items,
+	for part, took := range map[string]time.Duration{"walking": ticked.Walking, "fights": ticked.Fights, "creatures": ticked.Creatures, "items": ticked.Items,
 		"paths": ticked.Paths, "telling": ticked.Telling, "saving": ticked.Saving, "all": ticked.All()} {
 		_ = application.metrics.Observe("atrinik_tick_seconds", took.Seconds(), map[string]string{"part": part})
 	}
@@ -126,6 +126,25 @@ func (application *App) Ticked(ticked game.Ticked) {
 		"atrinik_path_searches_waited_total": ticked.Waited} {
 		_ = application.metrics.AddCounter(name, uint64(count), nil)
 	}
+}
+
+// Fought records a fight that a player has won or lost, by the level of who has
+// died.
+func (application *App) Fought(level int64, isWon bool) {
+	result, levels := "lost", "from-50"
+	if isWon {
+		result = "won"
+	}
+	for _, band := range [...]struct {
+		below int64
+		name  string
+	}{{5, "from-1"}, {10, "from-5"}, {20, "from-10"}, {50, "from-20"}} {
+		if level < band.below {
+			levels = band.name
+			break
+		}
+	}
+	_ = application.metrics.AddCounter("atrinik_fights_total", 1, map[string]string{"result": result, "levels": levels})
 }
 
 // Unknown records items that a character has and the world does not know.

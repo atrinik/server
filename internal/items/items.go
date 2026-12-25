@@ -84,7 +84,7 @@ const (
 	Other
 )
 
-// Refusal is why something cannot be done with an item.
+// Refusal is why something cannot be done with an item, or in a fight.
 type Refusal uint8
 
 // The refusals. None means that it was done.
@@ -105,6 +105,10 @@ const (
 	Trapped
 	NotPossible // Nobody can take it.
 	CannotPut
+	NotYours // It is a corpse that is kept for others.
+	NoTarget
+	WrongTarget
+	NothingToShoot
 
 	RefusalCount
 )

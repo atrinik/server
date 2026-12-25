@@ -206,6 +206,7 @@ func (client *client) handle(words []string) (bool, error) {
 	switch words[0] {
 	case "help":
 		fmt.Fprintln(client.output, itemHelp)
+		fmt.Fprintln(client.output, fightHelp)
 		return true, nil
 	case "items":
 		return true, client.showWhole()

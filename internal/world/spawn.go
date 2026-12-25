@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/atrinik/protocol/play"
+	"github.com/atrinik/server/internal/fight"
 	"github.com/seraphinastudios/tilewright-world/go/twpack"
 	"github.com/seraphinastudios/tilewright-world/go/twpiece"
 )
@@ -29,9 +30,8 @@ type Creature struct {
 	Weight int
 	// Look is for World.Look.
 	Look uint16
-	// Level is that of its place if the world gives it a colour instead of a
-	// level. The table of colours is not in the world yet.
-	Level int
+	// Level is the lowest that it can have, and MostLevel the highest.
+	Level, MostLevel int
 	// Speed is in tiles a second while it is calm. After somebody it is twice
 	// as fast.
 	Speed float64
@@ -45,6 +45,8 @@ type Creature struct {
 	// StandsStill: it never leaves its place.
 	StandsStill bool
 	OpensDoors  bool
+	// Fighter is nil for one that nobody can attack.
+	Fighter *Fighter
 }
 
 // Look is what a creature, a player or a chest looks like, by the names in the art. The
@@ -84,7 +86,7 @@ func (surveyor *surveyor) addSpawn(at twpiece.Position, object *twpack.Object, o
 			own.number("part.shape") != 0 {
 			continue
 		}
-		creature, err := surveyor.creature(own, zone)
+		creature, err := surveyor.creature(&object.Inventory[index], own, zone)
 		if err != nil {
 			return err
 		}
@@ -96,7 +98,7 @@ func (surveyor *surveyor) addSpawn(at twpiece.Position, object *twpack.Object, o
 	return nil
 }
 
-func (surveyor *surveyor) creature(own fields, zone levelZone) (Creature, error) {
+func (surveyor *surveyor) creature(object *twpack.Object, own fields, zone levelZone) (Creature, error) {
 	has := func(behavior string) bool {
 		list, _ := own["monster.behavior"].([]any)
 		return slices.Contains(list, any(behavior))
@@ -114,12 +116,14 @@ func (surveyor *surveyor) creature(own fields, zone levelZone) (Creature, error)
 		WanderX: own.whole("monster.wander_distance_x", 0), WanderY: own.whole("monster.wander_distance_y", 0),
 		OpensDoors: has("opens_doors"),
 	}
-	if color := own.text("spawn.level_color"); color != "" && color != "none" {
+	made.MostLevel = made.Level
+	if color := slices.Index(fight.DangerNames[:], own.text("spawn.level_color")); color > 0 {
 		difficulty, err := surveyor.difficulty(zone)
 		if err != nil {
 			return Creature{}, err
 		}
-		made.Level = max(made.Level, difficulty)
+		low, high := surveyor.world.levels.Range(fight.Danger(color), int64(difficulty), int64(made.Level))
+		made.Level, made.MostLevel = int(low), int(high)
 	}
 	hates, err := surveyor.hatesPlayers(own.text("faction.name"))
 	if err != nil {
@@ -127,6 +131,9 @@ func (surveyor *surveyor) creature(own fields, zone levelZone) (Creature, error)
 	}
 	if hates && !own.flag("monster.attacks_only_when_provoked") && !own.flag("monster.never_attacks") {
 		made.Notices = own.whole("monster.sight_range", 0)
+	}
+	if made.Fighter, err = surveyor.fighter(object, own, hates); err != nil {
+		return Creature{}, err
 	}
 	look := Look{Name: own.text("name"), Image: own.text("image"), Animation: own.text("animation")}
 	if !own.flag("is_animated") {

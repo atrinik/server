@@ -6,7 +6,8 @@
 
 With `creatures` after the directory it writes the same world with creatures in
 it, for `creatures.twpack`, and with `items` the same with items, chests and
-treasure lists, for `items.twpack`.
+treasure lists, for `items.twpack`. With `creatures items fights` it has both, and
+all that a fight needs, for `fights.twpack`.
 
 `tilewright` is the command of a tilewright-world release; 0.41.0 wrote the
 pack. Players start at tile 36,1651 of `overworld`, as rules.json says.
@@ -283,6 +284,48 @@ LYING = {
 }
 
 
+# What a fight needs besides.
+FIGHTS = {
+    "human_male": {"strength": 13, "dexterity": 13, "constitution": 13, "intelligence": 13, "power": 13, "max_health": 8, "max_mana": 4,
+                   "hit_bonus": 2, "hit_range": 20, "armor_class": 0},
+    "dwarf_female": {"strength": 15, "dexterity": 11, "constitution": 14},
+    "rat": {"race": "rat", "max_health": 5.5, "damage": 4.5, "hit_bonus": 1, "hit_range": 20, "armor_class": 10, "experience": 102,
+            "loot": "rat", "attack": {"cleave": 80}, "protection": {"cold": 25},
+            "monster": {"is_creature": True, "base_actions_per_second": 0.424, "sight_range": 3, "attacks_per_second": 0.25, "leaves_corpse": True}},
+    "wasp": {"race": "insect", "max_health": 5.0, "damage": 4.0, "armor_class": 8, "experience": 90, "attack": {"pierce": 50, "poison": 50},
+             "monster": {"is_creature": True, "base_actions_per_second": 0.8, "sight_range": 4, "attacks_only_when_provoked": True,
+                         "attacks_per_second": 0.5, "leaves_corpse": True, "health_per_six_actions": 15}},
+    "guard": {"race": "human", "max_health": 10.0, "damage": 10.0},
+    "corpse_default": {"layer": "item", "kind": "container", "name": "corpse", "image": "corpse.111", "container": {"kind": "corpse"}, **FIXED},
+    "corpse_rat": {"layer": "item", "kind": "container", "name": "dead rat", "image": "corpse_rat.111",
+                   "container": {"kind": "corpse", "only_holds": "rat"}, **FIXED},
+    "poisoning": {"layer": "item", "kind": "poisoning", "name": "poison", "image": "poisoning.111"},
+    "secret_drop": {"layer": "sys", "kind": "random_drop", "image": "secret_drop.111", "is_invisible": True, "drop": {"chance_one_in": 4}},
+    "skill_unarmed": {"layer": "item", "kind": "skill", "name": "unarmed", "image": "icon_unarmed.111", "attack": {"impact": 100},
+                      "skill": {"attack_delay_seconds": 1.0}},
+    "skill_slash_weapons": {"layer": "item", "kind": "skill", "name": "slash weapons", "image": "icon_slash.111"},
+    "skill_find_traps": {"layer": "item", "kind": "skill", "name": "find traps", "image": "icon_find.111"},
+    "skill_literacy": {"layer": "item", "kind": "skill", "name": "literacy", "image": "icon_literacy.111",
+                       "skill": {"is_ignored_for_character_level": True}},
+    "sword": {"attack": {"slash": 100}, "requires": {"skill": "skill_slash_weapons"},
+              "weapon": {"damage": 7, "hit_bonus": 4, "attack_delay_seconds": 2.0}},
+    "buckler": {"bonus": {"armor_class": 2, "block": 20}, "protection": {"cleave": 50}},
+    "needle": {"trap": {"damage": 4}, "attack": {"poison": 100}},
+}
+RAT_LOOT = {"picks_one": False, "entries": [{"item": "coppercoin", "count_up_to": 1}, {"item": "apple", "count_up_to": 1}]}
+# The colours are those of Atrinik; the experience is rounder.
+LEVELS = [{"level": level, "experience": 0 if level == 1 else 1000 * 2 ** (level - 1), "green": level - 2, "blue": level - 1, "yellow": level,
+           "orange": level + 1, "red": level + 2, "purple": level + 3} for level in range(1, 21)]
+
+
+def merge(one, two):
+    """The fields of both, where the second one wins."""
+    merged = dict(one)
+    for name, value in two.items():
+        merged[name] = merge(merged[name], value) if isinstance(value, dict) and isinstance(merged.get(name), dict) else value
+    return merged
+
+
 def write(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
@@ -323,6 +366,15 @@ def chunks(root, plane, level, picture, cx=CX, zone=None, more=()):
 
 def main():
     root = pathlib.Path(sys.argv[1])
+    fighting = "fights" in sys.argv[2:]
+    if fighting:
+        for name, values in FIGHTS.items():
+            known = next((group for group in (ITEMS, CREATURES) if name in group), DEFINITIONS)
+            known[name] = merge(known.get(name, {}), values)
+        LISTS["rat"] = RAT_LOOT
+        SPAWNS[0][0]["inventory"][0]["inventory"] = [
+            {"proto": "sword", "fields": {}}, {"proto": "bond", "fields": {}},
+            {"proto": "secret_drop", "fields": {}, "inventory": [{"proto": "ring", "fields": {}}]}]
     alive = "creatures" in sys.argv[2:]
     if alive:
         DEFINITIONS["spawn_point"] = {"layer": "sys", "kind": "spawn_point", "is_hidden_from_players": True, **FIXED}
@@ -333,7 +385,7 @@ def main():
         for name, values in ITEMS.items():
             DEFINITIONS[name] = ITEM | {"is_invisible": False} | values
         for name in ("human_male", "dwarf_female"):
-            DEFINITIONS[name] |= {"strength": 4, "starting_items": "start"}
+            DEFINITIONS[name] |= {"strength": DEFINITIONS[name].get("strength", 4), "starting_items": "start"}
     write(root / "world.jsonc", {
         "format": "tilewright.world/1", "profile": "profile/profile.jsonc", "planes": ["hall", "overworld"],
     })
@@ -344,7 +396,8 @@ def main():
         "ground_layers": ["floor", "mask"],
         "definition_types": {"proto": {"schema": "schema/proto.jsonc"}}
         | ({"faction": {"schema": "schema/faction.jsonc"}} if alive else {})
-        | ({name: {"schema": f"schema/{name}.jsonc"} for name in ("material", "treasure_list")} if lying else {}),
+        | ({name: {"schema": f"schema/{name}.jsonc"} for name in ("material", "treasure_list")} if lying else {})
+        | ({"level_table": {"schema": "schema/level_table.jsonc"}} if fighting else {}),
         "object_fields": "schema/object.jsonc", "zone_properties": "schema/zone.jsonc", "layer_height": 50,
     })
     boolean, integer, number, text = ({"type": name} for name in ("boolean", "integer", "number", "string"))
@@ -383,13 +436,18 @@ def main():
             write(root / f"defs/faction/{name}.jsonc", {
                 "format": "tilewright.def/1", "type": "faction", "id": name, "fields": values,
             })
+    if fighting:
+        write(root / "profile/schema/level_table.jsonc", {"format": "tilewright.schema/1", "fields": {
+            "highest_level": integer, "levels": {"type": "list", "items": {"type": "object", "fields": {name: integer for name in LEVELS[0]}}}}})
+        write(root / "defs/level_table/levels.jsonc", {
+            "format": "tilewright.def/1", "type": "level_table", "id": "levels", "fields": {"highest_level": len(LEVELS), "levels": LEVELS}})
     if lying:
         def shape(value):
             if isinstance(value, dict):
                 return {"type": "object", "fields": {name: shape(one) for name, one in value.items()}}
             return {bool: boolean, int: integer, float: number, str: text}[type(value)]
 
-        for values in ITEMS.values():
+        for values in [*ITEMS.values(), *(FIGHTS.values() if fighting else ())]:
             for name, value in values.items():
                 if name in ("base", "terrain"):
                     continue
@@ -404,7 +462,7 @@ def main():
         fields["is_unpaid"] = boolean
         fields["weight_kg"] = number
         fields["treasure"] = shape({"list": ""})
-        fields["container"] = shape({"kind": "", "max_weight_kg": 1.5})
+        fields["container"] = shape({"kind": "", "max_weight_kg": 1.5} | ({"only_holds": ""} if fighting else {}))
         objects = {name: kind for name, kind in fields.items() if name != "base"}
         entry = {"item": text, "list": text, "count_up_to": integer, "artifact_chance_percent": integer}
         write(root / "profile/schema/treasure_list.jsonc", {"format": "tilewright.schema/1", "fields": {

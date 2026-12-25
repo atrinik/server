@@ -35,9 +35,9 @@ the review.
 ## Foundation status
 
 The server lets players register with an invite code, make characters, walk around in the
-world with them, through doors, stairs and portals, see each other and creatures, and pick up, wear
-and drop items. Where a character stands, what it carries and which hidden rooms it has found is saved. The web client walks around
-too, but cannot register or choose a character yet.
+world with them, through doors, stairs and portals, see each other and creatures, pick up, wear
+and drop items, and fight. Where a character stands, how it is, what it carries, what it has learnt and which hidden rooms it has
+found is saved. The web client cannot show fights yet.
 [Play one area](decisions/0007-play-one-area.md) says what comes next, on top of the
 [walk-around design](decisions/0006-walk-around.md).
 
@@ -52,7 +52,7 @@ transport/storage/content/telemetry adapters
 ```
 
 Dependencies point inward. Network, database, generated protocol, and telemetry
-types cannot enter `internal/character`, `internal/domain`, `internal/game`, `internal/items`, `internal/kernel`,
+types cannot enter `internal/character`, `internal/domain`, `internal/fight`, `internal/game`, `internal/items`, `internal/kernel`,
 `internal/saving` or `internal/session`; an architecture test enforces that rule. Mutable world state has one owner. Bounded queues carry
 commands inward and immutable snapshots and committed events travel outward.
 
@@ -106,6 +106,8 @@ In the world it says where you are, and fetches the pieces of the world around y
 - `look` to see where you are and who is in sight;
 - `things` and `items` to see what lies about and what you carry, each with its number, and `help` for
   what to do with them, such as `take 8`, `wear 4`, `open 3`, `put 4` and `drop 4`;
+- `foes` to see whom you could fight, `fight` to go for the nearest until one of you is dead, or `attack 12` and
+  `target 0` to do it by hand. `self` says how you are, and `rest` waits until you are well;
 - `cut` to lose the connection, `back` to return without the password, and `quit`.
   After more than 30 seconds, `back` is refused and the player has to log in again.
 
@@ -115,7 +117,7 @@ go, and how far away they are. Start it twice, with two accounts, to see that.
 `-without-characters` does as pages did before there was a list: it enters at once.
 
 To see rats run after you in Brynknot, type `go 29 1653` and `use`, which leads down into the
-sewers. Wait there for half a minute, because creatures appear only after a while when the server
+sewers. A new character beats a big rat there most times, but not two at once. Wait there for half a minute, because creatures appear only after a while when the server
 has just started. Then `go 41 1651`, and when the rats have come, `go 34 1652`.
 
 Like a browser it takes WebTransport if that works. `-way websocket` or `-way webtransport` choose one,
@@ -126,7 +128,7 @@ The client is for trying things only and is not part of a release.
 ## Connections
 
 The messages are those of
-[`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.39.0/spec/play.md) in
+[`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.42.0/spec/play.md) in
 `atrinik/protocol`, over WebTransport or a WebSocket at `/v1/play`.
 
 - **WebTransport** is HTTP/3 over UDP, on the port with the same number. Positions and steps go as datagrams, so a
@@ -186,7 +188,7 @@ The messages are those of
   and says so in the log. Older servers refuse the new one. Remove the copy when you do not need it any more.
 - **`atrinik_saves_total`**, **`atrinik_saved_characters_total`**, **`atrinik_unsaved_seconds`** and `save` in
   **`atrinik_operation_seconds`** say how saving goes, and **`atrinik_requests_refused_total`** what the server refused at
-  the list and about items.
+  the list, about items and in fights.
 
 ## Walking
 
@@ -214,15 +216,14 @@ take up to three more goroutines, which change nothing, and waits for them.
 
 ### Creatures
 
-They cannot be fought yet. [The design](decisions/0007-play-one-area.md#creatures) says what comes next.
-
 - **They sleep** where no player is within 32 tiles, and then cost nothing. One that falls asleep is
   back at its place.
 - **They stand or wander**, and notice whom the world lets them notice, in line of sight. A rat does so
   at 3 tiles. They walk after that player and stop one tile away. Creatures that only defend themselves
-  leave everybody alone for now.
-- **They give up** after 5 seconds without seeing the player, or 20 tiles from their place, and walk
-  back. They do not use stairs, and open doors only if the world lets them. One that finds no way back
+  go for whoever attacks them.
+- **They give up** after 5 seconds without seeing the player, 20 tiles from their place, or when somebody hurts them
+  and they find no way for 5 seconds. They walk
+  back, nobody can hurt them meanwhile, and they are well again. They do not use stairs, and open doors only if the world lets them. One that finds no way back
   is put there once nobody sees it.
 - **They show no secret.** For them a secret passage is a wall, and so is the way into a hidden room.
   They do not notice anybody in there from outside. Chance comes from a number that the server makes up
@@ -252,9 +253,29 @@ design](decisions/0007-play-one-area.md#items) says why they are so.
   cannot be used. The log says `items.unknown`.
 - **What is not identified** shows only its plain kind. A chest does not say that it is locked or trapped before somebody tries.
 - **Too much weight** makes slower, down to half the speed.
-- **Without effect for now:** food, traps, and all that worn items do in a fight. Potions and scrolls cannot be used yet.
+- **Food** heals at once. Nobody gets hungry. Potions and scrolls cannot be used yet.
 - **`atrinik_dropped_items`** and **`atrinik_unknown_items_total`** count them, and
   **`atrinik_limits_reached_total`** has `item-requests` and `dropped-items`.
+
+### Fights
+
+[`internal/fight`](internal/fight) has the rules, and the world has the values. [The
+design](decisions/0007-play-one-area.md#fighting) says why they are so.
+
+- **Whoever attacks** strikes whenever the target is within 1.5 tiles, nothing is between them, and the last
+  action is over. Only creatures whom the world makes enemies of players can be attacked.
+- **Only pages that can show a fight** are in one. For others creatures run after the player and do nothing.
+- **Experience** goes to the skill of the weapon and to the character. Where several fought, each gets the part that
+  they did.
+- **A corpse** has what the creature carried. For a minute only those who had a part in it may open it, then
+  everybody, and after 5 minutes it is gone. Before somebody opens it, nothing tells what is in it.
+- **Whoever dies** wakes up at the safe place and has a fifth less health and damage for 5 minutes of playing. They
+  lose neither items nor experience.
+- **Leaving** takes 30 seconds for whoever was in a fight in the last 10. If the connection breaks, the character stays as
+  long as always, and can be hurt.
+- **Health and mana** come back within 2 minutes.
+- **Not there yet:** bows, thrown weapons, spells, and weapons that blind, slow, drain or paralyze.
+- **`atrinik_fights_total`** counts the creatures and the players that have died, by level.
 
 ### Does it keep pace?
 
@@ -262,12 +283,13 @@ design](decisions/0007-play-one-area.md#items) says why they are so.
 go run ./cmd/play-load -pack world.twpack
 go run ./cmd/play-load -pack world.twpack -crowd
 go run ./cmd/play-load -pack world.twpack -crowd -items
+go run ./cmd/play-load -pack world.twpack -fights
 ```
 
 The first runs a server on this computer with 500 simulated players, who connect like browsers
 and walk for a minute. It prints how long the ticks and the saves took, what each player was sent, how much
 memory was in use, and how many connections were lost. With `-crowd` all of them walk on a single
-spot, where everybody sees everybody. With `-items` everybody also takes or drops something twice a second. `-players`, `-time` and `-cpuprofile` change or explain the
+spot, where everybody sees everybody. With `-items` everybody also takes or drops something twice a second, and with `-fights` everybody attacks the nearest creature. `-players`, `-time` and `-cpuprofile` change or explain the
 result, and `-state` names a folder on the disk that should be measured. Nothing else heavy should run meanwhile.
 
 `ATRINIK_TEST_PACK=world.twpack go test ./internal/game -run '^$' -bench Tick -benchtime 300x`
