@@ -584,6 +584,11 @@ func (game *Game) die(one, by *character) {
 	}
 	hero.target, hero.attacks, hero.isAimless = nil, false, true
 	one.interrupt()
+	for _, flight := range game.flights {
+		if flight.by == one {
+			flight.target = nil // The fight is over.
+		}
+	}
 	one.fighter.poison = poison{}
 	game.embody(one)
 	one.fighter.health = one.fighter.MaxHealth

@@ -98,10 +98,12 @@ func (game *Game) keepSlots(one *character) {
 		if item == nil || now[slot].key != 0 {
 			continue
 		}
-		if key := one.carried.AnotherLike(item); key != 0 {
+		if one.carried.HasInSlot(item) {
+			now[slot] = quickSlot{} // They have joined others in another slot.
+		} else if key := one.carried.AnotherLike(item); key != 0 {
 			one.carried = one.carried.PutInSlot(key, uint8(slot))
 			now[slot] = quickSlot{item: one.carried.Find(key).Item, key: key}
-		} else if !item.IsIdentified() {
+		} else if !item.IsIdentified() && !item.IsUnusable() {
 			now[slot] = quickSlot{} // Another one like it could show that they are the same.
 		}
 	}
@@ -210,7 +212,7 @@ func (one *character) putSpellInSlot(spell string, slot uint8) {
 }
 
 // tellSlots tells of quick slots that are different.
-func (one *character) tellSlots(own *OwnState) {
+func (game *Game) tellSlots(one *character, own *OwnState) {
 	hero, told := one.hero, &one.own
 	if !own.IsStart && told.slotsVersion == hero.quickVersion {
 		return
@@ -220,6 +222,9 @@ func (one *character) tellSlots(own *OwnState) {
 		state := SlotState{Slot: uint8(slot)}
 		switch now := &hero.quick[slot]; {
 		case now.spell != "":
+			if game.options.World.Items().Spell(now.spell) == nil {
+				break // It is kept, and the world may know it again.
+			}
 			state.Spell = told.spell(now.spell)
 		case now.key != 0:
 			for index := range one.holding.stacks {

@@ -77,6 +77,7 @@ type flight struct {
 	look    items.Look
 	// item lies there afterwards, or comes back.
 	item    *items.Item
+	slot    items.Slot
 	returns bool
 }
 
@@ -125,7 +126,7 @@ func (game *Game) wish(one *character, request *Request) (isWaiting bool, refusa
 	if refusal != items.None {
 		return false, refusal
 	}
-	if game.tick < one.fighter.ready {
+	if game.tick < one.fighter.ready || one.view.arrives { // The page does not know yet where it is.
 		one.interrupt()
 		one.hero.waiting = &want
 		return true, items.None
@@ -137,7 +138,7 @@ func (game *Game) wish(one *character, request *Request) (isWaiting bool, refusa
 // takeTurn does what has waited, if the last action is over.
 func (game *Game) takeTurn(one *character) {
 	waiting := one.hero.waiting
-	if waiting == nil || game.tick < one.fighter.ready {
+	if waiting == nil || game.tick < one.fighter.ready || one.view.arrives {
 		return
 	}
 	one.hero.waiting = nil
@@ -177,7 +178,7 @@ func (game *Game) goal(one *character, shooting *items.Shooting, want *wanted) (
 	to := want.to
 	if spell := shooting.Spell; spell != nil && spell.Aim == items.AimPlayer {
 		switch {
-		case to != nil && to.hero != nil && (want.isNamed || !want.hasDirection):
+		case to != nil && to.hero != nil:
 		case want.isNamed:
 			return nil, items.WrongTarget
 		default:
@@ -243,7 +244,7 @@ func (one *character) towards(at walk.Position) (x, y float64) {
 
 // shoot lets something fly.
 func (game *Game) shoot(one *character, shooting *items.Shooting, x, y float64) {
-	flight := &flight{by: one, from: one.at, plane: one.plane, level: one.level, skill: shooting.Skill, look: shooting.Look, item: shooting.Item, returns: shooting.Returns}
+	flight := &flight{by: one, from: one.at, plane: one.plane, level: one.level, skill: shooting.Skill, look: shooting.Look, item: shooting.Item, slot: shooting.Slot, returns: shooting.Returns}
 	hero := one.hero
 	if spell := shooting.Spell; spell != nil {
 		flight.isSpell, flight.look, flight.attack, flight.damage = true, spell.Look, spell.Attack, spell.Damage(shooting.Level)
@@ -330,6 +331,19 @@ func (game *Game) landShots() {
 	game.flights = left
 }
 
+// catchAll gives back what still flies and would return, before somebody leaves
+// or the server stops. Nobody could get it back afterwards.
+func (game *Game) catchAll(one *character) {
+	for _, flight := range game.flights {
+		if flight.by != one || flight.item == nil || !flight.returns {
+			continue
+		}
+		if after, refusal := one.carried.Catch(&game.piles.keys, flight.item, flight.slot); refusal == items.None {
+			one.carried, flight.item = after, nil
+		}
+	}
+}
+
 func (game *Game) land(flight *flight) {
 	// The item is somewhere before anything else happens.
 	if flight.item != nil {
@@ -357,7 +371,7 @@ func (game *Game) fall(flight *flight) {
 		return
 	}
 	if flight.returns && !one.hasLeft && one.plane == flight.plane {
-		if after, refusal := one.carried.Catch(&game.piles.keys, item); refusal == items.None {
+		if after, refusal := one.carried.Catch(&game.piles.keys, item, flight.slot); refusal == items.None {
 			one.carried = after
 			return
 		}

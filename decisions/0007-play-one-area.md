@@ -432,9 +432,9 @@ player. Health and mana come back by themselves.
 - A bow reaches as far as the world says for the bow and what it shoots together. Both also add up for harm, hitting and time.
   The skill does not add to the range.
 - What has been shot breaks by the chance that the world gives, or lies where the way ended and can be picked up. A weapon that
-  returns is back in its slot when it arrives. A crash loses what is in the air, like all that lies on the ground, but nothing is ever there twice.
+  returns is back in its slot when it arrives, and at once if its owner leaves or the server stops in good order. A crash loses what is in the air, like all that lies on the ground, but nothing is ever there twice.
 - A press that comes too early waits for its turn, and goes before the next strike. A newer one replaces it. Other
-  requests are answered meanwhile. Death, or being taken to another place, ends the waiting.
+  requests are answered meanwhile. What somebody had in the air does no more harm once they have died. Death, or being taken to another place, ends the waiting.
 
 *Spells*
 

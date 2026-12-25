@@ -261,7 +261,7 @@ func (game *Game) tellOwn(character *character, update *Update) {
 		}
 		told.facts = facts
 	}
-	character.tellSlots(&own)
+	game.tellSlots(character, &own)
 	if own.IsStart || own.Vitals != nil || own.Busy > 0 || len(own.Spells)+len(own.Slots) > 0 || own.Progress != nil || len(own.Skills)+len(own.Effects)+len(own.Gone)+len(own.Facts) > 0 {
 		told.isTold = true
 		update.Own = &own

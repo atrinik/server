@@ -145,8 +145,9 @@ type Shooting struct {
 	Tiles  int64
 	Skill  string
 	Delay  time.Duration
-	// Item is what flies, and Look its picture. Returns: it comes back.
+	// Item is what flies out of a Slot, and Look its picture. Returns: it comes back.
 	Item    *Item
+	Slot    Slot
 	Look    Look
 	Returns bool
 	// key is the stack of which something is used up, or 0.
@@ -225,7 +226,7 @@ func (stack *Stack) shot(bow *Stack) Shooting {
 	}
 	weapon.Delay = Fields{"": seconds}.DelayOf("")
 	return Shooting{Weapon: weapon, Tiles: int64(min(max(tiles, 1), MostTiles)), Skill: weapon.Skill, Delay: weapon.Delay,
-		Item: stack.Item, Look: lookOf(stack.shown().fields), Returns: stack.Kind.fields.flag("ammunition.returns_to_shooter"), key: stack.Key}
+		Item: stack.Item, Slot: stack.Slot, Look: lookOf(stack.shown().fields), Returns: stack.Kind.fields.flag("ammunition.returns_to_shooter"), key: stack.Key}
 }
 
 // MostTiles is as far as anything flies. That is within sight.
@@ -255,16 +256,24 @@ func (item *Item) Breaks(random *rand.Rand) bool {
 	return oneIn > 0 && random.Int64N(oneIn) == 0
 }
 
-// Catch puts what has come back where it was shot from, or else picks it up.
-func (carried *Carried) Catch(keys *NewKeys, item *Item) (*Carried, Refusal) {
-	for index := range carried.Stacks {
-		if one := &carried.Stacks[index]; (one.Slot == Ranged || one.Slot == Ammunition) && one.wholeStack && item.joins(one.Item) && one.Count < MostCount {
-			after := carried.clone()
-			after.Stacks[index].Count++
-			return after, None
-		}
+// Catch puts what has come back into the slot from which it was shot, if that is
+// still free or has what it was with. Otherwise it is picked up.
+func (carried *Carried) Catch(keys *NewKeys, item *Item, slot Slot) (*Carried, Refusal) {
+	worn := carried.worn(slot)
+	if worn != nil && worn.wholeStack && (worn.Item == item || item.joins(worn.Item)) && worn.Count < MostCount {
+		after := carried.clone()
+		after.Stacks[carried.index(worn.Key)].Count++
+		return after, None
 	}
-	return carried.Take(keys, item, 1)
+	after, refusal := carried.Take(keys, item, 1)
+	if refusal != None || worn != nil {
+		return after, refusal
+	}
+	after = carried.clone()
+	stack := keys.Stack(item, 1)
+	stack.Slot = slot
+	after.Stacks = append(after.Stacks, stack)
+	return after, None
 }
 
 // HeldSpell is a spell that a scroll or potion casts, with its level.
@@ -303,6 +312,11 @@ func (carried *Carried) PutInSlot(key uint64, slot uint8) *Carried {
 		}
 	}
 	return after
+}
+
+// HasInSlot says whether some of an identified item are in a quick slot.
+func (carried *Carried) HasInSlot(item *Item) bool {
+	return slices.ContainsFunc(carried.Stacks, func(one Stack) bool { return one.QuickSlot > 0 && item.joins(one.Item) })
 }
 
 // AnotherLike returns the key of a stack of the same kind that is in no quick

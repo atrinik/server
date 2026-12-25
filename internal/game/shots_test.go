@@ -3,6 +3,7 @@ package game
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -241,6 +242,7 @@ func TestWhatOneShootsWith(t *testing.T) {
 		"stars":          {list: []saved.Item{worn("star", "ranged", 3)}, item: "star", left: 2, lies: 1},
 		"the last star":  {list: []saved.Item{worn("star", "ranged", 1)}, item: "star", lies: 1},
 		"one comes back": {list: []saved.Item{worn("returning_star", "ranged", 1)}, item: "returning star", left: 1},
+		"unidentified":   {list: []saved.Item{{Definition: "returning_star", Count: 3, Slot: "ranged", Fields: saved.Fields{"is_identified": false}}}, item: "returning star", left: 3},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -255,7 +257,73 @@ func TestWhatOneShootsWith(t *testing.T) {
 			if test.item != "" && (hero.countOf(test.item) != test.left || lyingAt(game, test.item) != test.lies) {
 				t.Fatal(hero.countOf(test.item), "carried,", lyingAt(game, test.item), "on the ground")
 			}
+			if strings.HasPrefix(test.item, "returning") {
+				hero.me().fighter.ready = 0
+				if refusal := hero.ask(Request{Act: Shoot, HasDirection: true}); refusal != items.None || len(hero.carried) > 1 {
+					t.Fatal("cannot be thrown again:", refusal, hero.carried)
+				}
+			}
 		})
+	}
+}
+
+// What would come back is neither lost nor there twice when its owner leaves or
+// the server stops while it flies.
+func TestLeavingWhileItFlies(t *testing.T) {
+	t.Parallel()
+	for name, leave := range map[string]func(game *Game){
+		"leaves": func(game *Game) { game.Remove(1); game.Tick() },
+		"stops": func(game *Game) {
+			ended, stop := context.WithCancel(context.Background())
+			stop()
+			game.Run(ended)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			game := newRange(t, spawnAt(beside(30, 0), prey(t)))
+			kept := &kept{states: map[session.Character]saved.State{}}
+			hero := shooter(t, game, 1, arena, archer(worn("returning_star", "ranged", 1)))
+			game.options.Save = kept.take
+			if refusal := hero.ask(Request{Act: Shoot, HasDirection: true}); refusal != items.None {
+				t.Fatal(refusal)
+			}
+			leave(game)
+			if list := kept.states[1].Items.List; len(list) != 1 || list[0].Slot != "ranged" || list[0].Count != 1 {
+				t.Fatalf("%+v", list)
+			}
+			for range 40 {
+				game.Tick()
+			}
+			if lyingAt(game, "returning star") != 0 {
+				t.Fatal("it is there twice")
+			}
+		})
+	}
+}
+
+func TestDyingWhileShooting(t *testing.T) {
+	t.Parallel()
+	game := newRange(t, spawnAt(beside(8, 0), prey(t)))
+	hero := shooter(t, game, 1, arena, archer(worn("star", "ranged", 5)))
+	hero.tick()
+	foe := hero.foe2()
+	hero.ask(Request{Act: Shoot, Thing: foe})
+	second := hero.begin(Request{Act: Shoot, Thing: foe})
+	game.die(hero.me(), nil)
+	hero.me().hero.hasFought = false
+	hero.tick()
+	if refusal, isThere := hero.laterAnswer(second); !isThere || refusal != items.Interrupted {
+		t.Fatal(refusal, isThere)
+	}
+	for range 40 {
+		hero.tick()
+		if _, isThere := hero.laterAnswer(second); isThere {
+			t.Fatal("answered twice")
+		}
+	}
+	if hero.countOf("star") != 4 || lyingAt(game, "star") != 1 || hero.me().hero.hasFought {
+		t.Fatal(hero.countOf("star"), lyingAt(game, "star"))
 	}
 }
 
@@ -373,6 +441,17 @@ func TestAShotWaitsForItsTurn(t *testing.T) {
 	if refusal, isThere := hero.laterAnswer(fourth); !isThere || refusal != items.Interrupted {
 		t.Fatal(refusal, isThere)
 	}
+	// The page is told first where it is now.
+	hero.me().fighter.ready = 0
+	hero.me().arrive()
+	fifth := hero.begin(Request{Act: Shoot, HasDirection: true})
+	if len(hero.shots()) != 0 {
+		t.Fatal("it flies before the page knows the place")
+	}
+	hero.tick()
+	if refusal, isThere := hero.laterAnswer(fifth); !isThere || refusal != items.None || len(hero.shots()) != 1 {
+		t.Fatal(refusal, isThere, len(hero.shots()))
+	}
 }
 
 func TestASpellHitsARat(t *testing.T) {
@@ -449,6 +528,11 @@ func TestMending(t *testing.T) {
 	// Nobody learns how much another one has missed.
 	if len(hero.fights) == 0 || len(hero.fights[0].Hits) != 1 || hero.fights[0].Hits[0].Amount < 8 || hero.fights[0].Hits[0].Result != uint8(Healed) {
 		t.Fatalf("%+v", hero.fights)
+	}
+	friend.me().fighter.health, hero.me().fighter.ready, hero.me().hero.mana = 1000, 0, hero.me().fighter.MaxMana
+	hero.ask(Request{Act: Aim, Thing: hero.numberOf(friend)})
+	if refusal := hero.ask(Request{Act: Cast, Spell: mend, HasDirection: true}); refusal != items.None || friend.me().fighter.health < 9000 {
+		t.Fatal(refusal, "a direction counts more than a player")
 	}
 	if refusal := cast(hero.numberOf(away)); refusal != items.OutOfReach {
 		t.Fatal(refusal)
@@ -654,9 +738,55 @@ func TestQuickSlots(t *testing.T) {
 	if slots[5].Item == 0 || slots[5].Name != "" {
 		t.Fatalf("%+v", slots)
 	}
-	// Dropped and picked up again, it keeps its place.
+	// Two stacks become one, which has one slot.
+	one.carried = one.carried.Give(&game.piles.keys, game.options.World.Items().Item("star", nil), 1)
+	hero.tick()
+	follow()
+	bag, worn := uint32(0), uint32(0)
+	for _, stack := range one.holding.stacks {
+		if stack.stack.Definition() == "star" && stack.stack.Slot == items.NoSlot {
+			bag = stack.id
+		} else if stack.stack.Definition() == "star" {
+			worn = stack.id
+		}
+	}
+	set(Request{Quick: 7, Item: bag})
+	set(Request{Quick: 8, Item: worn})
+	hero.must(Request{Act: TakeOff, Item: worn})
+	follow()
+	if (slots[7].Item == 0) == (slots[8].Item == 0) || slots[7].Name != "" || slots[8].Name != "" {
+		t.Fatalf("%+v", slots)
+	}
 	set(Request{Quick: 5})
 	if slots[5] != (SlotState{Slot: 5}) {
 		t.Fatalf("%+v", slots)
+	}
+}
+
+// What the world does not know keeps its slot, and the page hears nothing of it.
+func TestUnknownThingsKeepTheirSlots(t *testing.T) {
+	t.Parallel()
+	game := newRange(t, spawnAt(beside(30, 0), prey(t)))
+	kept := &kept{states: map[session.Character]saved.State{}}
+	state := caster("from_another_world")
+	state.Spells.List[0].QuickSlot = 3
+	at(state, arena)
+	state.Self.Fields = saved.Fields{"quick_slot.5": `{"definition":"gone_from_the_world"}`}
+	hero := talkWith(t, game, 1, arena, state)
+	game.options.Save = kept.take
+	for range saveTicks + 1 {
+		hero.tick()
+		for index := range hero.updates {
+			if own := hero.updates[index].Own; own != nil {
+				for _, one := range own.Slots {
+					if one.Spell != 0 {
+						t.Fatalf("%+v", one)
+					}
+				}
+			}
+		}
+	}
+	if one := kept.states[1]; one.Self.Fields["quick_slot.5"] != `{"definition":"gone_from_the_world"}` || one.Spells.List[0].QuickSlot != 3 {
+		t.Fatalf("%+v %+v", one.Self, one.Spells)
 	}
 }
