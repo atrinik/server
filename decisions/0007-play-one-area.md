@@ -531,6 +531,20 @@ quests.
   every 5 minutes at most. So there is no further limit, and Classic's quest points are not taken over.
 - The end of a part, a new part and a found item save early, like a new level.
 
+**Measured** on 2026-12-24 as in S4: 500 players, three runs of 20 seconds of each kind, other programs below 4 cores. One more run
+of the crowd before S5 is left out by that rule.
+
+| 500 players | Before S5: half within, 99 of 100 within | Now |
+| --- | --- | --- |
+| Spread out, walking | 3.8–3.9 ms, 6.6–6.7 ms | 3.7–4.0 ms, 6.2–7.0 ms |
+| All in one place (`-crowd`) | 6.3–6.7 ms, 9.7–11.5 ms | 6.1–6.3 ms, 8.2–8.8 ms |
+| Standing where creatures appear, and fighting (`-fights`) | | 3.9–4.1 ms, 5.4–5.9 ms |
+| Spread out, and 100 of them talking twice a second (`-talks`) | | 4.7–4.8 ms, 8.3–8.8 ms |
+
+- 99 of 100 ticks stay below 10 ms in every run. The longest took 12.2 ms.
+- While 100 players talked, the server sent about 2,300 speeches in 20 seconds and refused about 1,270 of 3,770 requests. The players
+  choose at random, also what is not built yet.
+
 ## Saving
 
 **What is saved with a character:** look, name, place and safe place, health, mana,
