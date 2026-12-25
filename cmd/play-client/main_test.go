@@ -457,6 +457,14 @@ func TestItemsAreShownOnceAllAreTold(t *testing.T) {
 	if err := <-shown; err != nil || !strings.Contains(output.String(), "2 items") {
 		t.Fatal(output.String(), err)
 	}
+	// A large change comes in parts as well.
+	client.hear(inventory(false, true, 3, "axe"))
+	go show()
+	isWaiting()
+	client.hear(inventory(false, false, 4, "shield"))
+	if err := <-shown; err != nil || !strings.Contains(output.String(), "4 items") {
+		t.Fatal(output.String(), err)
+	}
 	// The next character has a list of its own.
 	client.hear(&playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Characters{Characters: &playv1alpha1.Characters{}}})
 	client.arrived = &playv1alpha1.Arrived{}

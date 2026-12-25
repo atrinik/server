@@ -30,8 +30,8 @@ type belongings struct {
 	money    *playv1alpha1.Money
 	load     *playv1alpha1.Load
 	done     uint32 // the newest request that has worked
-	// isWhole: everything that the character carries was told. It comes after
-	// what is in sight, in one or more messages.
+	// isWhole: all that the server says about what the character carries was
+	// told. It comes after what is in sight, in one or more messages.
 	isWhole bool
 }
 
@@ -51,7 +51,7 @@ func (client *client) hearItems(message *playv1alpha1.ServerMessage) {
 	switch kind := message.GetMessage().(type) {
 	case *playv1alpha1.ServerMessage_Inventory:
 		take(client.carried, kind.Inventory.GetIsStart(), kind.Inventory.GetItems(), kind.Inventory.GetGone())
-		client.isWhole = (client.isWhole && !kind.Inventory.GetIsStart()) || !kind.Inventory.GetHasMore()
+		client.isWhole = !kind.Inventory.GetHasMore()
 		client.money, client.load = cmp.Or(kind.Inventory.GetMoney(), client.money), cmp.Or(kind.Inventory.GetLoad(), client.load)
 	case *playv1alpha1.ServerMessage_Contents:
 		client.open = kind.Contents.GetThing()
