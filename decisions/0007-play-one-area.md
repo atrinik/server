@@ -541,7 +541,7 @@ of the crowd before S5 is left out by that rule.
 | Standing where creatures appear, and fighting (`-fights`) | | 3.9–4.1 ms, 5.4–5.9 ms |
 | Spread out, and 100 of them talking twice a second (`-talks`) | | 4.7–4.8 ms, 8.3–8.8 ms |
 
-- 99 of 100 ticks stay below 10 ms in every run. The longest took 12.2 ms.
+- Now 99 of 100 ticks stay below 10 ms in every run, and the longest took 12.2 ms. Before S5 one run of the crowd missed it.
 - While 100 players talked, the server sent about 2,300 speeches in 20 seconds and refused about 1,270 of 3,770 requests. The players
   choose at random, also what is not built yet.
 
