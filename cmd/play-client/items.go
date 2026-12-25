@@ -208,6 +208,7 @@ func (client *client) handle(words []string) (bool, error) {
 		fmt.Fprintln(client.output, itemHelp)
 		fmt.Fprintln(client.output, fightHelp)
 		fmt.Fprintln(client.output, talkHelp)
+		fmt.Fprintln(client.output, tradeHelp)
 		return true, nil
 	case "items":
 		return true, client.showWhole()

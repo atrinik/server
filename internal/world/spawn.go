@@ -50,8 +50,10 @@ type Creature struct {
 	// Talk is what it says to players, by its name in World.Stories, or empty.
 	// Option tells apart those with the same one.
 	Talk, Option string
-	Race         string
-	UsesBow      bool
+	// Trade is what it offers, by its name in World.Trades, or empty.
+	Trade   string
+	Race    string
+	UsesBow bool
 }
 
 // Look is what a creature, a player or a chest looks like, by the names in the art. The

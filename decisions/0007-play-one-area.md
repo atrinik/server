@@ -205,7 +205,7 @@ read, light), and look at the details. Reach is 1.5 tiles, with nothing in betwe
 - What the world marks as impossible to pick up is shown in a chest and can be looked at, but not
   taken. In the converted world that is most of what chests hold, above all the books in libraries.
   Reading them there needs a change of the protocol, because only what one carries can be used.
-- A chest whose content depends on an event or quest is locked until S6. A key opens a chest
+- A chest whose content depends on an event is locked until S9. A key opens a chest
   while it is carried, and is kept. A trap goes off once.
 - Quest items, and those that the world lets vanish, are gone when dropped. Nothing can be dropped in a
   secret passage, because it would show where that is, and what the world has there is not shown.
@@ -472,9 +472,9 @@ One window for all of them. A character in the world has a list of **offers**, a
 Merchants also say which groups of items they buy, and at what part of the value. The window
 then shows what they would take from the player's inventory.
 
-Every list has a number, and so has every text in a talk. Accepting an offer names this
-number, the offer, and how many. If the price or the stock has changed since, nothing is
-bought and the new list is sent. A purchase happens completely or not at all. A bank or an
+Every offer has a number of its own that always means the same thing at the same place. Accepting an offer names this
+number, how many, and the price for one that the player was shown. If the price has changed since, or there are not so many left, nothing is
+bought and the new price or stock is sent. A purchase happens completely or not at all. A bank or an
 auction adds its own parts to this window in step 4, without a second way to pay.
 
 **The walk-in shops go.** The world has 149 goods for sale on floors, in 11 chunks of the
@@ -484,6 +484,43 @@ goods are made. The converter puts the goods into the offers of the merchant, th
 lists as a stock that is made anew from time to time, and leaves out mats and goods. A list
 by hand says which merchant gets which shop. It also shows shops without one, which the
 owner gives to someone. The empty rooms are changed later in the editor.
+
+**As built in S6.** What the text above leaves open:
+
+*The window*
+
+- It opens with a talk or an answer, and closes when the player walks more than 3 tiles away, loses sight of the trader, dies (also right there), or the trader is gone. The trader stays there meanwhile.
+  Ending the talk leaves it open, and the other way round.
+- What a trader has to say about a purchase, a refusal or a sale is heard by the player alone. Most say nothing, as the world has no words for them.
+- An offer with a condition is not told while the condition does not hold. Accepting it then gets the same refusal as a number that was never given out.
+- Spells are shown to pages that can show fights, and cannot be bought before S7.
+
+*Goods*
+
+- The stock belongs to the trade and not to the creature, so killing a trader brings no new goods. It is not saved: a new start of the server fills it.
+- What is always offered keeps its number for the whole visit. What is made at random is new after each refill, for everybody at once, also if somebody is looking.
+  Goods that are cursed or worth nothing are left out, and equal ones are put together. Sold out goods stay in the list with 0.
+- What players sell is gone. No trader sells it again.
+
+*Prices*
+
+- The rules for the value of an item are those of the [world](https://github.com/atrinik/content/blob/main/docs/WORLD_TRADE.md). They also count for what `Examine` says.
+- Four pictures and names stand for goods of several plain prices, such as two bottles for 40 and 2,800 copper. While these are not identified, all are worth
+  what the cheapest is, because the price would tell them apart.
+- A trader who wants an item for a price of its own pays that for one that looks like it. Known curses are never bought.
+- Nothing worn, no bag in use, no quest item and nothing that has to stay with its owner is sold or taken as payment.
+
+*Services*
+
+- If the player can see that a service would do nothing, it is refused and costs nothing. The exception is removing curses: if something carried is not
+  identified, it is always done and paid for, because the refusal would tell that nothing is cursed.
+- It takes curses from everything carried, as its text says. What is cursed for good only comes off, and stays cursed.
+- Feeding only helps characters that were hungry before nobody got hungry any more.
+- Talking to anybody who ends weakness sets the place to wake up, and says so when it is a new one. The world has no beds that could do it.
+
+*In the converted world* 72 characters trade. 66 do so with everybody, and five after their quest: Gwenty, Farmer Maggot, Lairwenn, Crimdon Crazymix and Frevia. Only the
+priest Brelend Lee stays silent, because the world marks everything they say first as incomplete. Nothing that can be bought brings more
+than it costs anywhere. One flower brings the same: Frevia sells it for 15 silver, and Crimdon Crazymix buys it for that.
 
 ### Quests
 
@@ -515,7 +552,7 @@ quests.
 - An answer that sends the player away may go on there, without anybody near.
 - What is said aloud reaches those who see the speaker. However many ask, the others hear it at most once a second.
 - Typed words are never understood, and the refusal is the same whether somebody waits for one or not. Asking for words is not shown either.
-- A place to wake up is set only by talks that send the player somewhere and say so. Beds and priests are not in the dialogue; they come with S6.
+- A place to wake up is set only by talks that send the player somewhere and say so. Priests came with S6.
 
 *Quests*
 
@@ -544,6 +581,25 @@ of the crowd before S5 is left out by that rule.
 - Now 99 of 100 ticks stay below 10 ms in every run, and the longest took 12.2 ms. Before S5 one run of the crowd missed it.
 - While 100 players talked, the server sent about 2,300 speeches in 20 seconds and refused about 1,270 of 3,770 requests. The players
   choose at random, also what is not built yet.
+
+**Measured for S6** on 2026-12-25 on the same desktop computer, with saving, in the converted world. The server before S6 and the
+one with it, mostly in turns:
+
+| 500 players, three runs of 20 s each | Before S6: half within, 99 of 100 within | With trade |
+| --- | --- | --- |
+| Walking around | 3.7–3.9 ms, 6.4–8.6 ms | 3.7–5.1 ms, 6.2, 6.9 and 15.7 ms |
+| All on one spot (`-crowd`) | 6.0–6.2 ms, 8.1–8.4 ms | 6.0–6.2 ms, 7.7–8.6 ms |
+| Spread out, and 100 of them buying or selling twice a second (`-trades`) | | 5.1 ms, 8.3–8.9 ms |
+
+- 99 of 100 ticks stay below 10 ms in all runs but one. That one was probably disturbed: another program loaded a language model at about
+  that time, and saving and copying, which S6 does not change, took many times longer in it too. It counts all the same, because the
+  rule from before the runs is only that other programs use fewer than 4 processor cores.
+- One more walking run with trade does not count by that rule. It had 5.0 ms and 9.8 ms.
+- Before S6 no tick took more than 10 ms. With trade 11 did in the nine runs, 6 of them in the disturbed one. The longest took 26.4 ms
+  there and 17.0 ms elsewhere.
+- Three of the runs before S6 are from about an hour earlier, with the same program. A trading run from then, with an earlier build of
+  this change, had 9.4 ms.
+- In 20 seconds the 100 players asked about 1,635 times to buy or sell, and the server sent about 2,140 messages about trade windows.
 
 ## Saving
 
@@ -670,7 +726,7 @@ Someone with a changed client can see everything the server has sent.
 | That there is a corpse, and whether it opens for them | What is in it before it is open, and who else may open it |
 | The answers they can give now | Answers that are hidden from them, and why |
 | Quests they have started | That there are others |
-| That an item is not identified, and the price of its plain kind | Its magic, curse or real value |
+| That an item is not identified, and the price of its plain kind, or of the cheapest that looks the same | Its magic, curse or real value |
 | That a chest is there | That it is locked or trapped before they try it |
 | | Where creatures appear, how often, and with what chance |
 
@@ -778,7 +834,7 @@ Each has a default, so none stops the work.
 | Are creatures too slow, so that everyone shoots them from afar? | Classic's speed. Judged in S8 |
 | May one account play two characters at once, as in Classic? | No, one |
 | How weak is weakened? | A fifth less health and damage. Judged in S8 |
-| What does the priest cost? | Free up to level 5, then more with each level. Judged in S8 |
+| What does the priest cost? | What the world says: 525 copper and 65 more for each level, from level 1. Free up to level 5 was the idea. Judged in S8 |
 | How long a new player saves up for the first spell, which costs 40 to 60 silver | About an hour. Judged in S8 |
 | Who gets a walk-in shop without a merchant? | The list in C4, shown to the owner |
 | What the island says about Incuna while the boat goes to Brynknot | One changed sentence, shown to the owner in C5 |

@@ -100,6 +100,8 @@ type Reply struct {
 	Speech *Speech
 	Lines  []Line
 	Move   *Move
+	// OpensTrade: the window with what the speaker offers opens.
+	OpensTrade bool
 }
 
 // The most that a browser can be told at once.
@@ -151,6 +153,62 @@ func (book *Book) Say(scene *Scene, talk, topic string) (*Reply, error) {
 	return &run.reply, nil
 }
 
+// What happens in a trade, for Remark.
+const (
+	Bought         = "bought"
+	Sold           = "sold"
+	TooLittleMoney = "too_little_money"
+	TooHeavy       = "too_heavy"
+	SoldOut        = "sold_out"
+	NotNeeded      = "not_needed"
+)
+
+// Remark is what somebody says when something happens in a trade, about an offer
+// or an item with a name. Most of the time that is nothing.
+func (book *Book) Remark(scene *Scene, talk, when, offer, item string) []Line {
+	found := book.Talks[talk]
+	if found == nil {
+		return nil
+	}
+	now := *scene
+	if found.Quest != "" {
+		now.Own = book.beginAgain(now.Own, found.Quest, scene.Now.Unix())
+	}
+	opening, err := book.open(&now, found)
+	if err != nil {
+		return nil
+	}
+	var topic *Topic
+	for index := range found.Topics {
+		// The one for this offer comes first.
+		if one := &found.Topics[index]; one.Talk == opening.Talk && one.SaidWhen == when && (one.Offer == offer || one.Offer == "" && topic == nil) {
+			topic = one
+			if one.Offer == offer {
+				break
+			}
+		}
+	}
+	run := &run{book: book, scene: &now, talk: found, name: opening.Talk, item: item}
+	if topic == nil || topic.IsIncomplete {
+		return nil
+	}
+	steps, err := run.choose(topic, 0)
+	if err != nil {
+		return nil
+	}
+	for _, step := range steps {
+		// Nothing but words: what was traded is settled already.
+		switch text := step.Say; {
+		case len(step.SayOneOf) > 0:
+			text = step.SayOneOf[now.Random.IntN(len(step.SayOneOf))]
+			fallthrough
+		case text != "":
+			run.line(Line{Kind: Told, Text: run.fill(text, step), Color: step.Color})
+		}
+	}
+	return run.reply.Lines
+}
+
 // open finds the first opening that fits.
 func (book *Book) open(scene *Scene, talk *Talk) (*Opening, error) {
 	for index := range talk.Openings {
@@ -180,6 +238,7 @@ type run struct {
 	speech   Speech
 	bytes    int
 	isClosed bool
+	item     string // what is traded
 }
 
 func (run *run) topic(id string) *Topic {
@@ -315,6 +374,11 @@ func (run *run) act(step *Step) error {
 		run.line(Line{Kind: Hint, Text: run.fill(step.Text, step), Help: step.Help, Seconds: min(max(step.Seconds, 0), mostSeconds)})
 	case "close":
 		run.isClosed = true
+	case "open_trade":
+		if !run.scene.HasTrade {
+			return notBuilt("a trade that is not there")
+		}
+		run.reply.OpensTrade = true
 	default:
 		return notBuilt(step.Do)
 	}
@@ -357,7 +421,7 @@ func (run *run) fill(text string, step *Step) string {
 	}
 	// Names are put in at once with the rest, so nothing is looked for in them.
 	return strings.NewReplacer("{player}", run.scene.Player, "{speaker}", run.scene.Speaker, "{mister_or_miss}", address, "{sir_or_lady}", polite,
-		"{missing}", missing).Replace(text)
+		"{missing}", missing, "{item}", run.item).Replace(text)
 }
 
 var (
@@ -411,17 +475,20 @@ func flatten(into character.Fields, before string, fields map[string]any) {
 	}
 }
 
+// CheckConditions finds quests that are not there.
+func (book *Book) CheckConditions(all []Condition) error {
+	for _, one := range all {
+		if one.Part != "" && book.Part(one.Quest, one.Part) == nil || one.Quest != "" && book.Quests[one.Quest] == nil {
+			return fmt.Errorf("the quest %q or its part %q is missing", one.Quest, one.Part)
+		}
+	}
+	return nil
+}
+
 // Check finds mistakes in the world: whatever a talk names has to be there. Only
 // an answer may lead nowhere, which ends the talk, and an opening to no topic.
 func (book *Book) Check() error {
-	conditions := func(all []Condition) error {
-		for _, one := range all {
-			if one.Part != "" && book.Part(one.Quest, one.Part) == nil || one.Quest != "" && book.Quests[one.Quest] == nil {
-				return fmt.Errorf("the quest %q or its part %q is missing", one.Quest, one.Part)
-			}
-		}
-		return nil
-	}
+	conditions := book.CheckConditions
 	for name, talk := range book.Talks {
 		run := run{book: book, talk: talk}
 		var look func(steps []Step) error

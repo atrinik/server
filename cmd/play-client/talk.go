@@ -19,6 +19,8 @@ type tales struct {
 	speech *playv1alpha1.Speech
 	quests map[uint32]*playv1alpha1.Quest
 	parts  map[uint32]*playv1alpha1.QuestPart
+	// hasJournal: it was told, even if nothing is in it.
+	hasJournal bool
 	// people are those in sight who can be talked to.
 	people map[uint32]bool
 	// serverHasTalks: the server has them, and the client asked for them.
@@ -26,7 +28,7 @@ type tales struct {
 }
 
 func (client *client) forgetTales() {
-	client.speech, client.people = nil, make(map[uint32]bool)
+	client.speech, client.people, client.hasJournal = nil, make(map[uint32]bool), false
 	client.quests, client.parts = make(map[uint32]*playv1alpha1.Quest), make(map[uint32]*playv1alpha1.QuestPart)
 }
 
@@ -66,6 +68,7 @@ func (client *client) hearTales(message *playv1alpha1.ServerMessage) {
 }
 
 func (client *client) hearJournal(journal *playv1alpha1.Journal) {
+	client.hasJournal = true
 	if journal.GetIsStart() {
 		clear(client.quests)
 		clear(client.parts)
@@ -160,8 +163,7 @@ func (client *client) handleTalk(words []string) (bool, error) {
 		}
 		return true, nil
 	case "journal":
-		// It comes with the first inventory or right after it.
-		if err := client.waitFor(patience, func() bool { return client.isWhole }); err != nil {
+		if err := client.waitFor(patience, func() bool { return client.hasJournal }); err != nil {
 			return true, err
 		}
 		client.mu.Lock()

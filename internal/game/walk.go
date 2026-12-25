@@ -105,6 +105,10 @@ type character struct {
 	speech    *story.Speech
 	lines     []line
 	talkEnded bool
+	// shop is the trade window that is open, and shopEnded says that it has just
+	// closed by itself. seesTrade: the page can show one.
+	shop                 *shop
+	shopEnded, seesTrade bool
 
 	isMale, isFemale bool
 	newSpeed         *SpeedChange

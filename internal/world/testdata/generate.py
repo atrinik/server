@@ -426,6 +426,56 @@ DIALOGUES = {
     ]},
     "secret_pedlar": {"quest": "hunt", "openings": [{"talk": "all"}], "topics": [topic("all", "hello", {"say": "Nice day."})]},
 }
+# The merchant says nothing when the window opens. The priest does.
+DIALOGUES["secret_merchant"] = {"openings": [{"if": [{"check": "has_offers"}], "talk": "all"}], "topics": [
+    topic("all", "hello", {"do": "open_trade"}),
+    topic("all", "enjoy", {"say": "Enjoy your {item}, {player}."}, said_when="bought"),
+    topic("all", "lamp", {"say": "My last lamp!"}, said_when="bought", offer="secret_lamp"),
+    topic("all", "poor", {"say_one_of": ["Come back with money."]}, said_when="too_little_money"),
+    topic("all", "none", {"say": "All gone."}, said_when="sold_out"),
+    topic("all", "heavy", {"say": "You cannot carry that."}, said_when="too_heavy"),
+    topic("all", "thanks", {"say": "Thank you for the {item}."}, said_when="sold"),
+]}
+DIALOGUES["secret_priest"] = {"openings": [{"talk": "all"}], "topics": [
+    topic("all", "hello", {"do": "open_trade"}, {"say": "Bless you, {player}."}, answer("Goodbye.")),
+    topic("all", "healthy", {"say": "You do not need that."}, said_when="not_needed"),
+]}
+
+
+def service(name, kind, price, **more):
+    per_level = {"price_per_player_level": more.pop("per_level")} if "per_level" in more else {}
+    return {"id": f"secret_{name}", "service": {"kind": kind, "name": name.replace("_", " "), "text": f"About {name}.", **more}, "price": price, **per_level}
+
+
+TRADES = {
+    "secret_merchant": {
+        "offers": [
+            {"id": "secret_sword", "item": "sword", "fields": {"is_identified": True}, "price": 120},
+            {"id": "secret_lamp", "item": "lamp", "price": 30, "stock": 1},
+            {"id": "secret_apple", "item": "apple", "price": 4},
+            {"id": "secret_stone", "item": "stone_block", "price": 1, "stock": 2000},
+            {"id": "secret_reward", "item": "great_axe", "price": 50, "if": [check("quest_completed", "stolen_staff")]},
+            {"id": "secret_barter", "item": "buckler", "price": 5, "costs": [{"item": "sword", "count": 2}]},
+            {"id": "secret_scroll", "spell": "secret_spell", "price": 1000},
+        ],
+        "random_offers": [{"id": "secret_fruit", "list": "fruit", "level": 5, "times": 3, "is_what_was_made": True},
+                          {"id": "secret_hoard", "list": "hoard", "level": 5, "times": 1, "has_no_artifacts": True, "stock_least": 2, "stock_most": 3}],
+        "refills_every_seconds": 60,
+        "buys": {"groups": ["weapons", "food", "jewellery", "tools"], "percent": 20},
+        "buys_items": [{"item": "stone_block", "price": 0}, {"item": "bond", "price": 9}, {"item": "letter", "price": 7}],
+    },
+    "secret_priest": {"offers": [
+        service("rest", "end_weakness", 100, per_level=10), service("cleansing", "cure_poison", 20), service("blessing", "remove_curse", 30),
+        service("exorcism", "remove_damnation", 50), service("medicine", "cure_disease", 10), service("meal", "feed", 0, feeds_up_to=500),
+        service("look", "identify", 7, items="one"), service("all_looks", "identify", 40, items="all"), service("future", "something new", 1),
+    ]},
+}
+TALKS |= {
+    "merchant": CREATURE | PERSON | {"name": "merchant", "image": "merchant.111", "is_animated": False},
+    "priest": CREATURE | PERSON | {"name": "priest", "image": "priest.111", "is_animated": False},
+    "secret_spell": {"kind": "spell", "name": "flame bolt", "image": "icon_bolt.111", "text": "It burns.", "price": 800, "requires": {"level": 1},
+                     "spell": {"mana": 5, "aim": "line", "tiles": 6}},
+}
 PEOPLE = [
     spawn(36, 1647, ("old_woman", {}), tries_per_second=5.0),
     spawn(38, 1647, ("ferryman", {}), tries_per_second=5.0),
@@ -436,6 +486,10 @@ for index, person in enumerate(["secret_woman", "secret_ferryman", "secret_pedla
     PEOPLE[index]["inventory"][0]["inventory"] = [talks("", person)]
 PEOPLE[3]["inventory"][0]["inventory"] = [
     quest("stolen_staff", quest("secret_fetch", STAFF, kind="item")), quest("hunt", quest("secret_rats", kind="kill")), {"proto": "sword", "fields": {}}]
+for x, name in ((34, "merchant"), (40, "priest")):
+    PEOPLE.append(spawn(x, 1647, (name, {}), tries_per_second=5.0))
+    PEOPLE[-1]["inventory"][0]["inventory"] = [talks("", f"secret_{name}")]
+    PEOPLE[-1]["inventory"][0]["inventory"][0]["fields"]["event"]["trade"] = f"secret_{name}"
 HERBS = lies(37, 1649, "chest")
 HERBS["inventory"] = [{"proto": "apple", "fields": {}}, quest("herbs", quest("secret_gather", {"proto": "herb", "fields": {}}, kind="item")),
                       quest("secret_keepsake", {"proto": "keepsake", "fields": {}}, kind="item_drop")]
@@ -539,7 +593,7 @@ def main():
         | ({"faction": {"schema": "schema/faction.jsonc"}} if alive else {})
         | ({name: {"schema": f"schema/{name}.jsonc"} for name in ("material", "treasure_list")} if lying else {})
         | ({"level_table": {"schema": "schema/level_table.jsonc"}} if fighting else {})
-        | ({name: {"schema": f"schema/{name}.jsonc"} for name in ("quest", "dialogue")} if talking else {}),
+        | ({name: {"schema": f"schema/{name}.jsonc"} for name in ("quest", "dialogue", "trade")} if talking else {}),
         "object_fields": "schema/object.jsonc", "zone_properties": "schema/zone.jsonc", "layer_height": 50,
     })
     boolean, integer, number, text = ({"type": name} for name in ("boolean", "integer", "number", "string"))
@@ -600,10 +654,11 @@ def main():
                 else:
                     fields[name] = shape(value)
         if talking:
-            fields["event"] = shape({"trigger": "", "dialogue": "", "option": ""})
+            fields["event"] = shape({"trigger": "", "dialogue": "", "option": "", "trade": ""})
             fields["quest"] = shape({"kind": ""})
             fields["drops_once_per_player"] = boolean
-            for kind, all_of_them in (("quest", QUESTS), ("dialogue", DIALOGUES)):
+            fields["spell"] = shape({"mana": 0, "aim": "", "tiles": 0})
+            for kind, all_of_them in (("quest", QUESTS), ("dialogue", DIALOGUES), ("trade", TRADES)):
                 write(root / f"profile/schema/{kind}.jsonc", {
                     "format": "tilewright.schema/1", "fields": shape_of(list(all_of_them.values()))["items"]["fields"]})
                 for name, values in all_of_them.items():

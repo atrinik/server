@@ -104,6 +104,7 @@ func (client *client) hear(message *playv1alpha1.ServerMessage) {
 	client.hearItems(message)
 	client.hearFights(message)
 	client.hearTales(message)
+	client.hearTrade(message)
 	switch kind := message.GetMessage().(type) {
 	case *playv1alpha1.ServerMessage_Arrived:
 		client.clear()

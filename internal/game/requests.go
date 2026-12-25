@@ -39,6 +39,9 @@ const (
 	Talk       // to Thing
 	AnswerTalk // Choice of Speech, or in own words
 	EndTalk
+	Accept   // Count of Offer for Price each, for Item if it is a service for one
+	Sell     // Count of Item to Thing for Price each
+	EndTrade // whatever is open
 )
 
 // Request is something that a player wants to do. All numbers are those of the
@@ -61,6 +64,10 @@ type Request struct {
 	// Speech is the number of what is answered, and Choice that of the answer.
 	Speech, Choice uint32
 	IsTyped        bool
+	// Offer is the number of an offer. Price is for one, in thousandths of a
+	// copper coin, as the player has seen it.
+	Offer uint32
+	Price int64
 }
 
 // Answer is what came of a request.
@@ -136,7 +143,9 @@ type holding struct {
 	load    items.Load
 	// speeches is how many there were, and journal what is known of quests.
 	speeches uint32
-	journal  journal
+	// offers is how many offers in trade windows there were.
+	offers  uint32
+	journal journal
 }
 
 // Ask hands over a request. The game answers the next one only after Answered.
@@ -170,6 +179,7 @@ func (visit *Visit) takeRequest() *Request {
 // that nobody always gets what two want.
 func (game *Game) handle() {
 	game.tidy()
+	game.restock()
 	count := len(game.characters)
 	for index := range count {
 		game.contain(game.characters[(index+int(game.tick%uint32(count)))%count], game.serve)
@@ -184,6 +194,7 @@ func (game *Game) serve(character *character) {
 		view.closed, view.open = view.open.thing, nil
 	}
 	game.keepTalk(character)
+	game.keepShop(character)
 	if character.burning++; character.burning >= burnTicks {
 		character.burning = 0
 		character.carried = character.carried.BurnFor(&game.piles.keys, burnTicks/ticksPerSecond)
@@ -252,6 +263,13 @@ func (game *Game) do(character *character, request *Request, answer *Answer) ite
 	case EndTalk:
 		character.talk = nil
 		return items.None
+	case Accept:
+		return game.accept(character, request)
+	case Sell:
+		return game.sell(character, request)
+	case EndTrade:
+		character.shop, character.shopEnded = nil, false
+		return items.None
 	case Open:
 		return game.openPile(character, request.Thing)
 	case Close:
@@ -299,6 +317,9 @@ func (game *Game) do(character *character, request *Request, answer *Answer) ite
 			if index := slices.IndexFunc(seen, func(one items.Stack) bool { return one.Key == wanted }); index >= 0 {
 				stack = &seen[index]
 			}
+		}
+		if stack == nil {
+			stack = character.shop.find(request.Item)
 		}
 		if stack == nil {
 			return items.Gone

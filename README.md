@@ -36,8 +36,8 @@ the review.
 
 The server lets players register with an invite code, make characters, walk around in the
 world with them, through doors, stairs and portals, see each other and creatures, pick up, wear
-and drop items, fight, talk with people and do quests. Where a character stands, how it is, what it carries, what it has learnt, its quests and which hidden rooms it has
-found is saved. The web client cannot show fights and talks yet.
+and drop items, fight, talk with people, do quests, and buy and sell. Where a character stands, how it is, what it carries, what it has learnt, its quests and which hidden rooms it has
+found is saved. The web client cannot show fights, talks and trade yet.
 [Play one area](decisions/0007-play-one-area.md) says what comes next, on top of the
 [walk-around design](decisions/0006-walk-around.md).
 
@@ -110,6 +110,8 @@ In the world it says where you are, and fetches the pieces of the world around y
   `target 0` to do it by hand. `self` says how you are, and `rest` waits until you are well;
 - `people` to see who can be talked to, `talk 12` to begin, `answer 1` to give an answer, `bye` to end it, and `journal` for
   your quests;
+- `offers` to see what a trader has once a talk has opened the window, `buy 3 2` for two of offer 3, `sell 14 5` for five of your item 14, and
+  `leaveshop`. `buy 7 1 14` pays for a service for item 14;
 - `cut` to lose the connection, `back` to return without the password, and `quit`.
   After more than 30 seconds, `back` is refused and the player has to log in again.
 
@@ -190,7 +192,7 @@ The messages are those of
   and says so in the log. Older servers refuse the new one. Remove the copy when you do not need it any more.
 - **`atrinik_saves_total`**, **`atrinik_saved_characters_total`**, **`atrinik_unsaved_seconds`** and `save` in
   **`atrinik_operation_seconds`** say how saving goes, and **`atrinik_requests_refused_total`** what the server refused at
-  the list, about items, in fights and in talks.
+  the list, about items, in fights, in talks and in trade.
 
 ## Walking
 
@@ -293,13 +295,33 @@ world and no clock of its own, so a test can try any talk alone.
 
 | Condition, effect or talk | Comes with |
 | --- | --- |
-| `open_trade`, `has_offers`: so most merchants, smiths, bartenders and priests say nothing yet | Trade (S6) |
-| The services `guard_who_stops`, `bounty_eraser` and all others | S6 and later |
+| `guard_who_stops`, `bounty_eraser` | Step 4 |
 | `teach`, `knows_spell`, `cast` | Spells (S7) |
 | `friend_of`, `attack_player`, `use_beacon`, `has_region_map`, `give_region_map` | Not planned yet |
 | Topics that the world marks as incomplete | [Scripts](decisions/0008-starlark-scripts.md) |
 
 An answer in the player's own words is always refused as "not understood", whether somebody waits for one or not.
+
+### Trade and services
+
+[`internal/trade`](internal/trade) reads what [traders](https://github.com/atrinik/content/blob/main/docs/WORLD_TRADE.md) offer, buy and do, and
+keeps their stock. [`internal/items`](internal/items) says what an item is worth.
+
+- **All or nothing.** Paying and receiving happen in the same tick and are saved together. The server saves early after each trade.
+- **The price that the player has seen** is the only one that is ever paid. If it is another by now, nothing happens.
+- **Paying is rounded up, receiving down.** A sale for less than a coin is refused.
+- **The stock** is the same for everybody, is made anew for everybody at once, and starts anew with the server.
+- **What is not identified** is bought for the price of its plain kind, or of the cheapest that looks the same.
+- **Priests** end weakness, poison and curses for money, and talking to one sets the place where the character wakes up after dying.
+
+| Not there yet | Comes with |
+| --- | --- |
+| Buying spells. They are shown, and refused as "not possible" | Spells (S7) |
+| Curing diseases is refused as not needed, because there are none | Not planned yet |
+| Healing and repairing: nobody in the world offers them | The world |
+
+`ATRINIK_TEST_PACK=world.twpack go test ./internal/world -run RealTrades -v` opens the window of every trader in a world, lists those that stay closed, and
+looks for goods that somebody buys for more than they cost.
 
 ### Does it keep pace?
 
@@ -309,13 +331,14 @@ go run ./cmd/play-load -pack world.twpack -crowd
 go run ./cmd/play-load -pack world.twpack -crowd -items
 go run ./cmd/play-load -pack world.twpack -fights
 go run ./cmd/play-load -pack world.twpack -talks
+go run ./cmd/play-load -pack world.twpack -trades
 ```
 
 The first runs a server on this computer with 500 simulated players, who connect like browsers
 and walk for a minute. It prints how long the ticks and the saves took, what each player was sent, how much
 memory was in use, and how many connections were lost. With `-crowd` all of them walk on a single
 spot, where everybody sees everybody. With `-items` everybody also takes or drops something twice a second, and with `-fights` everybody
-stands where creatures appear around the start, and attacks the nearest one. With `-talks` one in five stands beside somebody and talks without a pause, while the others walk. `-players`, `-time` and `-cpuprofile` change or explain the
+stands where creatures appear around the start, and attacks the nearest one. With `-talks` one in five stands beside somebody and talks without a pause, while the others walk. `-trades` does the same with traders, where they also buy and sell. `-players`, `-time` and `-cpuprofile` change or explain the
 result, and `-state` names a folder on the disk that should be measured. Nothing else heavy should run meanwhile.
 
 `ATRINIK_TEST_PACK=world.twpack go test ./internal/game -run '^$' -bench Tick -benchtime 300x`

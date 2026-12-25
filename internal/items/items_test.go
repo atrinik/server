@@ -561,9 +561,10 @@ func TestWrongDefinitions(t *testing.T) {
 		definitions map[string]Definition
 		lists       map[string]*List
 	}{
-		"long name": {definitions: map[string]Definition{"a": {All: Fields{"group": "food", "name": strings.Repeat("a", MostNameBytes+1)}}}},
-		"no list":   {lists: map[string]*List{"a": {Entries: []Entry{{List: "b"}}}}},
-		"weight":    {lists: map[string]*List{"a": {Entries: []Entry{{Then: []Entry{{Weight: percent(-1)}}}}}}},
+		"long name":               {definitions: map[string]Definition{"a": {All: Fields{"group": "food", "name": strings.Repeat("a", MostNameBytes+1)}}}},
+		"long picture of a spell": {definitions: map[string]Definition{"a": {All: Fields{"kind": "spell", "image": strings.Repeat("a", MostNameBytes+1)}}}},
+		"no list":                 {lists: map[string]*List{"a": {Entries: []Entry{{List: "b"}}}}},
+		"weight":                  {lists: map[string]*List{"a": {Entries: []Entry{{Then: []Entry{{Weight: percent(-1)}}}}}}},
 	} {
 		if _, err := NewCatalog(test.definitions, test.lists, nil); err == nil {
 			t.Error(name, "is accepted")

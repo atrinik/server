@@ -33,6 +33,7 @@ type speaker struct {
 	lastQuest  uint32
 	lastSpeech uint32
 	hasJournal bool
+	shopping
 }
 
 // clock is a time that a test can set.
@@ -72,7 +73,8 @@ func (speaker *speaker) enter(state *saved.State, more Entry) {
 	speaker.lastQuest, speaker.lastSpeech = more.Quests, more.Speeches
 	more.ID, more.Seat, more.Name, more.State, more.Strength = warrior.id, warrior.seat, fmt.Sprint("Hero ", warrior.id), state, 100
 	more.Fighter, more.IsMale = warrior.game.options.World.PlayerLook("human_male").Fighter, true
-	more.SeesItems, more.KnowsSpeed, more.SeesFights, more.SeesTalks = true, true, true, true
+	more.SeesItems, more.KnowsSpeed, more.SeesFights, more.SeesTalks, more.SeesTrade = true, true, true, true, true
+	speaker.shopping = shopping{lastOffer: more.Offers}
 	warrior.visit = warrior.game.Enter(more)
 	speaker.tick()
 	if !speaker.hasJournal {
@@ -95,6 +97,7 @@ func (speaker *speaker) hear() {
 		if update.Arrived != nil {
 			speaker.speech = nil
 		}
+		speaker.browse(update)
 		if journal := update.Journal; journal != nil {
 			speaker.keep(journal)
 		}

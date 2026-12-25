@@ -15,6 +15,7 @@ import (
 	"github.com/atrinik/server/internal/items"
 	"github.com/atrinik/server/internal/saving"
 	"github.com/atrinik/server/internal/session"
+	"github.com/atrinik/server/internal/trade"
 	"github.com/atrinik/server/internal/world"
 	"github.com/seraphinastudios/tilewright-world/go/nav"
 	"github.com/seraphinastudios/tilewright-world/go/walk"
@@ -110,13 +111,15 @@ type Game struct {
 
 	// dens has the places of creatures by area, and awake those where
 	// somebody is near, by number.
-	piles   piles
-	dens    map[area][]*den
-	awake   []*den
-	gaits   map[float64]*gait
-	effort  Effort
-	scratch nav.Scratch
-	grid    *sightGrid // the last one that was asked for
+	piles      piles
+	stocks     map[string]*trade.Stock // by the name of the trade
+	stockNames []string                // in order
+	dens       map[area][]*den
+	awake      []*den
+	gaits      map[float64]*gait
+	effort     Effort
+	scratch    nav.Scratch
+	grid       *sightGrid // the last one that was asked for
 	// glances has for each player whom they see, failed where that made a
 	// mistake, and grids is what the other goroutines work with.
 	glances [][]glance
@@ -156,6 +159,7 @@ func New(options Options) *Game {
 	}
 	game.furnish()
 	game.populate(options.World.Spawns())
+	game.openStocks()
 	return game
 }
 
@@ -311,13 +315,16 @@ type Entry struct {
 	SeesItems, KnowsSpeed, SeesFights bool
 	// SeesTalks says the same about talks and the journal.
 	SeesTalks bool
+	// SeesTrade is about the trade window.
+	SeesTrade bool
 	// IsMale and IsFemale are for how people speak to the character.
 	IsMale, IsFemale bool
 	// LastStep, Arrivals, Things and Items are the highest numbers that the
 	// connection has used so far, for steps, for Arrived, for things and for
-	// items. Speeches, Quests and QuestParts are the same for these.
+	// items. Speeches, Offers, Quests and QuestParts are the same for these.
 	LastStep, Arrivals, Things, Items uint32
-	Speeches, Quests, QuestParts      uint32
+	Speeches, Offers                  uint32
+	Quests, QuestParts                uint32
 
 	carried *items.Carried
 }
@@ -356,8 +363,9 @@ func (game *Game) Enter(entry Entry) *Visit {
 		}
 		current.visit, current.seat, current.use = visit, entry.Seat, nil
 		current.view = view{arrives: true, arrival: entry.Arrivals, lastID: entry.Things}
-		current.holding = holding{last: entry.Items, speeches: entry.Speeches, journal: journal{lastQuest: entry.Quests, lastPart: entry.QuestParts}}
+		current.holding = holding{last: entry.Items, speeches: entry.Speeches, offers: entry.Offers, journal: journal{lastQuest: entry.Quests, lastPart: entry.QuestParts}}
 		current.talk, current.speech, current.lines, current.talkEnded = nil, nil, nil, false
+		current.shop, current.shopEnded, current.seesTrade = nil, false, entry.SeesTrade
 		current.seesTalks, current.isMale, current.isFemale = entry.SeesTalks, entry.IsMale, entry.IsFemale
 		current.seesItems, current.knowsSpeed, current.seesFights = entry.SeesItems, entry.KnowsSpeed, entry.SeesFights
 		current.own = ownTold{}

@@ -23,17 +23,27 @@ var slots = map[string]Slot{
 	"trinket": Talisman, "skill_item": Tool, "lamp": Light,
 }
 
-// NewCatalog checks the definitions of items and all that belongs to them. The
+// NewCatalog checks the definitions of items and all that belongs to them, spells
+// included. The
 // caller must not change anything in them later.
 func NewCatalog(definitions map[string]Definition, lists map[string]*List, materials map[string]int64) (*Catalog, error) {
-	catalog := &Catalog{definitions: make(map[string]*known, len(definitions)), lists: lists, materials: materials}
+	catalog := &Catalog{definitions: make(map[string]*known, len(definitions)), lists: lists, materials: materials, spells: make(map[string]*Spell)}
 	catalog.unusable = &Kind{name: "unknown item", group: Materials, isUnusable: true, cannotDrop: true}
 	catalog.unusable.plain = catalog.unusable
 	money := &Kind{kind: "money", name: "money", group: Valuables, isIdentified: true}
 	money.plain = money
 	catalog.money = &Item{Kind: money, identity: "money", catalog: catalog}
-	ids := slices.Sorted(maps.Keys(definitions))
-	for _, id := range ids {
+	var ids []string
+	for _, id := range slices.Sorted(maps.Keys(definitions)) {
+		if all := definitions[id].All; all.text("kind") == "spell" && all.text("group") == "" {
+			spell := newSpell(id, all)
+			if len(spell.Image) > MostNameBytes {
+				return nil, errors.New("the picture of a spell has a longer name than browsers can be told")
+			}
+			catalog.spells[id] = spell
+			continue
+		}
+		ids = append(ids, id)
 		kind := catalog.newKind(definitions[id].All)
 		if max(len(strings.TrimSpace(kind.name+" "+kind.title)), len(strings.TrimSpace(kind.plural+" "+kind.title)), len(kind.image), len(kind.animation), len(kind.identifiedImage)) > MostNameBytes {
 			return nil, errors.New("the name or picture of an item is longer than browsers can be told")
@@ -59,6 +69,7 @@ func NewCatalog(definitions map[string]Definition, lists map[string]*List, mater
 		}
 		catalog.addArtifact(id, definitions[id])
 	}
+	catalog.guessWorth(ids)
 	slices.SortStableFunc(catalog.coins, func(a, b Coin) int { return cmp.Compare(b.Worth, a.Worth) })
 	return catalog, catalog.checkLists()
 }
@@ -69,7 +80,8 @@ func (catalog *Catalog) newKind(all Fields) *Kind {
 		image: all.text("image"), animation: all.text("animation"), identifiedImage: all.text("inventory_picture"), text: all.text("text"),
 		price:        all.whole("price", 0, 1<<40),
 		isIdentified: all.flag(fieldIdentified), isMagical: all.flag("is_magical") || all.number(fieldBonus) != 0,
-		isCursed: all.flag(fieldCursed) || all.flag("is_permanently_cursed"), isDamned: all.flag("is_damned") || all.flag("is_permanently_damned"),
+		isForGood: all.flag("is_permanently_cursed") || all.flag("is_permanently_damned"),
+		isCursed:  all.flag(fieldCursed) || all.flag("is_permanently_cursed"), isDamned: all.flag(fieldDamned) || all.flag("is_permanently_damned"),
 		isCurseKnown: all.flag(fieldKnownCurse), givenName: all.text(fieldGivenName),
 		cannotDrop: all.flag("cannot_be_dropped"), vanishes: all.flag("vanishes_when_dropped"), isQuestItem: all.flag("is_quest_item"),
 		level: max(all.whole("requires.level", 0, 1000), all.whole("requires.minimum_level", 0, 1000)), strength: all.whole("bonus.strength", -100, 100),

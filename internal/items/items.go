@@ -111,6 +111,12 @@ const (
 	NothingToShoot
 	NothingToSay
 	NotUnderstood
+	TooLittleMoney
+	MissingItems
+	SoldOut
+	PriceChanged
+	NotTaken // Nobody here buys it, or it brings less than a coin.
+	AlreadyKnown
 
 	RefusalCount
 )
@@ -125,6 +131,7 @@ const (
 	fieldQuality    = "quality_percent"
 	fieldCondition  = "condition_percent"
 	fieldCursed     = "is_cursed"
+	fieldDamned     = "is_damned"
 	fieldBonus      = "enchantment"
 	fieldFuel       = "light.fuel"
 	fieldName       = "name"
@@ -170,8 +177,12 @@ type Kind struct {
 	group               Group
 	grams               int64
 	price               int64
-	slot                Slot
-	use                 Use
+	// isForGood: its curse always comes back.
+	isForGood bool
+	// guess is what one that is not identified is worth.
+	guess int64
+	slot  Slot
+	use   Use
 	// wholeStack: all of a stack are worn together.
 	wholeStack, twoHanded bool
 	level                 int64 // that one needs
@@ -334,6 +345,7 @@ type Catalog struct {
 	lists       map[string]*List
 	materials   map[string]int64 // their quality
 	artifacts   []artifact
+	spells      map[string]*Spell
 	// coins are from the most valuable to the least.
 	coins    []Coin
 	unusable *Kind

@@ -103,14 +103,14 @@ var factNames = []string{
 	fieldFuel, "light.fuel_capacity", "refill_amount",
 }
 
-// Details says more about an item. If it is not identified, that is only the
-// price of its plain kind: anything else could give away what it is.
+// Details says more about an item. If it is not identified, that is only what
+// its plain kind is worth: anything else could give away what it is.
 func (item *Item) Details() Details {
 	if item.IsMoney() {
 		return Details{Copper: 1}
 	}
 	kind := item.shown()
-	details := Details{Copper: kind.price}
+	details := Details{Copper: item.Worth()}
 	if !item.isIdentified {
 		return details
 	}

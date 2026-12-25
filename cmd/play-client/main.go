@@ -125,7 +125,10 @@ func run(arguments []string, stdin io.Reader, stdout, stderr io.Writer) error {
 				}
 			}
 			if !isChoice {
-				if isChoice, refusal = client.handleTalk(words); refusal != nil {
+				if isChoice, refusal = client.handleTalk(words); !isChoice {
+					isChoice, refusal = client.handleTrade(words)
+				}
+				if refusal != nil {
 					fmt.Fprintln(stdout, "That does not work:", refusal)
 				}
 			}
@@ -197,6 +200,7 @@ type client struct {
 	belongings
 	arms
 	tales
+	shop
 }
 
 // look fetches the pieces around the character and says what is there.
@@ -340,7 +344,8 @@ func (client *client) enter(way *playv1alpha1.ClientMessage) error {
 	client.mu.Unlock()
 	client.carried, client.money, client.load, client.isWhole = make(map[uint32]*playv1alpha1.Item), nil, nil, false
 	features := []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING, playv1alpha1.Feature_FEATURE_CHARACTERS,
-		playv1alpha1.Feature_FEATURE_ITEMS, playv1alpha1.Feature_FEATURE_FIGHTING, playv1alpha1.Feature_FEATURE_SPEED, playv1alpha1.Feature_FEATURE_TALKING}
+		playv1alpha1.Feature_FEATURE_ITEMS, playv1alpha1.Feature_FEATURE_FIGHTING, playv1alpha1.Feature_FEATURE_SPEED, playv1alpha1.Feature_FEATURE_TALKING,
+		playv1alpha1.Feature_FEATURE_TRADE}
 	defer func() {
 		if !entered {
 			line.cut()

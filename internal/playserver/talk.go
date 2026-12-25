@@ -47,6 +47,7 @@ func talkMessages(update *game.Update) []*playv1alpha1.ServerMessage {
 	if update.Journal != nil {
 		messages = journalMessages(update.Journal)
 	}
+	messages = append(messages, tradeMessages(update)...)
 	for index := range update.Lines {
 		line := &update.Lines[index]
 		messages = append(messages, &playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Line{Line: &playv1alpha1.Line{
