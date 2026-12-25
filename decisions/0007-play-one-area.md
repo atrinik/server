@@ -582,6 +582,21 @@ of the crowd before S5 is left out by that rule.
 - While 100 players talked, the server sent about 2,300 speeches in 20 seconds and refused about 1,270 of 3,770 requests. The players
   choose at random, also what is not built yet.
 
+**Measured for S6** on 2026-12-25 on the same desktop computer, with saving, in the converted world. The server before S6 and the
+one with it took turns:
+
+| 500 players, three runs of 20 s each | Before S6: half within, 99 of 100 within | With trade |
+| --- | --- | --- |
+| Walking around | 3.7–3.9 ms, 6.4–8.6 ms | 3.7–5.1 ms, 6.2, 6.9 and 15.7 ms |
+| All on one spot (`-crowd`) | 6.0–6.2 ms, 8.1–8.4 ms | 6.0–6.2 ms, 7.7–8.6 ms |
+| Spread out, and 100 of them buying or selling twice a second (`-trades`) | | 5.1 ms, 8.3–8.9 ms |
+
+- 99 of 100 ticks stay below 10 ms in all runs but one. During that one another program loaded a language model into memory. It counts
+  all the same, because the rule from before the runs only asks how much of the processor others use. Saving and copying, which S6
+  does not change, took many times longer in it too.
+- An earlier trading run, with a build that differs only in what happens at a death, had 9.4 ms.
+- In 20 seconds the 100 players asked about 1,635 times to buy or sell, and the server sent about 2,140 messages about trade windows.
+
 ## Saving
 
 **What is saved with a character:** look, name, place and safe place, health, mana,
