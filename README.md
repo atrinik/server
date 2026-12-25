@@ -36,8 +36,8 @@ the review.
 
 The server lets players register with an invite code, make characters, walk around in the
 world with them, through doors, stairs and portals, see each other and creatures, pick up, wear
-and drop items, and fight. Where a character stands, how it is, what it carries, what it has learnt and which hidden rooms it has
-found is saved. The web client cannot show fights yet.
+and drop items, fight, talk with people and do quests. Where a character stands, how it is, what it carries, what it has learnt, its quests and which hidden rooms it has
+found is saved. The web client cannot show fights and talks yet.
 [Play one area](decisions/0007-play-one-area.md) says what comes next, on top of the
 [walk-around design](decisions/0006-walk-around.md).
 
@@ -53,7 +53,7 @@ transport/storage/content/telemetry adapters
 
 Dependencies point inward. Network, database, generated protocol, and telemetry
 types cannot enter `internal/character`, `internal/domain`, `internal/fight`, `internal/game`, `internal/items`, `internal/kernel`,
-`internal/saving` or `internal/session`; an architecture test enforces that rule. Mutable world state has one owner. Bounded queues carry
+`internal/saving`, `internal/session` or `internal/story`; an architecture test enforces that rule. Mutable world state has one owner. Bounded queues carry
 commands inward and immutable snapshots and committed events travel outward.
 
 ## Build and inspect
@@ -108,6 +108,8 @@ In the world it says where you are, and fetches the pieces of the world around y
   what to do with them, such as `take 8`, `wear 4`, `open 3`, `put 4` and `drop 4`;
 - `foes` to see whom you could fight, `fight` to go for the nearest until one of you is dead, or `attack 12` and
   `target 0` to do it by hand. `self` says how you are, and `rest` waits until you are well;
+- `people` to see who can be talked to, `talk 12` to begin, `answer 1` to give an answer, `bye` to end it, and `journal` for
+  your quests;
 - `cut` to lose the connection, `back` to return without the password, and `quit`.
   After more than 30 seconds, `back` is refused and the player has to log in again.
 
@@ -117,6 +119,9 @@ go, and how far away they are. Start it twice, with two accounts, to see that.
 To see rats run after you in Brynknot, type `go 29 1653` and `use`, which leads down into the
 sewers. A new character beats a big rat there most times, but not two at once. Wait there for half a minute, because creatures appear only after a while when the server
 has just started. Then `go 41 1651`, and when the rats have come, `go 34 1652`.
+
+For a quest in Brynknot, ask Melanye in the tavern about her walking stick: `go 30 1626`, `people` and `talk`. Take friends along,
+because the treant that has it is far stronger than a new character. Everybody who strikes it finds a stick of their own.
 
 Like a browser it takes WebTransport if that works. `-way websocket` or `-way webtransport` choose one,
 and after each walk it says how long the server's answers took.
@@ -185,7 +190,7 @@ The messages are those of
   and says so in the log. Older servers refuse the new one. Remove the copy when you do not need it any more.
 - **`atrinik_saves_total`**, **`atrinik_saved_characters_total`**, **`atrinik_unsaved_seconds`** and `save` in
   **`atrinik_operation_seconds`** say how saving goes, and **`atrinik_requests_refused_total`** what the server refused at
-  the list, about items and in fights.
+  the list, about items, in fights and in talks.
 
 ## Walking
 
@@ -243,7 +248,7 @@ design](decisions/0007-play-one-area.md#items) says why they are so.
 - **Dropped items** vanish after 10 minutes. At most 20,000 stacks lie in the world, and 500 on a tile;
   beyond the first number the oldest go early. Items that belong to the world come back an hour after somebody took them.
 - **Chests** are filled when somebody first opens them, and again an hour after the last change, once
-  nobody looks into them. So nobody should keep things there. Chests that need a quest or an event stay locked for now.
+  nobody looks into them. So nobody should keep things there. Chests that need an event stay locked for now.
 - **Nothing on the ground is saved.** After a restart the world is as new, and what somebody had
   dropped is gone. What characters carry is saved in one moment for all, so nothing is ever there twice.
 - **Unknown items.** If the world no longer has what a character carries, it is kept, but
@@ -274,6 +279,28 @@ design](decisions/0007-play-one-area.md#fighting) says why they are so.
 - **Not there yet:** bows, thrown weapons, spells, and weapons that blind, slow, drain or paralyze.
 - **`atrinik_fights_total`** counts the creatures and the players that have died, by level.
 
+### Talks and quests
+
+[`internal/story`](internal/story) has the rules: each condition and each effect of the
+[dialogue](https://github.com/atrinik/content/blob/main/docs/WORLD_DIALOGUE.md) of the world exists there once. It has no
+world and no clock of its own, so a test can try any talk alone.
+
+- **An answer works completely or not at all.** The server first works out everything that follows, on copies, and then all of it
+  counts at once. The reward, the end of the quest and the item that was handed over are saved together.
+- **Whoever is talked to** must be at most 3 tiles away and in sight, and stays there meanwhile. Walking away ends the talk.
+- **What a quest needs** is found only by those who need it, in chests and in what a beaten creature leaves. Each finds their own.
+- **Not there yet.** Such a talk or answer is refused as "not possible", and nothing of it happens:
+
+| Condition, effect or talk | Comes with |
+| --- | --- |
+| `open_trade`, `has_offers`: so most merchants, smiths, bartenders and priests say nothing yet | Trade (S6) |
+| The services `guard_who_stops`, `bounty_eraser` and all others | S6 and later |
+| `teach`, `knows_spell`, `cast` | Spells (S7) |
+| `friend_of`, `attack_player`, `use_beacon`, `has_region_map`, `give_region_map` | Not planned yet |
+| Topics that the world marks as incomplete | [Scripts](decisions/0008-starlark-scripts.md) |
+
+An answer in the player's own words is always refused as "not understood", whether somebody waits for one or not.
+
 ### Does it keep pace?
 
 ```sh
@@ -281,13 +308,14 @@ go run ./cmd/play-load -pack world.twpack
 go run ./cmd/play-load -pack world.twpack -crowd
 go run ./cmd/play-load -pack world.twpack -crowd -items
 go run ./cmd/play-load -pack world.twpack -fights
+go run ./cmd/play-load -pack world.twpack -talks
 ```
 
 The first runs a server on this computer with 500 simulated players, who connect like browsers
 and walk for a minute. It prints how long the ticks and the saves took, what each player was sent, how much
 memory was in use, and how many connections were lost. With `-crowd` all of them walk on a single
 spot, where everybody sees everybody. With `-items` everybody also takes or drops something twice a second, and with `-fights` everybody
-stands where creatures appear around the start, and attacks the nearest one. `-players`, `-time` and `-cpuprofile` change or explain the
+stands where creatures appear around the start, and attacks the nearest one. With `-talks` one in five stands beside somebody and talks without a pause, while the others walk. `-players`, `-time` and `-cpuprofile` change or explain the
 result, and `-state` names a folder on the disk that should be measured. Nothing else heavy should run meanwhile.
 
 `ATRINIK_TEST_PACK=world.twpack go test ./internal/game -run '^$' -bench Tick -benchtime 300x`

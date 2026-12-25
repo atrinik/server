@@ -399,7 +399,7 @@ player. Health and mana come back by themselves.
 
 *Death*
 
-- What a creature carries is decided when it appears. What a quest or an event needs is left out until S5.
+- What a creature carries is decided when it appears. What an event needs is left out.
   A creature without a picture for its corpse drops its things on the ground.
 - Nothing can be put into such a corpse. Each player is told only whether they themselves may open
   it, and never who else may.
@@ -500,6 +500,36 @@ quests.
   talk that could be lost.
 - Reward and end of a part happen in the same tick and are saved together, so a reward
   cannot be had twice.
+
+**As built in S5.** What the text above leaves open:
+
+*Talks*
+
+- The rules are in `internal/story`: each condition and effect once, for triggers (S9) and scripts as well. All steps of an answer are worked
+  out first, on copies. If one of them cannot be done, nothing happens, and the player reads that it is not possible.
+- What the server cannot do yet is refused in the same way, and the [README](../README.md#talks-and-quests) lists it. In the converted world 165
+  can talk, and 70 of them say nothing until S6, nearly all because they trade.
+- If a condition cannot be decided yet, the talk is refused. It never counts as no, because the player would then hear something
+  wrong. But if another condition beside it already says no, it does not matter.
+- Whoever is talked to stands still and turns to the player. Everybody can talk to them at the same time, each on their own.
+- An answer that sends the player away may go on there, without anybody near.
+- What is said aloud reaches those who see the speaker.
+- Typed words are never understood, and the refusal is the same whether somebody waits for one or not. Asking for words is not shown either.
+- A place to wake up is set only by talks that send the player somewhere and say so. Beds and priests are not in the dialogue; they come with S6.
+
+*Quests*
+
+- A quest is saved under its name in Classic, with the state of each part and the number of creatures beaten. What the world does not know any more is
+  kept, and not shown.
+- A quest item is found by those who still miss it: in a chest at any time, and in what a creature leaves only by
+  those who had a share in the fight. It counts as identified, with the picture that the world gives it.
+- When several are needed, one and the same chest gives a player the next one after an hour. That is not saved.
+- A beaten creature counts for everybody who had a share and is there at the end.
+- Dropped quest items vanish and can be found again. If a quest lets the player keep them, they become ordinary items at its end.
+- Things that each player finds only once are remembered as a finished quest without parts. The journal does not show those.
+- When a quest can be done again, it leaves the journal as soon as its time is over and somebody talks about it. The converted world has one such quest, which pays 5 silver
+  every 5 minutes at most. So there is no further limit, and Classic's quest points are not taken over.
+- The end of a part, a new part and a found item save early, like a new level.
 
 ## Saving
 
