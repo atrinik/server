@@ -133,8 +133,8 @@ type Game struct {
 	// mustSave: somebody came, went or lost the connection in this tick. Those
 	// who went are in gone, and those who wait for the end of the tick in syncs.
 	mustSave bool
-	gone   []saving.Saved
-	syncs  []chan struct{}
+	gone     []saving.Saved
+	syncs    []chan struct{}
 
 	// known and moved are room to work for tellOthers.
 	known []int32

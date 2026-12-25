@@ -145,7 +145,8 @@ type Shooting struct {
 	Tiles  int64
 	Skill  string
 	Delay  time.Duration
-	// Item is what flies, and Look its picture. Returns: it comes back.
+	// Item is what flies, and Look its picture. Returns: it
+	// stays with its owner, and only the picture flies.
 	Item    *Item
 	Look    Look
 	Returns bool

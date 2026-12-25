@@ -232,17 +232,18 @@ func TestWhatOneShootsWith(t *testing.T) {
 		left    int64 // carried afterwards
 		lies    int64
 	}{
-		"nothing":        {refusal: items.NothingToShoot},
-		"a sword":        {list: []saved.Item{worn("sword", "weapon", 1)}, refusal: items.NothingToShoot},
-		"no arrow":       {list: []saved.Item{worn("bow", "ranged", 1)}, refusal: items.NoAmmunition},
-		"a bolt":         {list: []saved.Item{worn("bow", "ranged", 1), worn("bolt", "ammunition", 5)}, refusal: items.NoAmmunition, item: "bolt", left: 5},
-		"arrows in bag":  {list: []saved.Item{worn("bow", "ranged", 1), worn("arrow", "", 5)}, refusal: items.NoAmmunition, item: "arrow", left: 5},
-		"arrows":         {list: []saved.Item{worn("bow", "ranged", 1), worn("arrow", "ammunition", 2)}, item: "arrow", left: 1, lies: 1},
-		"glass":          {list: []saved.Item{worn("bow", "ranged", 1), worn("glass_arrow", "ammunition", 2)}, item: "glass arrow", left: 1},
-		"stars":          {list: []saved.Item{worn("star", "ranged", 3)}, item: "star", left: 2, lies: 1},
-		"the last star":  {list: []saved.Item{worn("star", "ranged", 1)}, item: "star", lies: 1},
-		"one comes back": {list: []saved.Item{worn("returning_star", "ranged", 1)}, item: "returning star", left: 1},
-		"unidentified":   {list: []saved.Item{{Definition: "returning_star", Count: 3, Slot: "ranged", Fields: saved.Fields{"is_identified": false}}}, item: "returning star", left: 3},
+		"nothing":         {refusal: items.NothingToShoot},
+		"a sword":         {list: []saved.Item{worn("sword", "weapon", 1)}, refusal: items.NothingToShoot},
+		"no arrow":        {list: []saved.Item{worn("bow", "ranged", 1)}, refusal: items.NoAmmunition},
+		"a bolt":          {list: []saved.Item{worn("bow", "ranged", 1), worn("bolt", "ammunition", 5)}, refusal: items.NoAmmunition, item: "bolt", left: 5},
+		"arrows in bag":   {list: []saved.Item{worn("bow", "ranged", 1), worn("arrow", "", 5)}, refusal: items.NoAmmunition, item: "arrow", left: 5},
+		"arrows":          {list: []saved.Item{worn("bow", "ranged", 1), worn("arrow", "ammunition", 2)}, item: "arrow", left: 1, lies: 1},
+		"glass":           {list: []saved.Item{worn("bow", "ranged", 1), worn("glass_arrow", "ammunition", 2)}, item: "glass arrow", left: 1},
+		"stars":           {list: []saved.Item{worn("star", "ranged", 3)}, item: "star", left: 2, lies: 1},
+		"the last star":   {list: []saved.Item{worn("star", "ranged", 1)}, item: "star", lies: 1},
+		"one comes back":  {list: []saved.Item{worn("returning_star", "ranged", 1)}, item: "returning star", left: 1},
+		"one that breaks": {list: []saved.Item{{Definition: "returning_star", Count: 3, Slot: "ranged", Fields: saved.Fields{"weapon.break_chance_one_in": 1.0}}}, item: "returning star", left: 2},
+		"unidentified":    {list: []saved.Item{{Definition: "returning_star", Count: 3, Slot: "ranged", Fields: saved.Fields{"is_identified": false}}}, item: "returning star", left: 3},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
