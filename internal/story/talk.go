@@ -100,6 +100,8 @@ type Reply struct {
 	Speech *Speech
 	Lines  []Line
 	Move   *Move
+	// Cast is a spell that the speaker casts on the player, or nil.
+	Cast *items.Spell
 	// OpensTrade: the window with what the speaker offers opens.
 	OpensTrade bool
 }
@@ -364,6 +366,21 @@ func (run *run) act(step *Step) error {
 		for index := range taken {
 			run.handOver(&taken[index])
 		}
+	case "teach":
+		spell := book.Catalog.Spell(step.Spell)
+		if spell == nil || !spell.CanBeCast {
+			return notBuilt("the spell " + step.Spell)
+		}
+		if !own.Spells.Knows(step.Spell) {
+			own.Spells = own.Spells.With(step.Spell)
+		}
+		run.show(SpeechPart{Text: run.fill(step.Text, step)})
+	case "cast":
+		spell := book.Catalog.Spell(step.Spell)
+		if spell == nil || !spell.CanBeCast || spell.Aim != items.AimPlayer {
+			return notBuilt("the spell " + step.Spell)
+		}
+		run.reply.Cast = spell
 	case "send_to":
 		run.reply.Move = &Move{Plane: step.Plane, Level: step.Level, X: step.X, Y: step.Y, IsNewSafe: step.SetsSafePlace}
 	case "say_aloud":
@@ -483,6 +500,33 @@ func (book *Book) CheckConditions(all []Condition) error {
 		}
 	}
 	return nil
+}
+
+// CheckSpells finds spells that are not there. The Catalog has to be there.
+func (book *Book) CheckSpells() error {
+	var missing error
+	look := func(spell string) {
+		if spell != "" && book.Catalog.Spell(spell) == nil && missing == nil {
+			missing = fmt.Errorf("the spell %q, which a talk needs, is missing", spell)
+		}
+	}
+	conditions := func(all []Condition) {
+		for index := range all {
+			look(all[index].Spell)
+		}
+	}
+	book.steps(func(step *Step) {
+		look(step.Spell)
+		for index := range step.Choose {
+			conditions(step.Choose[index].If)
+		}
+	})
+	for _, talk := range book.Talks {
+		for index := range talk.Openings {
+			conditions(talk.Openings[index].If)
+		}
+	}
+	return missing
 }
 
 // Check finds mistakes in the world: whatever a talk names has to be there. Only

@@ -117,6 +117,9 @@ const (
 	PriceChanged
 	NotTaken // Nobody here buys it, or it brings less than a coin.
 	AlreadyKnown
+	Interrupted // by a newer shot or spell, a death or another plane
+	TooLittleMana
+	NoAmmunition
 
 	RefusalCount
 )
@@ -135,6 +138,9 @@ const (
 	fieldBonus      = "enchantment"
 	fieldFuel       = "light.fuel"
 	fieldName       = "name"
+	fieldSpell      = "casts.spell"
+	fieldCharges    = "casts.charges"
+	fieldLevel      = "level"
 )
 
 const (
@@ -204,7 +210,9 @@ type Kind struct {
 	refills, refillType     string // the kind of fuel it gives, or takes
 	refillAmount            int64
 	givenName               string
-	fields                  Fields
+	// spell is what it does, if that is a spell which can be cast.
+	spell  *Spell
+	fields Fields
 	// plain is what everybody sees. An artifact has that of its base.
 	plain *Kind
 }
@@ -221,6 +229,11 @@ type Item struct {
 
 // Definition is the name of the item in the world.
 func (item *Item) Definition() string { return item.definition }
+
+// Saved is the definition of the item, and what differs from it.
+func (item *Item) Saved() (definition string, fields character.Fields) {
+	return item.definition, item.fields
+}
 
 // IsUnusable says that the world does not know the item any more. It is only
 // kept.
@@ -295,8 +308,8 @@ type Stack struct {
 	// Slot is where it is worn, and BagFor the group whose slot the bag is in.
 	Slot   Slot
 	BagFor Group
-	// quickSlot is only kept.
-	quickSlot uint8
+	// QuickSlot is the one that the player has put it into, or 0.
+	QuickSlot uint8
 }
 
 // isApart says that the stack joins no other, nor another it.
@@ -346,6 +359,9 @@ type Catalog struct {
 	materials   map[string]int64 // their quality
 	artifacts   []artifact
 	spells      map[string]*Spell
+	// foundIn has the spells that can be cast by the kind of random items that
+	// can hold them, in order.
+	foundIn map[string][]*Spell
 	// coins are from the most valuable to the least.
 	coins    []Coin
 	unusable *Kind

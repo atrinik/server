@@ -112,6 +112,7 @@ type Game struct {
 	// dens has the places of creatures by area, and awake those where
 	// somebody is near, by number.
 	piles      piles
+	flights    []*flight               // what is in the air, in the order in which it was shot
 	stocks     map[string]*trade.Stock // by the name of the trade
 	stockNames []string                // in order
 	dens       map[area][]*den
@@ -370,7 +371,7 @@ func (game *Game) Enter(entry Entry) *Visit {
 		current.seesItems, current.knowsSpeed, current.seesFights = entry.SeesItems, entry.KnowsSpeed, entry.SeesFights
 		current.own = ownTold{}
 		current.hero.target, current.hero.attacks, current.hero.hits, current.hero.busy = nil, false, nil, 0
-		current.hero.isAimless = false
+		current.hero.isAimless, current.hero.waiting, current.later = false, nil, nil
 		current.settleSpeed()
 		current.lastStep = entry.LastStep
 		current.mustSave, game.mustSave = true, true
@@ -384,6 +385,7 @@ func (game *Game) Leave(visit *Visit) {
 		for _, character := range game.characters {
 			if character.visit == visit {
 				character.visit, character.use = nil, nil
+				character.hero.waiting, character.later = nil, nil
 				game.mustSave = true
 			}
 		}

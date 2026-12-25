@@ -257,7 +257,7 @@ design](decisions/0007-play-one-area.md#items) says why they are so.
   cannot be used. The log says `items.unknown`.
 - **What is not identified** shows only its plain kind. A chest does not say that it is locked or trapped before somebody tries.
 - **Too much weight** makes slower, down to half the speed.
-- **Food** heals at once. Nobody gets hungry. Potions and scrolls cannot be used yet.
+- **Food** heals at once. Nobody gets hungry. Potions and scrolls work if they hold a spell that works here.
 - **`atrinik_dropped_items`** and **`atrinik_unknown_items_total`** count them, and
   **`atrinik_limits_reached_total`** has `item-requests` and `dropped-items`.
 
@@ -278,7 +278,12 @@ design](decisions/0007-play-one-area.md#fighting) says why they are so.
 - **Leaving** takes 30 seconds for whoever was in a fight in the last 10. If the connection breaks, the character stays as
   long as always, and can be hurt.
 - **Health and mana** come back within 2 minutes.
-- **Not there yet:** bows, thrown weapons, spells, and weapons that blind, slow, drain or paralyze.
+- **Bows, thrown weapons, wands and rods** need a request for each shot. It hits the first enemy on its way, and walls stop it. A request that comes early
+  waits for its turn, and a newer one replaces it. What was shot lies on the ground afterwards, if it is not broken.
+- **Spells** cost mana. Those work that fly in a line and hurt the first enemy, and those that heal or cure poison: in the
+  world today magic bullet, cause light wounds, minor and greater healing, and cure poison. All others are refused.
+- **Quick slots** are kept with the character, also when what was in one is used up.
+- **Not there yet:** spell books, potions without a spell, all other spells, and weapons that blind, slow, drain or paralyze.
 - **`atrinik_fights_total`** counts the creatures and the players that have died, by level.
 
 ### Talks and quests
@@ -296,7 +301,7 @@ world and no clock of its own, so a test can try any talk alone.
 | Condition, effect or talk | Comes with |
 | --- | --- |
 | `guard_who_stops`, `bounty_eraser` | Step 4 |
-| `teach`, `knows_spell`, `cast` | Spells (S7) |
+| `teach` and `cast` with a spell that does not work here yet | Not planned yet |
 | `friend_of`, `attack_player`, `use_beacon`, `has_region_map`, `give_region_map` | Not planned yet |
 | Topics that the world marks as incomplete | [Scripts](decisions/0008-starlark-scripts.md) |
 
@@ -316,7 +321,7 @@ keeps their stock. [`internal/items`](internal/items) says what an item is worth
 
 | Not there yet | Comes with |
 | --- | --- |
-| Buying spells. They are shown, and refused as "not possible" | Spells (S7) |
+| Buying spells that do not work here yet. They are shown, and refused as "not possible" | Not planned yet |
 | Curing diseases is refused as not needed, because there are none | Not planned yet |
 | Healing and repairing: nobody in the world offers them | The world |
 
@@ -332,13 +337,14 @@ go run ./cmd/play-load -pack world.twpack -crowd -items
 go run ./cmd/play-load -pack world.twpack -fights
 go run ./cmd/play-load -pack world.twpack -talks
 go run ./cmd/play-load -pack world.twpack -trades
+go run ./cmd/play-load -pack world.twpack -shots
 ```
 
 The first runs a server on this computer with 500 simulated players, who connect like browsers
 and walk for a minute. It prints how long the ticks and the saves took, what each player was sent, how much
 memory was in use, and how many connections were lost. With `-crowd` all of them walk on a single
 spot, where everybody sees everybody. With `-items` everybody also takes or drops something twice a second, and with `-fights` everybody
-stands where creatures appear around the start, and attacks the nearest one. With `-talks` one in five stands beside somebody and talks without a pause, while the others walk. `-trades` does the same with traders, where they also buy and sell. `-players`, `-time` and `-cpuprofile` change or explain the
+stands where creatures appear around the start, and attacks the nearest one. With `-talks` one in five stands beside somebody and talks without a pause, while the others walk. `-trades` does the same with traders, where they also buy and sell. With `-shots` everybody stands where creatures appear, and half of them shoot with bows and half cast magic bullet. `-players`, `-time` and `-cpuprofile` change or explain the
 result, and `-state` names a folder on the disk that should be measured. Nothing else heavy should run meanwhile.
 
 `ATRINIK_TEST_PACK=world.twpack go test ./internal/game -run '^$' -bench Tick -benchtime 300x`

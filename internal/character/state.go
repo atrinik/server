@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"unicode/utf8"
 )
 
@@ -325,4 +326,19 @@ func (fields Fields) isGood() bool {
 		}
 	}
 	return true
+}
+
+// Knows says whether a spell is among them. Without any they are nil.
+func (spells *Spells) Knows(name string) bool {
+	return spells != nil && slices.ContainsFunc(spells.List, func(known Spell) bool { return known.Name == name })
+}
+
+// With returns the spells and one more. Those from before stay as they are.
+func (spells *Spells) With(name string) *Spells {
+	after := &Spells{}
+	if spells != nil {
+		after.List = slices.Clone(spells.List)
+	}
+	after.List = append(after.List, Spell{Name: name})
+	return after
 }

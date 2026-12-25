@@ -46,6 +46,9 @@ func (stack *Stack) View() View {
 	if kind.isIdentified {
 		view.Name, view.Plural = kind.fullName(), kind.fullPlural()
 		view.Quality, view.Condition, view.IsMagical = kind.quality, kind.condition, kind.isMagical
+		if (kind.kind == "potion" || kind.kind == "scroll") && kind.spell == nil {
+			view.Use = NoUse
+		}
 		if kind.identifiedImage != "" {
 			view.Image = kind.identifiedImage
 		}
@@ -100,7 +103,7 @@ var factNames = []string{
 	"requires.level", "requires.minimum_level", "requires.skill", "item_power", fieldBonus,
 	"weapon.damage", "weapon.hit_bonus", "weapon.attack_delay_seconds", "weapon.range", "weapon.ammunition_type", "weapon.is_two_handed", "weapon.is_thrown",
 	"attack.", "protection.", "armor.speed_limit_per_second", "bonus.", "food.nutrition", "food.health_restored", "food.mana_restored",
-	fieldFuel, "light.fuel_capacity", "refill_amount",
+	fieldFuel, "light.fuel_capacity", "refill_amount", fieldCharges,
 }
 
 // Details says more about an item. If it is not identified, that is only what
@@ -114,7 +117,7 @@ func (item *Item) Details() Details {
 	if !item.isIdentified {
 		return details
 	}
-	if kind.use != Read {
+	if kind.kind != "book" {
 		details.Description = Cut(kind.text, MostTextBytes)
 	}
 	for _, name := range factNames {

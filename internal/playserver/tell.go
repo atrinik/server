@@ -51,6 +51,9 @@ func (connection *connection) sendUpdate(update *game.Update) *ending {
 			return end
 		}
 	}
+	if end := connection.sendLater(update.Later); end != nil || connection.visit == nil {
+		return end
+	}
 	if update.Answer != nil {
 		// Nothing about items comes after it, so the positions can be sooner.
 		return connection.sendAnswer(update.Answer)

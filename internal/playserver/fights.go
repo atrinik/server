@@ -1,6 +1,7 @@
 package playserver
 
 import (
+	"math"
 	"time"
 
 	playv1alpha1 "github.com/atrinik/protocol/gen/go/atrinik/play/v1alpha1"
@@ -17,11 +18,20 @@ func fightRequest(message *playv1alpha1.ClientMessage) *game.Request {
 	case *playv1alpha1.ClientMessage_Target:
 		return &game.Request{Number: kind.Target.GetRequest(), Act: game.Aim, Thing: kind.Target.GetThing(), Attack: kind.Target.GetAttack()}
 	case *playv1alpha1.ClientMessage_Shoot:
-		return &game.Request{Number: kind.Shoot.GetRequest(), Act: game.Shoot}
+		request := &game.Request{Number: kind.Shoot.GetRequest(), Act: game.Shoot, Thing: kind.Shoot.GetThing()}
+		if at, hasDirection := kind.Shoot.GetAt().(*playv1alpha1.Shoot_Direction); hasDirection {
+			request.HasDirection, request.Direction = true, uint8(at.Direction) // A full turn has 256.
+		}
+		return request
 	case *playv1alpha1.ClientMessage_Cast:
-		return &game.Request{Number: kind.Cast.GetRequest(), Act: game.Cast}
+		request := &game.Request{Number: kind.Cast.GetRequest(), Act: game.Cast, Spell: kind.Cast.GetSpell(), Thing: kind.Cast.GetThing()}
+		if at, hasDirection := kind.Cast.GetAt().(*playv1alpha1.Cast_Direction); hasDirection {
+			request.HasDirection, request.Direction = true, uint8(at.Direction)
+		}
+		return request
 	case *playv1alpha1.ClientMessage_SetQuickSlot:
-		return &game.Request{Number: kind.SetQuickSlot.GetRequest(), Act: game.SetQuickSlot}
+		into := kind.SetQuickSlot
+		return &game.Request{Number: into.GetRequest(), Act: game.SetQuickSlot, Quick: uint8(min(into.GetSlot(), math.MaxUint8)), Item: into.GetItem(), Spell: into.GetSpell()}
 	}
 	return nil
 }
@@ -35,8 +45,12 @@ func fightMessages(update *game.Update, places *world.World) []*playv1alpha1.Ser
 		for _, hit := range fight.Hits {
 			message.Hits = append(message.Hits, &playv1alpha1.Hit{By: hit.By, On: hit.On, Result: playv1alpha1.Hit_Result(hit.Result), Amount: hit.Amount, Damage: hit.Damage})
 		}
-		for _, one := range fight.Strikers {
-			message.Acts = append(message.Acts, &playv1alpha1.Act{Thing: one, Kind: playv1alpha1.Act_KIND_STRIKE})
+		for _, one := range fight.Acts {
+			message.Acts = append(message.Acts, &playv1alpha1.Act{Thing: one.Thing, Kind: playv1alpha1.Act_Kind(one.Kind)})
+		}
+		for index := range fight.Shots {
+			shot := &fight.Shots[index]
+			message.Shots = append(message.Shots, &playv1alpha1.Shot{From: point(shot.From), To: point(shot.To), Ticks: uint32(shot.Ticks), Image: shot.Image, Animation: shot.Animation})
 		}
 		messages = append(messages, &playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Fight{Fight: message}})
 	}
@@ -60,6 +74,7 @@ func progress(progress *game.Progress) *playv1alpha1.Progress {
 
 // ownMessages say what is new about the player's character.
 func ownMessages(update *game.Update, places *world.World) []*playv1alpha1.ServerMessage {
+	const mostSpells = 8 // in one message, because their texts can be long
 	var messages []*playv1alpha1.ServerMessage
 	if own := update.Own; own != nil {
 		message := &playv1alpha1.Own{IsStart: own.IsStart, BusyTicks: uint32(own.Busy), EffectsGone: own.Gone, Facts: facts(own.Facts)}
@@ -77,6 +92,17 @@ func ownMessages(update *game.Update, places *world.World) []*playv1alpha1.Serve
 			message.Effects = append(message.Effects, &playv1alpha1.Effect{Id: effect.ID, Kind: playv1alpha1.Effect_Kind(effect.Kind), Name: effect.Name,
 				Description: effect.Description, Image: effect.Image, Seconds: effect.Seconds, IsHarmful: true})
 		}
+		for index := range own.Spells {
+			if len(message.Spells) == mostSpells {
+				messages = append(messages, &playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Own{Own: message}})
+				message = &playv1alpha1.Own{}
+			}
+			message.Spells = append(message.Spells, spell(&own.Spells[index]))
+		}
+		// Last, because they name spells.
+		for index := range own.Slots {
+			message.QuickSlots = append(message.QuickSlots, quickSlot(&own.Slots[index]))
+		}
 		messages = append(messages, &playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Own{Own: message}})
 	}
 	if died := update.Died; died != nil && died.IsLate {
@@ -86,6 +112,20 @@ func ownMessages(update *game.Update, places *world.World) []*playv1alpha1.Serve
 		messages = append(messages, &playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Targeted{Targeted: &playv1alpha1.Targeted{Thing: target.ID, Attacks: target.Attacks}}})
 	}
 	return messages
+}
+
+func spell(spell *game.SpellState) *playv1alpha1.Spell {
+	return &playv1alpha1.Spell{Id: spell.Number, Name: spell.Name, Description: spell.Text, Image: spell.Image, Mana: size32(spell.Mana), Aim: spellAims[spell.Aim], Tiles: size32(spell.Tiles)}
+}
+
+func quickSlot(state *game.SlotState) *playv1alpha1.QuickSlot {
+	message := &playv1alpha1.QuickSlot{Slot: uint32(state.Slot), Name: state.Name, Image: state.Image}
+	if state.Item != 0 {
+		message.What = &playv1alpha1.QuickSlot_Item{Item: state.Item}
+	} else if state.Spell != 0 {
+		message.What = &playv1alpha1.QuickSlot_Spell{Spell: state.Spell}
+	}
+	return message
 }
 
 func facts(facts []items.Fact) []*playv1alpha1.Fact {

@@ -229,8 +229,10 @@ type Gear struct {
 // Weapon is what a character strikes with.
 type Weapon struct {
 	Damage, Hit int64
-	Attack      Percents
-	Slays       string
+	// Range is that of the roll, or 0 for that of the character.
+	Range  int64
+	Attack Percents
+	Slays  string
 	// Skill is the name of the skill that it needs.
 	Skill string
 	Delay time.Duration
@@ -263,6 +265,9 @@ func (player *Player) Body(gear *Gear, weapon *Weapon, skills Skills, isWeak boo
 		Damage: Grown(weapon.Damage+gear.Damage, skills.Weapon) * percent(has.Strength) / 100,
 		Attack: weapon.Attack, Protection: gear.Protection, Block: min(max(gear.Block, 0), mostBlock), Absorb: min(max(gear.Absorb, 0), mostAbsorb),
 		Race: player.Race, Slays: weapon.Slays, Delay: weapon.Delay,
+	}
+	if weapon.Range > 0 {
+		body.Range = weapon.Range
 	}
 	for kind := range KindCount {
 		body.Attack[kind] += gear.Attack[kind]

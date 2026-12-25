@@ -22,7 +22,8 @@ func TestMeasure(t *testing.T) {
 	t.Parallel()
 	for name, arguments := range map[string][]string{"crowd": {"-crowd"}, "free": nil, "items": {"-crowd", "-items"}, "fights": {"-fights"},
 		"talks":  {"-talks", "-pack", "../../internal/world/testdata/talks.twpack"},
-		"trades": {"-trades", "-pack", "../../internal/world/testdata/talks.twpack"}} {
+		"trades": {"-trades", "-pack", "../../internal/world/testdata/talks.twpack"},
+		"shots":  {"-shots", "-pack", "../../internal/world/testdata/shots.twpack"}} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			var output, problems strings.Builder
@@ -43,6 +44,10 @@ func TestMeasure(t *testing.T) {
 			}
 			if name == "trades" && (!strings.Contains(output.String(), "trades: ") || strings.Contains(output.String(), " 0 messages about a trade")) {
 				t.Error("nobody has traded:", output.String())
+			}
+			if name == "shots" && (!strings.Contains(output.String(), "shots: ") || strings.Contains(output.String(), "shots: 0 ") || strings.Contains(output.String(), " 0 spells") ||
+				strings.Contains(output.String(), "requests: 0 done")) {
+				t.Error("nobody has shot or cast anything:", output.String())
 			}
 			if name == "talks" && (!strings.Contains(output.String(), "talks: ") || strings.Contains(output.String(), "talks: 0 ")) {
 				t.Error("nobody has said anything:", output.String())

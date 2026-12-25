@@ -17,6 +17,7 @@ import (
 	playv1alpha1 "github.com/atrinik/protocol/gen/go/atrinik/play/v1alpha1"
 	"github.com/atrinik/server/internal/accounts"
 	"github.com/atrinik/server/internal/certificate"
+	"github.com/atrinik/server/internal/character"
 	"github.com/atrinik/server/internal/game"
 	"github.com/atrinik/server/internal/observability"
 	"github.com/atrinik/server/internal/playserver"
@@ -622,6 +623,66 @@ func TestTradeAndServices(t *testing.T) {
 	look = try("enter 1\ngo 39 1649\npeople\n")
 	if after := try("enter 1\ngo 39 1649\ntalk " + numberOf(t, look, "priest") + "\noffers\nbuy 1\nbye\n"); !strings.Contains(after, "you wake up here") ||
 		!strings.Contains(after, "service: rest for 110 copper") || !strings.Contains(after, "NOT_POSSIBLE") || !strings.Contains(after, "You do not need that.") {
+		t.Fatal(after)
+	}
+}
+
+// Learn a spell from a trader and shoot a rat with it, and with a bow. The spell
+// and its quick slot are there after the server has started again.
+func TestShootAndCast(t *testing.T) {
+	t.Parallel()
+	state := t.TempDir()
+	var log bytes.Buffer
+	address, store, stop := serveOnce(t, state, "shots", &log)
+	if err := store.Add(t.Context(), "archer", "a long password"); err != nil {
+		t.Fatal(err)
+	}
+	try := func(input string) string {
+		t.Helper()
+		var output bytes.Buffer
+		if err := run([]string{"-server", "ws://" + address + playserver.Path, "-name", "archer"}, strings.NewReader("a long password\n"+input+"quit\n"), &output, &output); err != nil {
+			t.Fatal(output.String(), err)
+		}
+		return output.String()
+	}
+	stopAndGive := func() {
+		t.Helper()
+		stop()
+		var again *accounts.Store
+		var err error
+		if again, err = accounts.Open(t.Context(), state); err != nil {
+			t.Fatal(err)
+		}
+		one, err := again.Load(t.Context(), 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		one.Self.Money = 7000
+		one.Items.List = append(one.Items.List, character.Item{Definition: "bow", Count: 1, Slot: "ranged"}, character.Item{Definition: "arrow", Count: 30, Slot: "ammunition"})
+		if err := again.Save(t.Context(), []saving.Saved{{ID: 1, State: one, Changed: one.Changed(&character.State{})}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := again.Close(); err != nil {
+			t.Fatal(err)
+		}
+		address, _, stop = serveOnce(t, state, "shots", &log)
+	}
+	if said := try("make 1 Mira\nenter 1\ngo 40 1650\nshoot to 64\nshoot x\ncast\ncast 1 to 0\nslot 1 item 999\nspells\nhelp\n"); !strings.Contains(said, "NOTHING_TO_SHOOT") ||
+		!strings.Contains(said, "REASON_GONE") || !strings.Contains(said, "cast SPELL [THING]") {
+		t.Fatal(said)
+	}
+	stopAndGive()
+	look := try("enter 1\ngo 43 1650\npeople\n")
+	bought := try("enter 1\ntalk " + numberOf(t, look, "teacher") + "\noffers\nbuy 1\nbuy 1\nspells\ncast 1 to 64\nshoot to 0\nslot 2 spell 1\nspells\n")
+	for _, want := range []string{"the spell magic dart for 6000 copper", "ALREADY_KNOWN", "1: magic dart, 4 mana, 12 tiles, line", "It flies: dart.111", "It flies: arrow.111", "slot 2: the spell magic dart"} {
+		if !strings.Contains(bought, want) {
+			t.Fatal(want, bought)
+		}
+	}
+	stop()
+	address, _, stop = serveOnce(t, state, "shots", &log)
+	defer stop()
+	if after := try("enter 1\nself\nspells\n"); !strings.Contains(after, "slot 2: the spell magic dart") {
 		t.Fatal(after)
 	}
 }
