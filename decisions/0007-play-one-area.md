@@ -541,12 +541,24 @@ Each cell is Classic, then the new server. The time goes from the first strike t
 - *The speed of creatures* after somebody is not Classic's, but twice that. A bow needs 6 to 20 arrows for one creature of the sewers, and
   mana is enough for 4 magic bullets.
 
+**Measured** on 2026-12-25 with 500 players who wear gear, `main` and this in turns, on 7 threads and with other programs below half a core.
+99 of 100 ticks, over three runs each:
+
+| | Before | S8 |
+| --- | --- | --- |
+| Fighting with weapons | 4.5 to 4.7 ms | 4.5 to 5.1 ms |
+| Shooting and casting | 4.7 to 5.3 ms | 4.8 to 5.5 ms |
+| All on one spot | 5.8 to 6.5 ms | 6.2 to 6.4 ms |
+
+The goal is 10 ms. Four times as many of these players die as before. They fight whatever comes, with no care at all.
+
 What else was decided by the owner on 2026-12-25:
 
 - Weakness stays a fifth less health and damage.
 - A priest ends it for nothing up to level 5. The world says so with `free_up_to_player_level` for an offer.
-- Feldain's three spells cost a tenth of what they do in Classic: 400 to 600 copper. A new player earns some
-  hundred copper an hour, so the first spell takes about an hour or two. The prices are in the world.
+- Feldain's three spells cost a tenth of what they do in Classic: 400 to 600 copper. The prices are in the world.
+  A very careful guest who only fights easy rats that stand alone beats about 30 an hour and earns 150 to 200 copper with them, without
+  dying, and reaches level 2 after 50 minutes. For them the first spell takes three to four hours; a braver player should be faster.
 - Sitting down is to make health and mana come back faster. In Classic both come back about four times as fast some time after a fight. That needs a message
   of its own and comes later. Until then it stays at 2 minutes.
 
