@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"math/rand/v2"
 	"os"
 	"slices"
@@ -46,8 +47,9 @@ func (deal deal) comesTo(all map[string]float64) (float64, bool) {
 //   - If every offer of it needs one already, the first may come from a chest and
 //     comes to what somebody pays for it.
 //
-// It returns an error if deals make more and more out of each other.
-func worthHandedOver(deals []deal, isFound func(string) bool, bid func(string) float64) (map[string]float64, error) {
+// What can be made more and more of comes to less and less, down to what the
+// last one costs.
+func worthHandedOver(deals []deal, isFound func(string) bool, bid func(string) float64) map[string]float64 {
 	all, isOffered := make(map[string]float64), make(map[string]bool)
 	for _, deal := range deals {
 		isOffered[deal.item] = true
@@ -59,35 +61,57 @@ func worthHandedOver(deals []deal, isFound func(string) bool, bid func(string) f
 			}
 		}
 	}
-	// Without such deals, each round finishes at least one item.
-	settle := func() error {
-		for range len(deals) + 1 {
-			changed := ""
+	for {
+		for changed := true; changed; {
+			changed = false
 			for _, deal := range deals {
 				one, isKnown := deal.comesTo(all)
 				if before, has := all[deal.item]; isKnown && (!has || one < before-1e-6*max(before, 1)) {
-					all[deal.item], changed = one, deal.item
+					all[deal.item], changed = one, true
 				}
 			}
-			if changed == "" {
-				return nil
-			}
 		}
-		return errors.New("deals make more and more out of each other")
+		circle := circleOf(deals, all)
+		if len(circle) == 0 {
+			return all
+		}
+		for _, item := range circle {
+			all[item] = bid(item)
+		}
 	}
-	if err := settle(); err != nil {
-		return nil, err
-	}
-	first := make(map[string]float64)
+}
+
+// circleOf returns items that are only offered for each other, or for
+// themselves, or nothing if it is known of all what they come to.
+func circleOf(deals []deal, known map[string]float64) []string {
+	needs := make(map[string][]string)
 	for _, deal := range deals {
+		if _, isKnown := known[deal.item]; isKnown {
+			continue
+		}
 		for item := range deal.costs {
-			if _, isKnown := all[item]; !isKnown {
-				first[item] = bid(item)
+			if _, isKnown := known[item]; !isKnown {
+				needs[deal.item] = append(needs[deal.item], item)
 			}
 		}
 	}
-	maps.Copy(all, first)
-	return all, settle()
+	reached := func(from string) []string {
+		var all []string
+		for next := slices.Clone(needs[from]); len(next) > 0; next = next[1:] {
+			if !slices.Contains(all, next[0]) {
+				all, next = append(all, next[0]), append(next, needs[next[0]]...)
+			}
+		}
+		return all
+	}
+	for item := range needs {
+		// Whatever leads out of a circle leads to another one, which comes first.
+		circle := reached(item)
+		if !slices.ContainsFunc(circle, func(other string) bool { return !slices.Contains(reached(other), item) }) {
+			return circle
+		}
+	}
+	return nil
 }
 
 func TestWorthHandedOver(t *testing.T) {
@@ -99,26 +123,27 @@ func TestWorthHandedOver(t *testing.T) {
 	}
 	for name, check := range map[string]struct {
 		more []deal
-		want map[string]float64 // or nil if they make more and more
+		want map[string]float64
 	}{
 		"a dyer":                             {nil, map[string]float64{"woad flower": 0, "woad": 5, "weld": 20, "forest": 12.5, "teal": 8.75}},
 		"somebody sells the flower for less": {[]deal{{"woad flower", 1, 1, nil}}, map[string]float64{"woad flower": 0, "woad": 5}},
 		"there and back":                     {[]deal{{"woad", 0, 1, map[string]int64{"forest": 1}}}, map[string]float64{"woad": 5, "forest": 12.5}},
-		"three for two":                      {[]deal{{"woad", 0, 3, map[string]int64{"woad": 2}}}, nil},
-		"more in two steps":                  {[]deal{{"woad", 0, 3, map[string]int64{"forest": 1}}, {"weld", 0, 3, map[string]int64{"forest": 1}}}, nil},
+		"three for two":                      {[]deal{{"woad", 0, 3, map[string]int64{"woad": 2}}}, map[string]float64{"woad": 0, "weld": 20, "forest": 10}},
+		"more in two steps":                  {[]deal{{"woad", 0, 3, map[string]int64{"forest": 1}}, {"weld", 0, 3, map[string]int64{"forest": 1}}}, map[string]float64{"woad": 0, "weld": 0, "forest": 0}},
 		"a lamp is filled":                   {[]deal{{"lamp", 2, 1, map[string]int64{"lamp": 1}}}, map[string]float64{"lamp": 7}},
-		"a lamp becomes two":                 {[]deal{{"lamp", 2, 2, map[string]int64{"lamp": 1}}}, nil},
-		"a lamp becomes two, but dearly":     {[]deal{{"lamp", 7, 2, map[string]int64{"lamp": 1}}}, map[string]float64{"lamp": 7}},
+		"a lamp is lit":                      {[]deal{{"lit lamp", 5, 1, map[string]int64{"lamp": 1}}, {"lamp", 2, 1, map[string]int64{"lamp": 1}}}, map[string]float64{"lamp": 7, "lit lamp": 12}},
+		"and filled when it is lit": {[]deal{{"lit lamp", 1, 1, map[string]int64{"lit lamp": 1}}, {"lit lamp", 5, 1, map[string]int64{"lamp": 1}}, {"lamp", 2, 1, map[string]int64{"lamp": 1}}},
+			map[string]float64{"lamp": 7, "lit lamp": 12}},
+		"two lamps for each other":       {[]deal{{"lamp", 1, 1, map[string]int64{"candle": 1}}, {"candle", 1, 1, map[string]int64{"lamp": 1}}}, map[string]float64{"lamp": 7, "candle": 7}},
+		"a lamp becomes two":             {[]deal{{"lamp", 2, 2, map[string]int64{"lamp": 1}}}, map[string]float64{"lamp": 2}},
+		"a lamp becomes two, but dearly": {[]deal{{"lamp", 9, 2, map[string]int64{"lamp": 1}}}, map[string]float64{"lamp": 7}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			all, err := worthHandedOver(append(slices.Clone(dyer), check.more...), func(item string) bool { return item == "woad flower" }, func(string) float64 { return 7 })
-			if (err == nil) != (check.want != nil) {
-				t.Fatal(all, err)
-			}
+			all := worthHandedOver(append(slices.Clone(dyer), check.more...), func(item string) bool { return item == "woad flower" }, func(string) float64 { return 7 })
 			for item, want := range check.want {
-				if all[item] != want {
-					t.Errorf("%s comes to %v instead of %v", item, all[item], want)
+				if one, isKnown := all[item]; !isKnown || math.Abs(one-want) > 1e-3 {
+					t.Errorf("%s comes to %v instead of %v", item, one, want)
 				}
 			}
 		})
@@ -170,7 +195,7 @@ func profits(good *trade.Good, handedOver map[string]float64, stocks map[string]
 					all = append(all, fmt.Sprintf("%d times %d of %s come to %.1f and bring %d from %s", times, good.Gives, item.Definition(), pays, gets, buyer))
 				}
 			}
-			best = max(best, float64(bid*good.Gives)/max(float64(price)+others, 1))
+			best = max(best, float64(bid)*float64(good.Gives)/max(float64(price)+others, 1))
 		}
 	}
 	return all, best
@@ -185,20 +210,27 @@ func TestProfits(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, check := range []struct {
-		item   string
-		pays   int64 // what somebody gives for one
-		richBy []string
+		item    string
+		pays    int64 // what somebody gives for one
+		doubles bool  // somebody else gives two red pots for one
+		richBy  []string
 	}{
-		{"black_pot", 2, nil}, {"black_pot", 3, []string{"secret_mix"}},
-		{"red_pot", 5, nil}, {"red_pot", 6, []string{"secret_make"}}, {"red_pot", 21, []string{"secret_make", "secret_red"}},
+		{"black_pot", 2, false, nil}, {"black_pot", 3, false, []string{"secret_mix"}},
+		{"red_pot", 5, false, nil}, {"red_pot", 6, false, []string{"secret_make"}}, {"red_pot", 21, false, []string{"secret_make", "secret_red"}},
+		{"red_pot", 1, true, []string{"double"}}, {"black_pot", 1, true, []string{"secret_mix"}}, {"brass_pot", 1, true, nil},
 	} {
 		stocks := map[string]*trade.Stock{"buyer": {Trade: &trade.Trade{BuysItems: []trade.Wanted{{Item: check.item, Price: check.pays}}}}}
 		for name, one := range world.Trades() {
 			stocks[name] = one.NewStock(world.Stories().Catalog, rand.New(rand.NewPCG(1, 2)))
 		}
-		handedOver := worthInWorld(t, world, stocks)
+		dyer := stocks["secret_dyer"]
+		if red := slices.IndexFunc(dyer.Goods, func(good *trade.Good) bool { return good.ID == "secret_red" }); check.doubles {
+			pot := dyer.Goods[red].Item
+			dyer.Goods = append(slices.Clone(dyer.Goods), &trade.Good{ID: "double", Item: pot, Gives: 2, Costs: []items.Stack{{Item: pot, Count: 1}}})
+		}
+		handedOver := worthInWorld(world, stocks)
 		var richBy []string
-		for _, good := range stocks["secret_dyer"].Goods {
+		for _, good := range dyer.Goods {
 			if good.Item == nil {
 				continue
 			}
@@ -263,7 +295,7 @@ func TestRealTrades(t *testing.T) {
 	for _, name := range names {
 		stocks[name] = world.Trades()[name].NewStock(book.Catalog, random)
 	}
-	handedOver := worthInWorld(t, world, stocks)
+	handedOver := worthInWorld(world, stocks)
 	goods, fixed, best, bestOf := 0, 0, 0.0, ""
 	for _, name := range names {
 		stock := stocks[name]
@@ -296,8 +328,7 @@ func TestRealTrades(t *testing.T) {
 }
 
 // worthInWorld is worthHandedOver for a whole world.
-func worthInWorld(t *testing.T, world *World, stocks map[string]*trade.Stock) map[string]float64 {
-	t.Helper()
+func worthInWorld(world *World, stocks map[string]*trade.Stock) map[string]float64 {
 	isFound, handed := make(map[string]bool), make(map[string]*items.Item)
 	for _, one := range world.Loose() {
 		isFound[one.Item.Definition()] = true
@@ -316,16 +347,12 @@ func worthInWorld(t *testing.T, world *World, stocks map[string]*trade.Stock) ma
 			}
 		}
 	}
-	all, err := worthHandedOver(dealsOf(stocks), func(item string) bool { return isFound[item] }, func(item string) (most float64) {
+	return worthHandedOver(dealsOf(stocks), func(item string) bool { return isFound[item] }, func(item string) (most float64) {
 		for _, stock := range stocks {
 			most = max(most, float64(stock.Bid(&items.Stack{Item: handed[item], Count: 1})))
 		}
 		return most
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return all
 }
 
 // opens tries all answers for a while.

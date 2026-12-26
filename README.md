@@ -368,7 +368,7 @@ after each step, and once with two players at the same time. It takes about 3 mi
 
 `ATRINIK_TEST_PACK=world.twpack go test ./internal/world -run RealTrades -v` opens the window of every trader in a world, lists those that stay closed, and
 looks for goods that somebody buys for more than they cost. What is handed over for them counts as well: nothing if it can be found or nobody offers it, and otherwise
-as much as its cheapest offer.
+as much as its cheapest offer, or as what somebody pays for it if every offer needs one already.
 
 ### Does it keep pace?
 
