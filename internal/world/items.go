@@ -83,37 +83,38 @@ func (surveyor *surveyor) readItemLooks() error {
 				Colours []struct {
 					Name   string `json:"name"`
 					Colour string `json:"colour"`
+					Group  string `json:"group"`
 				} `json:"colours"`
 				Pictures []struct {
-					Picture string           `json:"picture"`
-					Parts   []items.LookPart `json:"parts"`
+					Picture string `json:"picture"`
+					items.WornLook
 				} `json:"pictures"`
 			} `json:"fields"`
 		}
 		if err := json.Unmarshal([]byte(row.Document), &document); err != nil || surveyor.world.itemLooks != nil {
 			return errors.Join(errors.New("what worn items look like cannot be read, or is there twice"), err)
 		}
-		colours := make(map[string]items.Colour)
+		colours := make(map[string]items.Tint)
 		for _, one := range document.Fields.Colours {
 			digits, hasSign := strings.CutPrefix(one.Colour, "#")
 			value, err := strconv.ParseUint(digits, 16, 24)
 			if _, isKnown := colours[one.Name]; err != nil || !hasSign || len(digits) != 6 || isKnown {
 				return errors.New("a colour of worn items is none, or is there twice")
 			}
-			colours[one.Name] = items.ColourIsSet | items.Colour(value)
+			colours[one.Name] = items.NewTint(items.ColourIsSet|items.Colour(value), one.Group)
 		}
-		pictures := make(map[string][]items.LookPart)
+		pictures := make(map[string]items.WornLook)
 		for _, one := range document.Fields.Pictures {
 			if _, isKnown := pictures[one.Picture]; isKnown {
 				return errors.New("a picture of worn items is there twice")
 			}
-			pictures[one.Picture] = one.Parts
+			pictures[one.Picture] = one.WornLook
 		}
 		if surveyor.world.itemLooks, err = items.NewLooks(colours, pictures); err != nil {
 			return err
 		}
 	}
-	return nil
+	return surveyor.world.itemLooks.CheckPots(surveyor.world.items)
 }
 
 // readItems reads the definitions of items, and those of treasure.

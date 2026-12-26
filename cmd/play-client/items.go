@@ -17,7 +17,8 @@ import (
 // itemHelp says what can be done with things and items.
 const itemHelp = `With what lies about: things, take THING [COUNT], takeall THING, open THING, close.
 With items: items, get ITEM [COUNT] and put ITEM [COUNT] for what is open, drop ITEM [COUNT], dropmoney COPPER, wear ITEM [SLOT],
-takeoff ITEM, bag ITEM GROUP, useitem ITEM [ON-ITEM], useitem ITEM on THING or on X Y, examine ITEM. THING and ITEM are numbers. Slots and groups have the names of the protocol.`
+takeoff ITEM, bag ITEM GROUP, useitem ITEM [ON-ITEM], useitem ITEM on THING or on X Y, examine ITEM,
+dye ITEM COLOUR POT, with the number of the colour that examine shows. THING and ITEM are numbers. Slots and groups have the names of the protocol.`
 
 // belongings is what the client knows about items. The mutex of the picture
 // protects it.
@@ -30,6 +31,7 @@ type belongings struct {
 	money    *playv1alpha1.Money
 	load     *playv1alpha1.Load
 	done     uint32 // the newest request that has worked
+	dyed     uint32 // the item that was dyed last
 	// isWhole: all that the server says about what the character carries was
 	// told. It comes after what is in sight, in one or more messages.
 	isWhole bool
@@ -71,11 +73,27 @@ func (client *client) hearItems(message *playv1alpha1.ServerMessage) {
 				fmt.Fprintf(client.output, "  %s: %d\n", fact.GetName(), fact.GetNumber())
 			}
 		}
+		for number, takes := range details.GetLook().GetTakes() {
+			fmt.Fprintf(client.output, "  colour %d is %s and takes %s\n", number+1, colourOf(details.GetLook(), uint32(number+1)), shortName(takes, "TAKES_"))
+		}
+	case *playv1alpha1.ServerMessage_Dyed:
+		client.done, client.dyed = kind.Dyed.GetRequest(), kind.Dyed.GetItem()
+		fmt.Fprintf(client.output, "It is %d now.\n", client.dyed)
 	case *playv1alpha1.ServerMessage_Reading:
 		fmt.Fprintf(client.output, "%s: %s\n", kind.Reading.GetTitle(), kind.Reading.GetText())
 	case *playv1alpha1.ServerMessage_Done:
 		client.done = kind.Done.GetRequest()
 	}
+}
+
+// colourOf writes the colour that has a number in a look, such as #ae3029.
+func colourOf(look *playv1alpha1.ItemLook, number uint32) string {
+	for _, part := range look.GetParts() {
+		if index := slices.Index(part.GetNumbers(), number); index >= 0 && part.GetColours()[index] != 0 {
+			return fmt.Sprintf("#%06x", part.GetColours()[index]&0xffffff)
+		}
+	}
+	return "as in the picture"
 }
 
 // shortName leaves out what all names of an enum begin with.
@@ -110,6 +128,7 @@ func describeItem(item *playv1alpha1.Item) string {
 	for index, dye := range item.GetDyes() {
 		note(dye != "", fmt.Sprintf("colour %d dyed %s", index+1, dye))
 	}
+	note(item.GetDye() != nil, fmt.Sprintf("dyes with %s, #%06x", item.GetDye().GetName(), item.GetDye().GetColour()&0xffffff))
 	if bag := item.GetBag(); bag != nil {
 		note(true, fmt.Sprintf("a bag that leaves %d %% of the weight", bag.GetWeightPercent()))
 		note(bag.GetUsedFor() != 0, "used for: "+shortName(bag.GetUsedFor(), "ITEM_GROUP_"))
@@ -289,6 +308,14 @@ func (client *client) handle(words []string) (bool, error) {
 	case "examine":
 		examine := &playv1alpha1.Examine{Item: first}
 		message.Message, set = &playv1alpha1.ClientMessage_Examine{Examine: examine}, func(request uint32) { examine.Request = request }
+	case "dye":
+		client.mu.Lock()
+		dye := &playv1alpha1.Dye{Item: first, Number: second, Pot: number(3), Count: client.carried[first].GetCount()}
+		client.mu.Unlock()
+		if min(dye.GetNumber(), dye.GetPot(), dye.GetCount()) == 0 {
+			return true, errItemUsage
+		}
+		message.Message, set = &playv1alpha1.ClientMessage_Dye{Dye: dye}, func(request uint32) { dye.Request = request }
 	case "open":
 		open := &playv1alpha1.Open{Thing: first}
 		message.Message, set = &playv1alpha1.ClientMessage_Open{Open: open}, func(request uint32) { open.Request = request }

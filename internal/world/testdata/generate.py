@@ -12,7 +12,8 @@ are people to talk to, and quests, for `talks.twpack`. With `shots` after these 
 there are bows, wands and spells, for `shots.twpack`. With `looks` after these five
 others see what somebody wears, for `looks.twpack`. With `triggers` after the first
 four something happens to whoever gets to a place, uses an item or picks one up, for
-`triggers.twpack`.
+`triggers.twpack`. With `dyes` after the six of `looks.twpack` there are pots of dye, and
+somebody who makes them and washes, for `dyes.twpack`.
 
 `tilewright` is the command of a tilewright-world release; 0.41.0 wrote the
 pack. Players start at tile 36,1651 of `overworld`, as rules.json says.
@@ -587,6 +588,24 @@ SHOP = {"secret_teacher": {"offers": [
     for name, price in (("magic_dart", 6000), ("hard_dart", 9000), ("comets", 9000), ("mend", 5000))
 ] + [{"id": "secret_offer_bow", "item": "bow", "price": 90}, {"id": "secret_offer_arrow", "item": "arrow", "price": 1}]}}
 
+# Pots of dye, and what each number of a picture takes.
+POT = {"kind": "inorganic", "group": "materials", "plural_name": "pots", "image": "pot.111", "is_identified": True, "weight_kg": 0.1, "price": 20}
+DYEING = {
+    "red_pot": POT | {"name": "red pot", "dyes_with": "dark_red"}, "black_pot": POT | {"name": "black pot", "dyes_with": "black"},
+    "brass_pot": POT | {"name": "brass pot", "dyes_with": "brass"},
+    "odd_pot": POT | {"name": "odd pot", "dyes_with": "black", "is_identified": False},
+    "flower": ITEMS["apple"] | {"name": "flower", "plural_name": "flowers", "image": "flower.111", "price": 0},
+}
+TAKES = {"axe": ["metal"], "boots": ["dye"], "buckler": ["metal", "dye"], "cape": ["dye"], "greaves": ["metal"], "plate_mail": ["metal", "dye", "dye"],
+         "secret_plate": ["dye"], "sword": ["metal"]}  # a helmet can take nothing
+DYER = {"secret_dyer": {"offers": [
+    {"id": "secret_red", "item": "red_pot", "price": 20},
+    {"id": "secret_make", "item": "red_pot", "price": 5, "costs": [{"item": "flower", "count": 3}]},
+    {"id": "secret_mix", "item": "black_pot", "price": 0, "gives": 2, "costs": [{"item": "red_pot", "count": 1}, {"item": "brass_pot", "count": 1}]},
+    {"id": "secret_box", "item": "flower", "price": 1, "gives": 400000000, "stock": 9},
+    service("wash", "wash", 0, items="one"), service("look", "identify", 7, items="one"),
+]}}
+
 HERBS = lies(37, 1649, "chest")
 HERBS["inventory"] = [{"proto": "apple", "fields": {}}, quest("herbs", quest("secret_gather", {"proto": "herb", "fields": {}}, kind="item")),
                       quest("secret_keepsake", {"proto": "keepsake", "fields": {}}, kind="item_drop")]
@@ -750,6 +769,18 @@ def main():
     looking = "looks" in sys.argv[2:]
     if looking:
         TALKS.update({name: ITEM | {"is_invisible": False} | values for name, values in GEAR.items()})
+    dyeing = "dyes" in sys.argv[2:]
+    if dyeing:
+        TALKS.update({name: ITEM | {"is_invisible": False} | values for name, values in DYEING.items()})
+        TALKS["dyer"] = CREATURE | PERSON | {"name": "dyer", "image": "dyer.111", "is_animated": False}
+        for picture in ITEM_LOOKS["pictures"]:
+            picture |= {"takes": TAKES[picture["picture"]]} if picture["picture"] in TAKES else {}
+        TRADES.update(DYER)
+        DIALOGUES["secret_dyer"] = {"openings": [{"talk": "all"}], "topics": [topic("all", "hello", {"do": "open_trade"}, {"say": "Colours!"})]}
+        PEOPLE.append(spawn(34, 1649, ("dyer", {}), tries_per_second=5.0))
+        PEOPLE[-1]["inventory"][0]["inventory"] = [talks("", "secret_dyer")]
+        PEOPLE[-1]["inventory"][0]["inventory"][0]["fields"]["event"]["trade"] = "secret_dyer"
+        HERBS["inventory"] += [{"proto": "black_pot", "fields": {}}, {"proto": "cape", "fields": {}}]
     alive = "creatures" in sys.argv[2:]
     if alive:
         DEFINITIONS["spawn_point"] = {"layer": "sys", "kind": "spawn_point", "is_hidden_from_players": True, **FIXED}
@@ -829,7 +860,7 @@ def main():
                 return {"type": "list", "items": shape(value[0])}
             return {bool: boolean, int: integer, float: number, str: text}[type(value)]
 
-        for values in [*ITEMS.values(), *(FIGHTS.values() if fighting else ()), *(SHOTS.values() if shooting else ()), *(GEAR.values() if looking else ())]:
+        for values in [*ITEMS.values(), *(FIGHTS.values() if fighting else ()), *(SHOTS.values() if shooting else ()), *(GEAR.values() if looking else ()), *(DYEING.values() if dyeing else ())]:
             for name, value in values.items():
                 if name in ("base", "terrain"):
                     continue

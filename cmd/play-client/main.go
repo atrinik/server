@@ -346,7 +346,7 @@ func (client *client) enter(way *playv1alpha1.ClientMessage) error {
 	client.carried, client.money, client.load, client.isWhole = make(map[uint32]*playv1alpha1.Item), nil, nil, false
 	features := []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING, playv1alpha1.Feature_FEATURE_CHARACTERS,
 		playv1alpha1.Feature_FEATURE_ITEMS, playv1alpha1.Feature_FEATURE_FIGHTING, playv1alpha1.Feature_FEATURE_SPEED, playv1alpha1.Feature_FEATURE_TALKING,
-		playv1alpha1.Feature_FEATURE_TRADE, playv1alpha1.Feature_FEATURE_FIGURES, playv1alpha1.Feature_FEATURE_RESTING}
+		playv1alpha1.Feature_FEATURE_TRADE, playv1alpha1.Feature_FEATURE_FIGURES, playv1alpha1.Feature_FEATURE_RESTING, playv1alpha1.Feature_FEATURE_DYES}
 	defer func() {
 		if !entered {
 			line.cut()

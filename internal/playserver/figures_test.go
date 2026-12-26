@@ -178,15 +178,15 @@ func TestSizesInSight(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Everything has two parts of the longest name and four colours.
-	colours, pictures, gear := make(map[string]items.Colour), make(map[string][]items.LookPart), &character.Items{}
+	colours, pictures, gear := make(map[string]items.Tint), make(map[string]items.WornLook), &character.Items{}
 	part := items.LookPart{Name: strings.Repeat("a", 40)}
 	for index := range play.MaximumPartColours {
 		name := strings.Repeat("b", index+1)
-		colours[name], part.Colours = items.ColourIsSet|0xffffff, append(part.Colours, name)
+		colours[name], part.Colours = items.Tint{Colour: items.ColourIsSet | 0xffffff}, append(part.Colours, name)
 	}
 	for _, id := range dressed.Items().Wearable() {
 		view := dressed.Items().Look(id)
-		pictures[strings.TrimRight(strings.TrimRight(view.Image, "0123456789"), ".")] = []items.LookPart{part, part}
+		pictures[strings.TrimRight(strings.TrimRight(view.Image, "0123456789"), ".")] = items.WornLook{Parts: []items.LookPart{part, part}}
 		for _, slot := range items.SlotsFor(view.Fits) {
 			gear.List = append(gear.List, character.Item{Definition: id, Count: 1, Slot: slot, Fields: character.Fields{"enchantment": json.Number("1")}})
 		}

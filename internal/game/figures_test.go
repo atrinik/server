@@ -542,7 +542,7 @@ func TestDyesInShopsAndTalks(t *testing.T) {
 		}
 		var change TradeChange
 		me.shop = &shop{}
-		game.compareOffers(me, []*trade.Good{{Item: stack.Item, Costs: []items.Stack{stack}}}, &change)
+		game.compareOffers(me, []*trade.Good{{Item: stack.Item, Gives: 1, Costs: []items.Stack{stack}}}, &change)
 		me.shop = nil
 		if len(change.Offers) != 1 || change.Offers[0].Item.Dyes != want || change.Offers[0].Costs[0].Dyes != want {
 			t.Errorf("%+v", change)

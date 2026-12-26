@@ -77,6 +77,7 @@ type settings struct {
 	shots   bool
 	gear    bool
 	dress   bool
+	dyes    bool
 	rests   bool
 	profile string
 	connect string
@@ -103,6 +104,7 @@ func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) erro
 	flags.BoolVar(&settings.shots, "shots", false, "like -fights, but they shoot arrows or cast spells twice a second instead")
 	flags.BoolVar(&settings.gear, "gear", false, "everybody wears something everywhere, and sees what others wear")
 	flags.BoolVar(&settings.dress, "dress", false, "like -gear, and everybody puts something on or takes it off twice a second")
+	flags.BoolVar(&settings.dyes, "dyes", false, "like -gear, and everybody dyes something that is worn twice a second")
 	flags.BoolVar(&settings.rests, "rests", false, "everybody stands still, and sits down or stands up twice a second")
 	flags.StringVar(&settings.profile, "cpuprofile", "", "write what the server spends its time on to a `file` for go tool pprof")
 	flags.StringVar(&settings.state, "state", "", "`folder` on the disk to save to, for a while (default: that for temporary files)")
@@ -111,11 +113,11 @@ func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) erro
 		return err
 	}
 	if flags.NArg() != 0 || settings.players < 1 || settings.players > mostPlayers || settings.time <= 0 || (settings.pack == "") == (settings.connect == "") {
-		return errors.New("usage: play-load -pack FILE [-start TILE] [-players NUMBER] [-time DURATION] [-crowd] [-items] [-fights] [-talks] [-trades] [-shots] [-gear] [-dress] [-rests] [-state FOLDER] [-cpuprofile FILE]")
+		return errors.New("usage: play-load -pack FILE [-start TILE] [-players NUMBER] [-time DURATION] [-crowd] [-items] [-fights] [-talks] [-trades] [-shots] [-gear] [-dress] [-dyes] [-rests] [-state FOLDER] [-cpuprofile FILE]")
 	}
 	settings.talks = settings.talks || settings.trades
 	settings.fights = settings.fights || settings.shots
-	settings.gear = settings.gear || settings.dress
+	settings.gear = settings.gear || settings.dress || settings.dyes
 	if settings.connect != "" {
 		return playAll(ctx, settings)
 	}
@@ -295,7 +297,7 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 	}
 	others, stopPlayers := context.WithCancel(ctx)
 	defer stopPlayers()
-	command := exec.CommandContext(others, self, "-connect", listener.Addr().String(), "-players", fmt.Sprint(settings.players), fmt.Sprintf("-crowd=%t", settings.crowd), fmt.Sprintf("-items=%t", settings.items), fmt.Sprintf("-fights=%t", settings.fights), fmt.Sprintf("-talks=%t", settings.talks), fmt.Sprintf("-trades=%t", settings.trades), fmt.Sprintf("-shots=%t", settings.shots), fmt.Sprintf("-gear=%t", settings.gear), fmt.Sprintf("-dress=%t", settings.dress), fmt.Sprintf("-rests=%t", settings.rests))
+	command := exec.CommandContext(others, self, "-connect", listener.Addr().String(), "-players", fmt.Sprint(settings.players), fmt.Sprintf("-crowd=%t", settings.crowd), fmt.Sprintf("-items=%t", settings.items), fmt.Sprintf("-fights=%t", settings.fights), fmt.Sprintf("-talks=%t", settings.talks), fmt.Sprintf("-trades=%t", settings.trades), fmt.Sprintf("-shots=%t", settings.shots), fmt.Sprintf("-gear=%t", settings.gear), fmt.Sprintf("-dress=%t", settings.dress), fmt.Sprintf("-dyes=%t", settings.dyes), fmt.Sprintf("-rests=%t", settings.rests))
 	command.Stdout, command.Stderr = stderr, stderr
 	if err := command.Start(); err != nil {
 		return err
@@ -325,14 +327,14 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 	}
 
 	const sent = `atrinik_packet_bytes_total{direction="out"}`
-	const done, refused = `atrinik_messages_sent_total{kind="done"}`, `atrinik_messages_sent_total{kind="refused"}`
+	const done, dyed, refused = `atrinik_messages_sent_total{kind="done"}`, `atrinik_messages_sent_total{kind="dyed"}`, `atrinik_messages_sent_total{kind="refused"}`
 	const speeches, journals = `atrinik_messages_sent_total{kind="speech"}`, `atrinik_messages_sent_total{kind="journal"}`
 	const shot, cast = `atrinik_messages_received_total{kind="shoot"}`, `atrinik_messages_received_total{kind="cast"}`
 	shotBefore, castBefore := count(metrics, shot), count(metrics, cast)
 	const bought, sold, windows = `atrinik_messages_received_total{kind="accept"}`, `atrinik_messages_received_total{kind="sell"}`, `atrinik_messages_sent_total{kind="trade"}`
 	tradesBefore, windowsBefore := count(metrics, bought)+count(metrics, sold), count(metrics, windows)
 	speechesBefore, journalsBefore := count(metrics, speeches), count(metrics, journals)
-	doneBefore, refusedBefore := count(metrics, done), count(metrics, refused)
+	doneBefore, refusedBefore := count(metrics, done)+count(metrics, dyed), count(metrics, refused)
 	before, start := count(metrics, sent), time.Now()
 	if settings.profile != "" {
 		file, err := os.Create(settings.profile)
@@ -377,8 +379,8 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 	if settings.shots {
 		fmt.Fprintf(stdout, "shots: %d with bows, %d spells\n", count(metrics, shot)-shotBefore, count(metrics, cast)-castBefore)
 	}
-	if settings.items || settings.talks || settings.shots || settings.dress || settings.rests {
-		fmt.Fprintf(stdout, "requests: %d done, %d refused\n", count(metrics, done)-doneBefore, count(metrics, refused)-refusedBefore)
+	if settings.items || settings.talks || settings.shots || settings.dress || settings.dyes || settings.rests {
+		fmt.Fprintf(stdout, "requests: %d done, %d refused\n", count(metrics, done)+count(metrics, dyed)-doneBefore, count(metrics, refused)-refusedBefore)
 	}
 	if settings.fights {
 		fmt.Fprintf(stdout, "fights: %d creatures and %d players have died\n", won.Load()-wonBefore, lost.Load()-lostBefore)
@@ -418,6 +420,15 @@ func outfit(places *world.World) []character.Item {
 	return gear
 }
 
+// pots are so many of each dye that they last for as long as it takes.
+func pots(places *world.World) []character.Item {
+	var all []character.Item
+	for _, id := range places.Items().Pots() {
+		all = append(all, character.Item{Definition: id, Count: 100_000, Fields: character.Fields{"weight_kg": json.Number("0"), "is_identified": true}})
+	}
+	return all
+}
+
 // staysOn says whether the last one goes off and on again, and all others stay.
 func staysOn(catalog *items.Catalog, gear []character.Item) bool {
 	var keys items.NewKeys
@@ -439,6 +450,13 @@ func spread(running *game.Game, places *world.World, settings settings) error {
 	if settings.gear {
 		if gear = outfit(places); len(gear) == 0 {
 			return errors.New("nothing in this world shows when it is worn")
+		}
+		if settings.dyes {
+			all := pots(places)
+			if len(all) < 2 {
+				return errors.New("this world has too few dyes")
+			}
+			gear = append(gear, all...)
 		}
 	}
 	visits, walkers := make([]*game.Visit, settings.players), make([]walker, settings.players)

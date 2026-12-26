@@ -163,6 +163,7 @@ func item(state *game.ItemState) *playv1alpha1.Item {
 		message.Curse = playv1alpha1.Item_CURSE_CURSED
 	}
 	message.Dyes = dyes(&state.View)
+	message.DyeColours, message.Dye = dyeColours(&state.View, len(message.GetDyes())), dyePot(state.Pot)
 	if state.BagPercent > 0 {
 		message.Bag = &playv1alpha1.Bag{WeightPercent: uint32(state.BagPercent), OnlyFor: playv1alpha1.ItemGroup(state.BagOnlyFor), UsedFor: playv1alpha1.ItemGroup(state.BagUsedFor)}
 	}
@@ -220,8 +221,12 @@ func itemMessages(update *game.Update, places *world.World) []*playv1alpha1.Serv
 // answerMessages says what came of a request that has worked.
 func answerMessages(answer *game.Answer) []*playv1alpha1.ServerMessage {
 	if details := answer.Details; details != nil {
-		message := &playv1alpha1.ItemDetails{Request: answer.Request, Item: answer.Item, Description: details.Description, Copper: uint64(details.Copper), Facts: facts(details.Facts)}
+		message := &playv1alpha1.ItemDetails{Request: answer.Request, Item: answer.Item, Description: details.Description, Copper: uint64(details.Copper), Facts: facts(details.Facts),
+			Look: itemLook(answer.Look)}
 		return []*playv1alpha1.ServerMessage{{Message: &playv1alpha1.ServerMessage_ItemDetails{ItemDetails: message}}}
+	}
+	if answer.Dyed != 0 {
+		return []*playv1alpha1.ServerMessage{{Message: &playv1alpha1.ServerMessage_Dyed{Dyed: &playv1alpha1.Dyed{Request: answer.Request, Item: answer.Dyed}}}}
 	}
 	var messages []*playv1alpha1.ServerMessage
 	if answer.Text != "" {
@@ -268,6 +273,8 @@ var refusals = [items.RefusalCount]struct {
 	items.Interrupted:    {playv1alpha1.Refused_REASON_INTERRUPTED, "interrupted"},
 	items.TooLittleMana:  {playv1alpha1.Refused_REASON_TOO_LITTLE_MANA, "too-little-mana"},
 	items.NoAmmunition:   {playv1alpha1.Refused_REASON_NO_AMMUNITION, "no-ammunition"},
+	items.CannotDye:      {playv1alpha1.Refused_REASON_CANNOT_DYE, "cannot-dye"},
+	items.SameDye:        {playv1alpha1.Refused_REASON_SAME_DYE, "same-dye"},
 }
 
 // sendAnswer answers a request about items.

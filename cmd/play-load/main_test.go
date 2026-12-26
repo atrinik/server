@@ -30,6 +30,7 @@ func TestMeasure(t *testing.T) {
 		"trades": {"-trades", "-pack", "../../internal/world/testdata/talks.twpack"},
 		"shots":  {"-shots", "-pack", "../../internal/world/testdata/shots.twpack"},
 		"dress":  {"-crowd", "-dress", "-pack", "../../internal/world/testdata/looks.twpack"},
+		"dyes":   {"-crowd", "-dyes", "-pack", "../../internal/world/testdata/dyes.twpack"},
 		"rests":  {"-crowd", "-rests"}} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -62,10 +63,16 @@ func TestMeasure(t *testing.T) {
 			if name == "dress" && (!strings.Contains(output.String(), "requests: ") || strings.Contains(output.String(), "requests: 0 done") || !strings.Contains(output.String(), " done, 0 refused")) {
 				t.Error("not everybody has changed clothes:", output.String())
 			}
+			if name == "dyes" && (!strings.Contains(output.String(), "requests: ") || strings.Contains(output.String(), "requests: 0 done")) {
+				t.Error("nobody has dyed anything:", output.String())
+			}
 			if name == "talks" && (!strings.Contains(output.String(), "talks: ") || strings.Contains(output.String(), "talks: 0 ")) {
 				t.Error("nobody has said anything:", output.String())
 			}
 		})
+	}
+	if err := run(t.Context(), []string{"-players", "5", "-dyes", "-pack", "../../internal/world/testdata/looks.twpack"}, os.Stdout, os.Stderr); err == nil {
+		t.Error("dyes without a dye")
 	}
 	if err := run(t.Context(), []string{"-players", "5", "-gear", "-pack", "../../internal/world/testdata/items.twpack"}, os.Stdout, os.Stderr); err == nil {
 		t.Error("measures looks in a world without them")

@@ -12,7 +12,7 @@ import (
 
 func TestLooksAreChecked(t *testing.T) {
 	t.Parallel()
-	colours := map[string]Colour{"a": 1, "b": 2, "c": 3, "d": 4, "e": 5}
+	colours := map[string]Tint{"a": {Colour: 1}, "b": {Colour: 2}, "c": {Colour: 3}, "d": {Colour: 4}, "e": {Colour: 5}}
 	for name, parts := range map[string][]LookPart{
 		"too many parts":           {{Name: "a"}, {Name: "b"}, {Name: "c"}},
 		"no name":                  {{Colours: []string{"a"}}},
@@ -22,14 +22,14 @@ func TestLooksAreChecked(t *testing.T) {
 		"an unknown colour":        {{Name: "a", Colours: []string{"f"}}},
 		"too many colours in both": {{Name: "a", Colours: []string{"a", "b", "c", "d"}}, {Name: "b", Colours: []string{"e"}}},
 	} {
-		if _, err := NewLooks(colours, map[string][]LookPart{"thing": parts}); err == nil {
+		if _, err := NewLooks(colours, map[string]WornLook{"thing": {Parts: parts}}); err == nil {
 			t.Error(name, "is not refused")
 		}
 	}
-	if _, err := NewLooks(map[string]Colour{"Bad": 1}, nil); err == nil {
+	if _, err := NewLooks(map[string]Tint{"Bad": {Colour: 1}}, nil); err == nil {
 		t.Error("a colour with a bad name is not refused")
 	}
-	if _, err := NewLooks(colours, map[string][]LookPart{"thing": {{Name: strings.Repeat("a", 40), Colours: []string{"a", "b", "", "d"}}, {Name: "b", Colours: []string{"", "a"}}}, "nothing": {}}); err != nil {
+	if _, err := NewLooks(colours, map[string]WornLook{"thing": {Parts: []LookPart{{Name: strings.Repeat("a", 40), Colours: []string{"a", "b", "", "d"}}, {Name: "b", Colours: []string{"", "a"}}}}, "nothing": {}}); err != nil {
 		t.Error(err)
 	}
 }
@@ -39,7 +39,7 @@ func TestFiguresHaveAnEnd(t *testing.T) {
 	t.Parallel()
 	catalog := testCatalog(t)
 	for name, picture := range map[string]string{"sword.101": "sword", "sword": "sword", "red.sword.101": "red.sword", "sword.": "sword.", "101": "101"} {
-		looks, err := NewLooks(nil, map[string][]LookPart{picture: {{Name: "a"}, {Name: "b"}}})
+		looks, err := NewLooks(nil, map[string]WornLook{picture: {Parts: []LookPart{{Name: "a"}, {Name: "b"}}}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -60,7 +60,7 @@ func TestFiguresHaveAnEnd(t *testing.T) {
 func TestOfSeveralTalismansOneShows(t *testing.T) {
 	t.Parallel()
 	catalog := testCatalog(t)
-	looks, err := NewLooks(nil, map[string][]LookPart{"sword": {{Name: "a"}}, "axe": {{Name: "b"}}})
+	looks, err := NewLooks(nil, map[string]WornLook{"sword": {Parts: []LookPart{{Name: "a"}}}, "axe": {Parts: []LookPart{{Name: "b"}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,9 +117,9 @@ func TestDyes(t *testing.T) {
 func TestWornItemsAreRemembered(t *testing.T) {
 	t.Parallel()
 	catalog := testCatalog(t)
-	colours := map[string]Colour{"steel": 1, "red": 2}
+	colours := map[string]Tint{"steel": {Colour: 1}, "red": {Colour: 2}}
 	looksOf := func(name string) *Looks {
-		looks, err := NewLooks(colours, map[string][]LookPart{"": {{Name: name, Colours: []string{"steel"}}}})
+		looks, err := NewLooks(colours, map[string]WornLook{"": {Parts: []LookPart{{Name: name, Colours: []string{"steel"}}}}})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -30,6 +30,10 @@ type View struct {
 	Copper                  int64 // for money that nobody has
 	// Dyes are the names of its dyes, by the number of the colour.
 	Dyes [mostDyes]string
+	// DyeColours are the colours of Dyes, once Looks.Paint has added them. 0 is an
+	// unknown one, or none. Pot has only its name before.
+	DyeColours [mostDyes]Colour
+	Pot        Pot
 }
 
 // View says what a player may know of a stack. Of one that is not identified
@@ -48,6 +52,7 @@ func (stack *Stack) View() View {
 	if kind.isIdentified {
 		view.Name, view.Plural = kind.fullName(), kind.fullPlural()
 		view.Quality, view.Condition, view.IsMagical = kind.quality, kind.condition, kind.isMagical
+		view.Pot.Name = kind.dyesWith
 		if (kind.kind == "potion" || kind.kind == "scroll") && kind.spell == nil {
 			view.Use = NoUse
 		}

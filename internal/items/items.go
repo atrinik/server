@@ -123,6 +123,8 @@ const (
 	Interrupted // by a newer shot or spell, a death or another plane
 	TooLittleMana
 	NoAmmunition
+	CannotDye // This colour of the item does not take this dye.
+	SameDye
 
 	RefusalCount
 )
@@ -144,6 +146,7 @@ const (
 	fieldSpell      = "casts.spell"
 	fieldCharges    = "casts.charges"
 	fieldLevel      = "level"
+	fieldDyesWith   = "dyes_with"
 )
 
 const (
@@ -218,7 +221,9 @@ type Kind struct {
 	// dyes are the names of its dyes, which everybody sees.
 	dyes   [mostDyes]string
 	isDyed bool
-	fields Fields
+	// dyesWith is the name of the dye that a pot has.
+	dyesWith string
+	fields   Fields
 	// plain is what everybody sees. An artifact has that of its base.
 	plain *Kind
 	// gives is what it does for a fight when it is worn, and looksLike how it
@@ -406,6 +411,17 @@ func (catalog *Catalog) Wearable() []string {
 	var ids []string
 	for _, id := range slices.Sorted(maps.Keys(catalog.definitions)) {
 		if catalog.definitions[id].item.slot != NoSlot {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// Pots lists the definitions of pots of dye.
+func (catalog *Catalog) Pots() []string {
+	var ids []string
+	for _, id := range slices.Sorted(maps.Keys(catalog.definitions)) {
+		if catalog.definitions[id].item.dyesWith != "" {
 			ids = append(ids, id)
 		}
 	}

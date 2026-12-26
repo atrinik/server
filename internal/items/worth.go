@@ -169,36 +169,51 @@ func (carried *Carried) PayWith(like *Item, count int64) (*Carried, bool) {
 	return after, true
 }
 
-// become makes another item of a whole stack, which then joins an equal one.
-func (carried *Carried) become(index int, into *Item) {
+// become makes another item of a whole stack, which then joins an equal one. It
+// returns the key that it has then.
+func (carried *Carried) become(index int, into *Item) uint64 {
 	carried.Stacks[index].Item = into
 	if !carried.Stacks[index].isApart() {
-		carried.comeOff(index)
+		return carried.comeOff(index)
 	}
+	return carried.Stacks[index].Key
+}
+
+// turn makes another item of so many of a stack, and returns the key of the stack
+// where these are then. Some of a stack that is worn are not worn afterwards.
+func (carried *Carried) turn(keys *NewKeys, key uint64, count int64, into *Item) uint64 {
+	index := carried.index(key)
+	if count >= carried.Stacks[index].Count {
+		return carried.become(index, into)
+	}
+	carried.Stacks[index].Count -= count
+	return carried.join(keys.Stack(into, count))
+}
+
+// turnSome does the same in a new Carried, if there is room. Count 0 means all.
+func (carried *Carried) turnSome(keys *NewKeys, key uint64, count int64, into *Item) (*Carried, Refusal) {
+	if count <= 0 {
+		count = MostCount
+	}
+	after := carried.clone()
+	after.turn(keys, key, count, into)
+	if len(after.Stacks) > max(MostStacks, len(carried.Stacks)) {
+		return carried, TooManyItems
+	}
+	return after, None
 }
 
 // Identify lets the player know all about some of a stack. Count 0, or more than
 // there are, means all.
 func (carried *Carried) Identify(keys *NewKeys, key uint64, count int64) (*Carried, Refusal) {
-	index := carried.index(key)
-	if index < 0 {
+	stack := carried.Find(key)
+	if stack == nil {
 		return carried, Gone
 	}
-	stack := carried.Stacks[index]
 	if stack.isIdentified || stack.isUnusable {
 		return carried, NotPossible
 	}
-	after := carried.clone()
-	if count <= 0 || count >= stack.Count {
-		after.become(index, stack.Identified())
-		return after, None
-	}
-	after.Stacks[index].Count -= count
-	after.join(keys.Stack(stack.Identified(), count))
-	if len(after.Stacks) > max(MostStacks, len(carried.Stacks)) {
-		return carried, TooManyItems
-	}
-	return after, None
+	return carried.turnSome(keys, key, count, stack.Identified())
 }
 
 // IdentifyAll lets the player know all about everything. It is the same Carried

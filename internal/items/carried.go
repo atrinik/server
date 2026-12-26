@@ -273,15 +273,16 @@ func (carried *Carried) Give(keys *NewKeys, item *Item, count int64) *Carried {
 }
 
 // join adds a stack that is not worn to an equal one, or at the end. The one
-// that was there before keeps its key.
-func (carried *Carried) join(stack Stack) {
+// that was there before keeps its key, which join returns.
+func (carried *Carried) join(stack Stack) uint64 {
 	for index := range carried.Stacks {
 		if one := &carried.Stacks[index]; one.Key != stack.Key && one.Takes(stack.Item, stack.Count) {
 			one.Count += stack.Count
-			return
+			return one.Key
 		}
 	}
 	carried.Stacks = append(carried.Stacks, stack)
+	return stack.Key
 }
 
 // Remove takes something out, and returns how much of what that is. Count 0, or
@@ -386,8 +387,9 @@ func (carried *Carried) Wear(keys *NewKeys, key uint64, slot Slot, level int64) 
 	return after, None
 }
 
-// comeOff takes a stack out of its slot. It joins an equal one, if there is one.
-func (carried *Carried) comeOff(index int) {
+// comeOff takes a stack out of its slot. It joins an equal one, if there is one,
+// and returns the key that it has then.
+func (carried *Carried) comeOff(index int) uint64 {
 	stack := carried.Stacks[index]
 	stack.Slot, stack.BagFor = NoSlot, NoGroup
 	for other := range carried.Stacks {
@@ -396,11 +398,13 @@ func (carried *Carried) comeOff(index int) {
 			if one.QuickSlot == 0 {
 				one.QuickSlot = stack.QuickSlot
 			}
+			key := one.Key
 			carried.Stacks = slices.Delete(carried.Stacks, index, index+1)
-			return
+			return key
 		}
 	}
 	carried.Stacks[index] = stack
+	return stack.Key
 }
 
 // TakeOff takes an item off, or a bag out of its slot.

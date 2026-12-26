@@ -113,11 +113,11 @@ var (
 	SentKinds = []string{"unknown", "hello", "logged-in", "login-refused", "alive-check", "goodbye", "arrived", "pieces", "place", "sight", "positions",
 		"characters", "refused", "leaving", "saving",
 		"done", "inventory", "contents", "closed", "item-details", "reading",
-		"own", "targeted", "fight", "died", "speech", "talk-ended", "line", "journal", "trade", "trade-ended"}
+		"own", "targeted", "fight", "died", "speech", "talk-ended", "line", "journal", "trade", "trade-ended", "dyed"}
 	ReceivedKinds = []string{"unknown", "hello", "login", "resume", "token-received", "alive", "steps", "use-exit", "corrections",
 		"register", "make-character", "name-character", "enter", "leave", "stay",
 		"take", "take-all", "drop", "drop-money", "put", "wear", "take-off", "use-bag", "use-item", "examine", "open", "close",
-		"target", "shoot", "cast", "set-quick-slot", "talk", "answer", "end-talk", "accept", "sell", "end-trade", "sit"}
+		"target", "shoot", "cast", "set-quick-slot", "talk", "answer", "end-talk", "accept", "sell", "end-trade", "sit", "dye"}
 
 	// CorrectionSizes are the distances in a report, from the smallest.
 	CorrectionSizes = []string{"tiny", "small", "large", "huge"}
@@ -150,9 +150,10 @@ func defaultDescriptors() []Descriptor {
 		{Name: "atrinik_unsaved_seconds", Help: "Age of the oldest change to a character that is not saved", Unit: "seconds", Kind: Gauge},
 		{Name: "atrinik_requests_refused_total", Help: "Requests at the list of characters and about items that were refused", Unit: "requests", Kind: Counter, Labels: map[string][]string{"reason": {"too-many-attempts", "cannot-save", "name-taken", "name-not-allowed", "name-missing", "too-many-characters", "stayed", "gone", "out-of-reach", "too-heavy", "too-many-items",
 			"cannot-drop", "cannot-wear", "level-too-low", "cursed", "no-bag-slot", "not-for-group", "cannot-use", "locked", "trapped", "cannot-put", "not-possible", "not-yours", "no-target", "wrong-target", "nothing-to-shoot",
-			"too-little-money", "missing-items", "sold-out", "price-changed", "not-taken", "already-known", "other"}}},
+			"too-little-money", "missing-items", "sold-out", "price-changed", "not-taken", "already-known", "cannot-dye", "same-dye", "other"}}},
 		{Name: "atrinik_fights_total", Help: "Creatures that players have beaten, and characters of players that have died, by the level of who died", Unit: "fights", Kind: Counter,
 			Labels: map[string][]string{"result": {"won", "lost"}, "levels": {"from-1", "from-5", "from-10", "from-20", "from-50"}}},
+		{Name: "atrinik_dyeing_total", Help: "Items that players have dyed, one for each pot, and that were washed", Unit: "items", Kind: Counter, Labels: map[string][]string{"what": {"dyed", "washed"}}},
 		{Name: "atrinik_dropped_items", Help: "Stacks that players have dropped and that lie on the ground", Unit: "stacks", Kind: Gauge},
 		{Name: "atrinik_unknown_items_total", Help: "Stacks of characters that came into the world whose items it does not know. They are kept", Unit: "stacks", Kind: Counter},
 		{Name: "atrinik_plugin_failures_total", Help: "Native extension failures", Unit: "failures", Kind: Counter, Labels: map[string][]string{"kind": {"compiled-content", "native-handler"}}},

@@ -97,7 +97,8 @@ func (game *Game) openStocks() {
 // offers lists what a player is offered in a stock now.
 func (game *Game) offers(one *character, scene *story.Scene, stock *trade.Stock) []*trade.Good {
 	return slices.DeleteFunc(slices.Clone(stock.Goods), func(good *trade.Good) bool {
-		return good.Spell != nil && !one.seesFights || len(good.If) > 0 && !game.options.World.Stories().Holds(scene, good.If)
+		return good.Spell != nil && !one.seesFights || good.Service != nil && good.Service.Kind == trade.Wash && one.holding.looks == nil ||
+			len(good.If) > 0 && !game.options.World.Stories().Holds(scene, good.If)
 	})
 }
 
@@ -159,7 +160,7 @@ func (game *Game) accept(one *character, request *Request) items.Refusal {
 		if stack = one.carried.Find(itemOf(one.holding.stacks, request.Item)); stack == nil || request.Count > stack.Count {
 			return items.Gone
 		}
-		if stack.IsIdentified() || stack.IsUnusable() {
+		if !good.Service.Suits(stack) {
 			return items.NotTaken
 		}
 	}
@@ -227,6 +228,8 @@ func (game *Game) serveWith(one *character, good *trade.Good, stack *items.Stack
 	switch service.Kind {
 	case trade.Identify:
 		isNeeded = stack != nil || carried.IdentifyAll() != carried
+	case trade.Wash:
+		isNeeded = stack != nil
 	case trade.RemoveCurse, trade.RemoveDamnation:
 		// What is not known to be cursed is not told either.
 		isNeeded = carried.MayBeCursed(isDamned)
@@ -265,11 +268,22 @@ func (game *Game) serveWith(one *character, good *trade.Good, stack *items.Stack
 		} else if after, refusal = after.Identify(&game.piles.keys, stack.Key, count); refusal != items.None {
 			return carried, refusal, ""
 		}
+	case trade.Wash:
+		if after, refusal = after.Wash(&game.piles.keys, stack.Key, count); refusal != items.None {
+			return carried, refusal, ""
+		}
+		game.countDyes(true, count)
 	case trade.RemoveCurse, trade.RemoveDamnation:
 		after = after.Uncurse(isDamned)
 	}
 	act()
 	return after, items.None, ""
+}
+
+func (game *Game) countDyes(isWashed bool, count int64) {
+	if game.options.Dyed != nil {
+		game.options.Dyed(isWashed, count)
+	}
 }
 
 // sell gives something to the keeper of the shop.
@@ -378,7 +392,7 @@ func (game *Game) compareOffers(one *character, goods []*trade.Good, change *Tra
 		holding.offers++
 		offer := OfferState{Number: holding.offers, good: good, Price: price, IsLimited: good.IsLimited, Left: good.Left, Service: good.Service}
 		if good.Item != nil {
-			offer.Item = number(good.Item, 1)
+			offer.Item = number(good.Item, good.Gives)
 		}
 		if good.Spell != nil {
 			spell := game.spellFor(one, good.Spell)
@@ -408,11 +422,9 @@ func comparePrices(one *character, change *TradeChange) {
 		if bid := shop.stock.Bid(&told.stack); bid > 0 {
 			prices = append(prices, PriceState{Item: told.id, Price: bid})
 		}
-		if !told.stack.IsIdentified() && !told.stack.IsUnusable() {
-			for _, offer := range shop.offers {
-				if offer.Service != nil && offer.Service.IsForItem() {
-					prices = append(prices, PriceState{Item: told.id, Offer: offer.Number, Price: offer.good.Price(one.fighter.level)})
-				}
+		for _, offer := range shop.offers {
+			if offer.Service != nil && offer.Service.IsForItem() && offer.Service.Suits(&told.stack) {
+				prices = append(prices, PriceState{Item: told.id, Offer: offer.Number, Price: offer.good.Price(one.fighter.level)})
 			}
 		}
 		before := shop.prices[told.id]
@@ -436,7 +448,7 @@ func (shop *shop) find(number uint32) *items.Stack {
 	for index := range shop.offers {
 		offer := &shop.offers[index]
 		if offer.Item != nil && offer.Item.ID == number {
-			return &items.Stack{Item: offer.good.Item, Count: 1}
+			return &items.Stack{Item: offer.good.Item, Count: offer.good.Gives}
 		}
 		for place := range offer.Costs {
 			if offer.Costs[place].ID == number {

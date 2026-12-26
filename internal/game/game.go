@@ -61,6 +61,8 @@ type Options struct {
 	// Fought is called with the level of a creature that players have beaten, or
 	// of a character that has died. It must not wait.
 	Fought func(level int64, isWon bool)
+	// Dyed is called with how many items were dyed or washed. It must not wait.
+	Dyed func(isWashed bool, count int64)
 	// Now is the time by the clock, for quests that can begin again. It is
 	// time.Now if it is nil.
 	Now func() time.Time
@@ -326,6 +328,8 @@ type Entry struct {
 	SeesTrade bool
 	// SeesFigures is about what others wear, and what is the matter with them.
 	SeesFigures bool
+	// SeesDyes is about dyeing items. It needs SeesFigures.
+	SeesDyes bool
 	// SeesResting is about sitting down, and who sits.
 	SeesResting bool
 	// IsMale and IsFemale are for how people speak to the character.
@@ -381,7 +385,9 @@ func (game *Game) Enter(entry Entry) *Visit {
 		current.seesTalks, current.isMale, current.isFemale = entry.SeesTalks, entry.IsMale, entry.IsFemale
 		current.seesItems, current.knowsSpeed, current.seesFights = entry.SeesItems, entry.KnowsSpeed, entry.SeesFights
 		current.seesFigures = entry.SeesFigures && game.options.World.ItemLooks() != nil
-		current.holding.seesDyes = current.seesFigures
+		if current.holding.seesDyes = current.seesFigures; current.seesFigures && entry.SeesDyes {
+			current.holding.looks = game.options.World.ItemLooks()
+		}
 		// Whoever comes back still sits. The steps count anew.
 		current.rest = rest{seesResting: entry.SeesResting}
 		if !entry.SeesResting {

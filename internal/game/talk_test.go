@@ -33,6 +33,7 @@ type speaker struct {
 	lastQuest  uint32
 	lastSpeech uint32
 	hasJournal bool
+	isOld      bool // a page that knows nothing about dyes
 	shopping
 }
 
@@ -74,6 +75,7 @@ func (speaker *speaker) enter(state *saved.State, more Entry) {
 	more.ID, more.Seat, more.Name, more.State, more.Strength = warrior.id, warrior.seat, fmt.Sprint("Hero ", warrior.id), state, 100
 	more.Fighter, more.IsMale = warrior.game.options.World.PlayerLook("human_male").Fighter, true
 	more.SeesItems, more.KnowsSpeed, more.SeesFights, more.SeesTalks, more.SeesTrade, more.SeesResting = true, true, true, true, true, true
+	more.SeesFigures, more.SeesDyes = !speaker.isOld, !speaker.isOld
 	speaker.shopping = shopping{lastOffer: more.Offers}
 	warrior.visit = warrior.game.Enter(more)
 	speaker.tick()

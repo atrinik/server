@@ -100,6 +100,8 @@ func sentKind(message *playv1alpha1.ServerMessage) string {
 		return "trade"
 	case *playv1alpha1.ServerMessage_TradeEnded:
 		return "trade-ended"
+	case *playv1alpha1.ServerMessage_Dyed:
+		return "dyed"
 	}
 	return "unknown"
 }
@@ -180,6 +182,8 @@ func receivedKind(message *playv1alpha1.ClientMessage) string {
 		return "end-trade"
 	case *playv1alpha1.ClientMessage_Sit:
 		return "sit"
+	case *playv1alpha1.ClientMessage_Dye:
+		return "dye"
 	}
 	return "unknown"
 }
