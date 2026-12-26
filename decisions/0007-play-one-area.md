@@ -106,8 +106,8 @@ where Sam Goodberry already stands.
   get a new one at the next login.
 - **What others see:** look, name, how healthy someone is, what they wear and what is the matter
   with them. [What others see](#what-others-see) says how. Until the browser shows it, worn items do not change the look.
-- A new character starts on the island once that is built, before that where step 2 starts,
-  at 36,1651 in Brynknot.
+- A new character starts on the island. Until W8 it was where step 2 starts, at 36,1651 in
+  Brynknot.
 
 ### Login, list, enter
 

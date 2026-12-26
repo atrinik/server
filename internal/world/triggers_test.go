@@ -141,16 +141,23 @@ func TestBeginningElsewhere(t *testing.T) {
 
 func TestUsualBeginning(t *testing.T) {
 	t.Parallel()
-	pack, err := twpack.Open(t.Context(), "testdata/town.twpack", twpack.Limits{MaxPackBytes: maximumPackBytes, MaxDecodedBytes: maximumDecodedBytes})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pack.Close()
-	if tile, err := usualBeginning(t.Context(), pack, *Brynknot()); err != nil || tile == nil || *tile != *Brynknot() {
-		t.Error(tile, err)
-	}
-	if tile, err := usualBeginning(t.Context(), pack, island); err != nil || tile != nil {
-		t.Error("the test world has no island, but it begins at", tile, err)
+	inRoom := twpiece.Tile{Plane: "overworld", Layer: -1, X: 63, Y: 1658}
+	nowhere := twpiece.Tile{Plane: "nowhere", X: 1, Y: 2}
+	for _, check := range []struct {
+		beginning *twpiece.Tile
+		usual     twpiece.Tile
+		starts    int
+		rooms     int // Whoever begins in the only hidden room knows it.
+	}{{nil, inRoom, 2, 0}, {nil, nowhere, 1, 1}, {Brynknot(), inRoom, 2, 1}, {&inRoom, nowhere, 2, 0}} {
+		err := cut(t.Context(), "testdata/town.twpack", check.beginning, check.usual, func(_ *twpack.Pack, rules *twpiece.Rules, cut *twpiece.World) error {
+			if len(rules.Starts) != check.starts || len(cut.Rooms) != check.rooms {
+				t.Errorf("%v with %v: %v, %d hidden rooms", check.beginning, check.usual, rules.Starts, len(cut.Rooms))
+			}
+			return nil
+		})
+		if err != nil {
+			t.Error(err)
+		}
 	}
 }
 

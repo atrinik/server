@@ -133,7 +133,7 @@ func Load(ctx context.Context, path string) (*World, error) { return LoadFrom(ct
 // room.
 func LoadFrom(ctx context.Context, path string, beginning *twpiece.Tile) (*World, error) {
 	var world *World
-	err := cut(ctx, path, beginning, func(pack *twpack.Pack, rules *twpiece.Rules, cut *twpiece.World) error {
+	err := cut(ctx, path, beginning, island, func(pack *twpack.Pack, rules *twpiece.Rules, cut *twpiece.World) error {
 		var err error
 		world, err = arrange(ctx, pack, rules, cut)
 		return err
@@ -147,15 +147,16 @@ func LoadFrom(ctx context.Context, path string, beginning *twpiece.Tile) (*World
 // Secrets says what is hidden in a pack, so that mistakes can be found. Only
 // the operator may see it.
 func Secrets(ctx context.Context, path string, beginning *twpiece.Tile) (rooms []twpiece.Room, report twpiece.Report, err error) {
-	err = cut(ctx, path, beginning, func(_ *twpack.Pack, _ *twpiece.Rules, cut *twpiece.World) error {
+	err = cut(ctx, path, beginning, island, func(_ *twpack.Pack, _ *twpiece.Rules, cut *twpiece.World) error {
 		rooms, report = cut.Rooms, cut.Report
 		return nil
 	})
 	return rooms, report, err
 }
 
-// cut checks and cuts a pack, and uses the result while the pack is open.
-func cut(ctx context.Context, path string, beginning *twpiece.Tile, use func(*twpack.Pack, *twpiece.Rules, *twpiece.World) error) (err error) {
+// cut checks and cuts a pack, and uses the result while the pack is open. Without
+// a beginning it is the usual one, if the pack has its plane.
+func cut(ctx context.Context, path string, beginning *twpiece.Tile, usual twpiece.Tile, use func(*twpack.Pack, *twpiece.Rules, *twpiece.World) error) (err error) {
 	defer func() {
 		if err != nil {
 			err = fmt.Errorf("the world cannot be loaded: %w", err)
@@ -178,8 +179,11 @@ func cut(ctx context.Context, path string, beginning *twpiece.Tile, use func(*tw
 		return err
 	}
 	if beginning == nil {
-		if beginning, err = usualBeginning(ctx, pack, island); err != nil {
+		// Small worlds for tests and older ones do not have the island.
+		if _, isThere, err := pack.Plane(ctx, usual.Plane); err != nil {
 			return err
+		} else if isThere {
+			beginning = &usual
 		}
 	}
 	if beginning != nil {
@@ -195,15 +199,6 @@ func cut(ctx context.Context, path string, beginning *twpiece.Tile, use func(*tw
 		return fmt.Errorf("nothing in the pack has these fields of the piece rules: %q", unused)
 	}
 	return use(pack, rules, world)
-}
-
-// usualBeginning returns the tile if the pack has its plane, or nil. Small worlds
-// for tests and older ones do not have the island.
-func usualBeginning(ctx context.Context, pack *twpack.Pack, tile twpiece.Tile) (*twpiece.Tile, error) {
-	if _, isThere, err := pack.Plane(ctx, tile.Plane); err != nil || !isThere {
-		return nil, err
-	}
-	return &tile, nil
 }
 
 func arrange(ctx context.Context, pack *twpack.Pack, rules *twpiece.Rules, cut *twpiece.World) (*World, error) {
