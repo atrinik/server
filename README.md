@@ -91,6 +91,9 @@ go run ./cmd/atrinik-server serve -pack world.twpack
 go run ./cmd/play-client -register -name someone
 ```
 
+New characters wake up on a ship at the Deserted Island and get to Brynknot with a quest. To begin in Brynknot at once, as the examples here do, start the
+server with `-start=overworld,0,36,1651`. The tiny world has no island, so there they begin in its town.
+
 Later, leave out `-register`. The client shows your characters and the looks for a new one. Type
 
 - `make 1 Mira` to make a character with look 1 and the name Mira;
@@ -420,9 +423,10 @@ misspelled name could give a secret away.
 - **`atrinik-server secrets PACK`** lists the hidden rooms, and what looks like a mistake in the
   world. The server never writes this to its log.
 - **A new pack** needs a restart.
-- **`-start=PLANE,LEVEL,X,Y`** lets new characters begin on another tile. Without it they begin in Brynknot. The Deserted Island begins at
-  `-start=deserted_tutorial_island.ship_lower_deck,0,1,2`. `atrinik-server secrets` takes it as well, because whatever nobody can get to from there
-  counts as a hidden room.
+- **`-start=PLANE,LEVEL,X,Y`** lets new characters begin on another tile. Without it they begin on the ship at the Deserted Island,
+  `deserted_tutorial_island.ship_lower_deck,0,1,2`. Brynknot is `-start=overworld,0,36,1651`. In a world without the island they begin there without it too, and the server says so in
+  its log. Characters who have been somewhere stay where they are. `atrinik-server secrets` takes the setting as well, because whatever nobody can get to
+  from Brynknot or that tile counts as a hidden room.
 - **Triggers** let something happen to whoever reaches a place, uses an item or picks one up. A world with one that the server does not
   understand does not load. In the command line client, `useitem ITEM on X Y` uses an item on something in the world.
 

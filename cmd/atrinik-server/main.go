@@ -120,7 +120,7 @@ func parseConfig(arguments []string, stderr io.Writer) (config.Config, error) {
 	flags.StringVar(&play.RefusedNames, "refused-names", "", "`file` with words that no name of a new character may contain, one in each line")
 	flags.StringVar(&settings.World.Pack, "pack", settings.World.Pack, "compiled world `file`, a Tilewright pack")
 	flags.StringVar(&settings.World.ArtRelease, "art-release", settings.World.ArtRelease, "`release` of atrinik/content that the pack was made from, such as v1.2.3")
-	flags.StringVar(&settings.World.Start, "start", settings.World.Start, "`tile` where new characters begin, as plane,level,x,y (default: the start of the world)")
+	flags.StringVar(&settings.World.Start, "start", settings.World.Start, "`tile` where new characters begin, as plane,level,x,y (default: the ship at the Deserted Island, or Brynknot in a world without it)")
 	settings.AdminToken = os.Getenv("ATRINIK_ADMIN_TOKEN")
 	if err := flags.Parse(arguments); err != nil {
 		return config.Config{}, err
@@ -393,6 +393,9 @@ func serve(ctx context.Context, arguments []string, stdout, stderr io.Writer) (f
 	places, err := world.LoadFrom(ctx, settings.World.Pack, beginning)
 	if err != nil {
 		return err
+	}
+	if beginning == nil && places.Beginning() == places.Start() {
+		logger.Event(ctx, slog.LevelInfo, "world", "world.no-island", "the world has no Deserted Island, so new characters begin in Brynknot")
 	}
 	refusedNames, err := readWords(settings.Play.RefusedNames)
 	if err != nil {

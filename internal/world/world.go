@@ -116,6 +116,14 @@ type World struct {
 	beginning Position
 }
 
+// island is where new characters begin in a world that has it: on Sam's ship,
+// from which they get to Brynknot with a quest.
+var island = twpiece.Tile{Plane: "deserted_tutorial_island.ship_lower_deck", X: 1, Y: 2}
+
+// Brynknot is the start of every world, and where new characters begin without
+// the island.
+func Brynknot() *twpiece.Tile { return &twpiece.Tile{Plane: "overworld", X: 36, Y: 1651} }
+
 // Load checks a pack, cuts it into pieces and finds the hidden rooms. Its
 // errors are for the operator only.
 func Load(ctx context.Context, path string) (*World, error) { return LoadFrom(ctx, path, nil) }
@@ -125,7 +133,7 @@ func Load(ctx context.Context, path string) (*World, error) { return LoadFrom(ct
 // room.
 func LoadFrom(ctx context.Context, path string, beginning *twpiece.Tile) (*World, error) {
 	var world *World
-	err := cut(ctx, path, beginning, func(pack *twpack.Pack, rules *twpiece.Rules, cut *twpiece.World) error {
+	err := cut(ctx, path, beginning, island, func(pack *twpack.Pack, rules *twpiece.Rules, cut *twpiece.World) error {
 		var err error
 		world, err = arrange(ctx, pack, rules, cut)
 		return err
@@ -139,15 +147,16 @@ func LoadFrom(ctx context.Context, path string, beginning *twpiece.Tile) (*World
 // Secrets says what is hidden in a pack, so that mistakes can be found. Only
 // the operator may see it.
 func Secrets(ctx context.Context, path string, beginning *twpiece.Tile) (rooms []twpiece.Room, report twpiece.Report, err error) {
-	err = cut(ctx, path, beginning, func(_ *twpack.Pack, _ *twpiece.Rules, cut *twpiece.World) error {
+	err = cut(ctx, path, beginning, island, func(_ *twpack.Pack, _ *twpiece.Rules, cut *twpiece.World) error {
 		rooms, report = cut.Rooms, cut.Report
 		return nil
 	})
 	return rooms, report, err
 }
 
-// cut checks and cuts a pack, and uses the result while the pack is open.
-func cut(ctx context.Context, path string, beginning *twpiece.Tile, use func(*twpack.Pack, *twpiece.Rules, *twpiece.World) error) (err error) {
+// cut checks and cuts a pack, and uses the result while the pack is open. Without
+// a beginning it is the usual one, if the pack has its plane.
+func cut(ctx context.Context, path string, beginning *twpiece.Tile, usual twpiece.Tile, use func(*twpack.Pack, *twpiece.Rules, *twpiece.World) error) (err error) {
 	defer func() {
 		if err != nil {
 			err = fmt.Errorf("the world cannot be loaded: %w", err)
@@ -160,9 +169,6 @@ func cut(ctx context.Context, path string, beginning *twpiece.Tile, use func(*tw
 	if err := checkRules(rules); err != nil {
 		return err
 	}
-	if beginning != nil {
-		rules.Starts = append(rules.Starts, *beginning)
-	}
 	limits := twpack.Limits{MaxPackBytes: maximumPackBytes, MaxDecodedBytes: maximumDecodedBytes}
 	pack, err := twpack.Open(ctx, path, limits)
 	if err != nil {
@@ -171,6 +177,17 @@ func cut(ctx context.Context, path string, beginning *twpiece.Tile, use func(*tw
 	defer pack.Close()
 	if _, err := pack.Verify(ctx, limits); err != nil {
 		return err
+	}
+	if beginning == nil {
+		// Small worlds for tests and older ones do not have the island.
+		if _, isThere, err := pack.Plane(ctx, usual.Plane); err != nil {
+			return err
+		} else if isThere {
+			beginning = &usual
+		}
+	}
+	if beginning != nil {
+		rules.Starts = append(rules.Starts, *beginning)
 	}
 	world, err := twpiece.Cut(ctx, pack, rules)
 	if err != nil {
@@ -286,8 +303,8 @@ func compress(data []byte) ([]byte, error) {
 // place, or was in a place that is gone.
 func (world *World) Start() Position { return world.start }
 
-// Beginning is where new characters begin. That is the start, unless LoadFrom was
-// told another place.
+// Beginning is where new characters begin: where LoadFrom was told, or on the
+// Deserted Island, or at the start if the world has no such island.
 func (world *World) Beginning() Position { return world.beginning }
 
 func (world *World) checkBeginning() error {

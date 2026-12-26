@@ -96,7 +96,7 @@ func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) erro
 	flags := flag.NewFlagSet("play-load", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.StringVar(&settings.pack, "pack", "", "compiled world `file`")
-	flags.StringVar(&settings.start, "start", "", "`tile` where everybody begins, as plane,level,x,y (default: the start of the world)")
+	flags.StringVar(&settings.start, "start", "", "`tile` where everybody begins, as plane,level,x,y (default: Brynknot)")
 	flags.IntVar(&settings.players, "players", 500, "simulated players")
 	flags.DurationVar(&settings.time, "time", time.Minute, "how long to measure")
 	flags.BoolVar(&settings.crowd, "crowd", false, "everybody stays on one spot, and walks there")
@@ -241,6 +241,9 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 	beginning, err := config.WorldConfig{Start: settings.start}.StartTile()
 	if err != nil {
 		return err
+	}
+	if beginning == nil {
+		beginning = world.Brynknot()
 	}
 	places, err := world.LoadFrom(ctx, settings.pack, beginning)
 	if err != nil {

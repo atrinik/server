@@ -178,10 +178,10 @@ func TestLogInCutTheLineAndComeBack(t *testing.T) {
 }
 
 // serveOnce runs a server with this state until stop is called, which waits
-// until everything is saved.
+// until everything is saved. New characters begin in Brynknot.
 func serveOnce(t *testing.T, state, pack string, log *bytes.Buffer) (address string, store *accounts.Store, stop func()) {
 	t.Helper()
-	return serveFrom(t, state, pack, nil, log)
+	return serveFrom(t, state, pack, world.Brynknot(), log)
 }
 
 // loaded has the worlds of all tests by their pack and beginning. Nothing changes
