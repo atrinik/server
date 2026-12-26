@@ -80,7 +80,8 @@ The world has 383 zones in 56 regions. Weather by zone would be too small: it wo
 | dry | Deserts, Berri Lur | 12 °C more | one or two parts in a hundred |
 
 **The temperature** follows from the calendar and the climate alone, in whole degrees. The world's calendar gives each month a number, reached in its middle: -3 in the first, then -1, 4, 9, 14, 18, 19, 17, 13, 8, 3 and -1. In
-between it goes a little each day. At noon it is 4 degrees more and at midnight 4 less. So Brynknot has between -7 °C and 23 °C, and the mountains between -29 °C and 1 °C. The page has the same table and
+between it goes a little each day. At noon it is 4 degrees more and at midnight 4 less. The hours from 0 to 23 add -4, -4, -3, -3, -2, -1, 0, 1, 2, 3, 3, 4, 4, 4, 3, 3, 2, 1, 0, -1, -2, -3, -3, -4. On day *d*, counted from 0, a month with the number *b* takes *a* from the month before and is at
+(*a* × (14 - *d*) + *b* × (14 + *d*)) / 28 up to day 13, and from day 14 on goes to the next one, *c*, by (*b* × (42 - *d*) + *c* × (*d* - 14)) / 28. **Divisions round down, also below 0**, so -7 / 2 is -4. Go and JavaScript cut towards 0 by themselves, so the specification has examples below 0. So Brynknot has between -7 °C and 23 °C, and the mountains between -29 °C and 1 °C. The page has the same table and
 works out the temperature by itself.
 
 **What Classic's maps say:** 40 maps have light snow and one has fog. In the converted world these are eight zones: seven in the Giant Mountains, in Morliana and on Lyondale, and the Bone Cairn. The snow
@@ -100,12 +101,12 @@ rain or snow of at least 75, with a strong wind.
 4. **It never switches on at once.** Clouds and wind come 2 minutes before, the first drops or flakes 1 minute before it is at its strength. At the end it fades for 1 to 2 minutes.
 5. **Neighbouring areas** do not know of each other. Where two meet, what falls, fog and wind fade over 24 tiles, and what lies on the ground changes within 4, so that nobody is slowed where no snow is seen. A line between snow and
    green meadow still looks odd in spring. So the content puts `foothills` between the mountains and the plain.
-6. **Lightning** strikes in storms with rain every 10 to 60 seconds, somewhere in the area. The server tells a tick and a place, so that everybody sees the same flash. It harms nobody. The page leaves flashes out for whoever has chosen calm
+6. **Lightning** strikes in storms with rain every 10 to 60 seconds, over a tile of the area under the open sky, never over ground of a hidden room. The server tells the tick to all in the area, so that everybody sees the same flash, and the tile only to pages that have been told of its piece. It harms nobody. The page leaves flashes out for whoever has chosen calm
    effects.
 
-**How it is told.** An area is a line through points. A point says: at this tick these strengths and this wind. Between two points it goes straight, rounded down to whole numbers, and **after the last one it stays as it is**. So a page
-that has only the point where the rain reached its strength shows steady rain and knows nothing of its end. The point where the fading begins and the one where it is over are told when the server is 2 minutes away from the
-first of them, or less. That is what a player sees from the sky as well.
+**How it is told.** An area has a line through points for each of rain, snow, fog and wind. A point says: at this tick this strength. A line of its own for each, because fog and rain come and go independently. Between two points it goes straight, rounded down to whole numbers, and **after the last one it stays as it is**. So a page
+that has only the point where the rain reached its strength shows steady rain and knows nothing of its end. The point where the fading begins and the one where it is over are told 2 minutes before the
+fading begins, so a page knows 4 minutes ahead at most, and only once an end is near. That is about what a player sees from the sky as well.
 
 ## Snow and water on the ground
 
@@ -114,17 +115,17 @@ nothing has to be sent while it snows or melts. The steps are applied in this or
 
 | When | Change in one step | So |
 | --- | --- | --- |
-| Snow falls with strength *s* | snow + 4 × *s* | Heavy snow is at its deepest after 24 minutes, light snow of strength 30 reaches a quarter |
+| Snow falls with strength *s* | snow + 4 × *s* | Heavy snow is at its deepest after 24 minutes, light snow of strength 30 reaches a quarter after 18 |
 | Rain falls with strength *s* | wet + 8 × *s*, snow - 4 × *s* | The ground is wettest after 10 minutes of heavy rain |
-| No rain falls | wet - 250, above 15 °C - 500, at 0 °C and below - 50 | Puddles dry in about half an hour. Ice stays longer |
+| Neither falls | wet - 250, above 15 °C - 500, at 0 °C and below - 50 | Puddles dry in about half an hour. Ice stays longer |
 | No snow falls, at *t* degrees above 0 | snow - 40 × *t*, and half of what has melted is added to wet | At 5 °C the deepest snow is gone after 35 minutes |
-| Neither falls, snow below 10,000 | instead of 40 × *t*, or at 0 °C and below, at least snow - 200 | Thin snow is gone after 4 minutes, blown away or melted |
+| Neither falls, snow below 10,000 | instead of 40 × *t*, or at 0 °C and below, at least snow - 200 | Thin snow is gone after 4 minutes. Above 0 °C half of it becomes wet, otherwise the wind has taken it |
 | Snow above 12,000 | snow - 1 - a thousandth of what is above | It settles. What is above is half as much after an hour |
 
 **Snow never rests half covered.** From 10,000 on the ground is closed. In between it is a restless net of black and white in which people are hard to see. That is why thin snow goes away, thick snow stays closed, and nothing melts
 while snow falls. In three years worked out for each climate the ground was between 15 and 90 % closed for at most 4 % of a season, and never for much longer than 10 minutes.
 
-A year by these numbers, worked out with a small script. Puddles count from a wetness of 30,000:
+A year by these numbers, worked out with a small script. Ground counts as closed from a depth of 9,000, and puddles from a wetness of 30,000:
 
 | | Rain or snow falls | Ground closed | 30 % deep or more | 60 % | 85 % | Puddles |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -146,7 +147,7 @@ Without the settling, Brynknot would lie under the deepest snow for most of the 
 | `soil` | grass, fields, sand, leaves | Snow covers it, water makes it dark and leaves puddles in places |
 | `hard` | stone, roads, wood, bridges | Snow covers it as well, but trodden: it slows only half as much. Puddles in hollows |
 | `path` | the 21 kinds of snow path | Always kept clear. Nobody is slowed there |
-| `snow` | the kinds of snow and ice that authors have laid | Counts as deep snow in any weather, and never melts |
+| `snow` | the kinds of snow and ice that authors have laid | Always white, and never melts. Counts as 30 % deep, or as deep as the snow of the area if that is more |
 | `water` | water, swamp | Neither. Drops make rings |
 | `none` | lava, fire, oil, and everything without a value | Neither |
 
@@ -184,12 +185,13 @@ meets them before the first village.
 
 ### Shorter sight
 
-In fog and storms, players and creatures come into sight from closer by. Up to fog of strength 40 it is 18 tiles as always, then fewer, down to 9 at 100. A storm counts like fog of its strength minus 20. If there are both, the stronger one counts.
+In fog and storms, players and creatures come into sight from closer by. Up to fog of strength 40 it is 18 tiles as always. Above, with strength *s*, it is 18 - (*s* - 40) × 3 / 20, the division rounded down: 15 at 60, 12 at 80 and 9 at 100. A storm counts like fog of its strength minus 20. If there are both, the stronger one counts.
 
 - Between two, the shorter distance of both counts. So nobody is seen by someone they cannot see.
 - It holds for people, creatures, what flies, things that lie there, chests and the state of doors. If things were told from afar, loot that appears would show that somebody is there. Ground and walls are
   in the pieces and stay visible.
 - **It holds for every rule that asks who sees whom**: noticing, following, choosing a target, and what a shot in a direction hits. Otherwise a hit out of nowhere would show who stands in the fog.
+- When the distance changes, the server looks again at things and doors too, for those as well who stand still.
 - At the edge nothing flickers, because somebody who goes out of sight already stays for a quarter of a second.
 - The page draws the fog so that it closes at that distance. It gets the distance from the strengths by the same rule.
 - A target that gets lost in the fog is lost, for both sides.
@@ -198,11 +200,11 @@ In fog and storms, players and creatures come into sight from closer by. Up to f
 
 A character has a number for how cold it is, from 0 to 100, which only its player sees. It moves towards a goal, which follows from how cold it feels:
 
-*felt* = temperature + warmth of the clothes, less 5 while rain or snow of at least 20 falls, and less another 10 in a storm.
+*felt* = temperature + warmth of the clothes, less 5 while rain or snow of at least 20 falls, and less another 10 in a snow storm.
 
 | Where | Goal | How fast |
 | --- | --- | --- |
-| Under the open sky, *felt* below 0 | 10 for each degree below 0, at most 100 | 1 in 5 seconds, twice that in a storm. So 0 to 100 takes 8 minutes, or 4 |
+| Under the open sky, *felt* below 0 | 10 for each degree below 0, at most 100 | 1 in 5 seconds, twice that in a snow storm. So 0 to 100 takes 8 minutes, or 4 |
 | Under the open sky, otherwise | 0 | 1 in a second |
 | Indoors and in caves | 0 | 2 in a second |
 | Within 3 tiles of a fire, also outside | 0 | 4 in a second |
@@ -211,7 +213,7 @@ A character has a number for how cold it is, from 0 to 100, which only its playe
   torch in the hand.
 - With warm clothes, 30, nobody gets above 50 outside a snow storm, not even in the mountains at night: -29 + 30 - 5 is 4 degrees below 0, so the goal is 40.
 - What a new character wears gets a warmth of 8. In Brynknot's coldest night with snowfall that is -7 + 8 - 5, also a goal of 40. Only a snow storm there makes it cold. A test holds that against the
-  climate and the starting items. Warm clothes for a little money at the tailor belong to row E6.
+  climate and the starting items, in every weather. Warm clothes for a little money at the tailor belong to row E6.
 
 | Cold | What it does |
 | --- | --- |
@@ -241,7 +243,7 @@ snow, a storm, fog. The first is a fisherman in Brynknot. The owner sees the tex
 
 Three scrolls: of rain, of snow and of a clear sky. They are read like others, and are in lists of their own that no trader may use, checked like the special dyes.
 
-- It takes the usual 2 minutes to come, stays 10 and fades. The ordinary weather is left out meanwhile. When the call is over, the page is told what the ordinary weather is by then, also in the middle of a spell.
+- It takes the usual 2 minutes to come, stays 10 and fades. The ordinary weather is left out meanwhile. When the call is over, the page is told what the ordinary weather is by then. A spell that is under way comes in within a minute.
 - **Snow in summer** is possible: nothing melts while it falls, so after 10 minutes it lies a quarter deep. At 19 °C it is gone after 3 minutes.
 - The climate `dry`, places under a roof, towns and gentle areas refuse all three.
 - **Once an hour** for each area, and by one character once an hour anywhere. Whoever tries earlier is refused and keeps the scroll. The refusal says how long it still takes.
@@ -256,7 +258,7 @@ Three scrolls: of rain, of snow and of a clear sky. They are read like others, a
 | --- | --- |
 | `Calendar`, on entering a plane | How many ticks a day has and the tick of the last midnight, day, month and year, the names of month and season, the temperature of the months, a fixed hour or month if there is one, the colours of the sky if they are special |
 | `Weather`, for areas | For each area: its name as in the pieces, how much warmer or colder it is, the points of the line, and snow and wetness with the tick that they belong to. Later only new points. With `from`, a tick, the new points replace all from there on, which is needed when somebody calls weather |
-| `Lightning` | Tick, area and tile of a flash |
+| `Lightning` | Tick and area of a flash, and its tile if the page knows the piece |
 | `WeatherCalled` | Who has called what |
 | `Own` | Two new fields: how cold, and the goal that it moves to |
 | `Refused.Reason` | The weather was called not long ago, with the time until it is possible; not in this area; too wet for a flame |
@@ -266,7 +268,7 @@ Ticks begin at 0 with each start of the server. The last midnight and the beginn
 **What a page is told, and what not**
 
 - Only areas in pieces that it has been told of. The area of a tile comes from its zone in the piece, so nothing is said about tiles that the page does not know. An area that exists only in a hidden room is told with that room.
-- Points up to **2 minutes ahead**. Not how long a spell lasts, nor the next one. A page that is changed learns nothing that others cannot see.
+- A change is told **2 minutes before it begins**. Not how long a spell lasts, nor the next one. A page that is changed learns nothing that others cannot see.
 - Whoever comes later gets the last point before now, those after it, and snow and wetness as they are. It takes about 60 bytes for each area.
 
 **Older pages** see no weather. Everything else works for them: speed is told as always, and whoever is out of sight in fog is not told. They do not learn why. **Older servers** send no calendar, and the page stays at noon as today.
