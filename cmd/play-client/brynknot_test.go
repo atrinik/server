@@ -452,6 +452,10 @@ func TestPlayBrynknot(t *testing.T) {
 
 	// Too many rats, and what comes after. An earlier death must be over.
 	for strings.Contains(new.do("self"), "effect weakness") {
+		if level, _, _ := new.at(); level < 0 {
+			new.walk(firstLadder[0], firstLadder[1], 0)
+			new.do("use") // No rat bites upstairs.
+		}
 		time.Sleep(10 * time.Second)
 	}
 	for try := 0; !strings.Contains(new.do("self"), "effect weakness"); try++ {

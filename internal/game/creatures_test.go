@@ -88,6 +88,26 @@ func TestWhereItStops(t *testing.T) {
 	}
 }
 
+// Behind somebody who walks slowly it changes its pace, but never turns round.
+func TestBehindASlowWalker(t *testing.T) {
+	t.Parallel()
+	for _, speed := range []float64{0.8, 1.6, 2, 2.4} { // tiles a second
+		player := enterWild(t, place{"overworld", 0, 42.5, 1652.5}, spawnAt(place{"overworld", 0, 40.5, 1652.5}, rat()))
+		one, me := player.game.creature(0), player.me()
+		player.until("notices", noticeTicks+2, func() bool { return one.creature.mood == hunting })
+		for range 100 {
+			me.at.X += int64(speed / ticksPerSecond * unit)
+			before := one.at
+			if player.tick(); one.at.X < before.X || one.facing != 64 {
+				t.Fatal(speed, "tiles a second: goes from", before, "to", one.at, "facing", one.facing)
+			}
+		}
+		if away := tilesApart(one, me); away > reachTiles+0.1 {
+			t.Error(speed, "tiles a second:", away, "tiles behind")
+		}
+	}
+}
+
 func TestARatNoticesFollowsAndGivesUp(t *testing.T) {
 	t.Parallel()
 	home := place{"overworld", 0, 40.5, 1652.5}

@@ -32,14 +32,22 @@ func TestRealDangers(t *testing.T) {
 	start := at(world.Start())
 	away := func(to tile) int64 { return max(to.x-start.x, start.x-to.x, to.y-start.y, start.y-to.y) }
 	const (
-		// climb is more than anybody can step up, so that no way is missed.
+		// climb is the highest step that anybody can take.
 		climb = 12
 		// farthest keeps the search on the start's side of the world.
 		farthest = 1300
 		sewers   = 90
 	)
-	reached := map[tile]bool{start: true}
-	for queue := []tile{start}; len(queue) > 0; queue = queue[1:] {
+	reached, queue := map[tile]bool{start: true}, []tile{start}
+	// A talk may send somebody anywhere.
+	if err := world.Stories().Moves(func(plane string, level int32, x, y int64) error {
+		to := tile{plane, level, x, y}
+		reached[to], queue = true, append(queue, to)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for ; len(queue) > 0; queue = queue[1:] {
 		from := queue[0]
 		level := world.Level(from.plane, from.level)
 		var next []tile
@@ -49,10 +57,13 @@ func TestRealDangers(t *testing.T) {
 			}
 		}
 		height := level.Cell(from.x, from.y).Height
-		for _, step := range [][2]int64{{1, 0}, {-1, 0}, {0, 1}, {0, -1}} {
+		for _, step := range [][2]int64{{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}} {
 			to := tile{from.plane, from.level, from.x + step[0], from.y + step[1]}
 			cell, spot := level.Cell(to.x, to.y), level.Spot(to.x, to.y)
 			isShut := spot != nil && (spot.Barred || spot.Door == Moved && !spot.Open)
+			if step[0] != 0 && step[1] != 0 && (level.Cell(to.x, from.y).Solid || level.Cell(from.x, to.y).Solid) {
+				continue // Between two round things one can pass, but not between walls.
+			}
 			if cell.Ground && !cell.Solid && !cell.Round && cell.Height-height <= climb && !isShut {
 				next = append(next, to)
 			}
