@@ -394,6 +394,9 @@ stands where creatures appear around the start, and attacks the nearest one. Wit
 what the others wear, with `-dress` everybody also puts something on or takes it off twice a second, and with `-dyes` everybody dyes something instead. All need a world that says what items look like. With `-rests` everybody stands still, and sits down or stands up twice a second. `-start` names another tile where everybody begins, such as `overworld,0,-114,1843` at a lake with triggers around it. `-players`, `-time` and `-cpuprofile` change or explain the
 result, and `-state` names a folder on the disk that should be measured. Nothing else heavy should run meanwhile.
 
+A measurement that would show nothing goes on for up to a minute longer, for example until creatures that have been shot are back. If there
+is still nothing that got done, no talk, trade, shot or spell, whichever it is about, it fails and says so. How many died with `-fights` can be none.
+
 `ATRINIK_TEST_PACK=world.twpack go test ./internal/game -run '^$' -bench Tick -benchtime 300x`
 measures the ticks alone, also for people among creatures, and for those who stand, stop or come back together. The same with
 `./internal/playserver` and `-bench Traffic` measures what each player is sent. The
