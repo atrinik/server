@@ -42,7 +42,8 @@ type WorldConfig struct {
 	// ArtRelease is the release of atrinik/content that the pack was made
 	// from. Pages compare it with that of their pictures.
 	ArtRelease string `json:"art_release"`
-	// Start is the tile where new characters begin, or empty for the usual one:
+	// Start is the tile where new characters begin, or empty for the ship at the
+	// Deserted Island, or Brynknot in a world without it:
 	// the plane, the level, x and y, with commas between them.
 	Start string `json:"start"`
 }

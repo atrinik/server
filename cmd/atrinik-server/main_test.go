@@ -331,7 +331,7 @@ func TestServeForOthers(t *testing.T) {
 		arguments []string
 	}{
 		"certificate": {encrypted, "https://", "server.listening", []string{"-certificate", "certificate.pem", "-certificate-key", "key.pem"}},
-		"proxy":       {http.DefaultClient, "http://", "server.unencrypted", []string{"-proxy", "127.0.0.1"}},
+		"proxy":       {http.DefaultClient, "http://", "server.unencrypted", []string{"-proxy", "127.0.0.1", "-start", "overworld,0,36,1651"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
@@ -364,6 +364,10 @@ func TestServeForOthers(t *testing.T) {
 				t.Fatal(err)
 			}
 			if !strings.Contains(output.String(), check.event) {
+				t.Error(output.String())
+			}
+			// The world of the test has no island, which matters only if nothing says where to begin.
+			if strings.Contains(output.String(), "world.no-island") == slices.Contains(check.arguments, "-start") {
 				t.Error(output.String())
 			}
 		})

@@ -19,7 +19,7 @@ func BenchmarkTick(b *testing.B) {
 	if pack == "" {
 		pack = "../world/testdata/creatures.twpack"
 	}
-	places, err := world.Load(b.Context(), pack)
+	places, err := world.LoadFrom(b.Context(), pack, world.Brynknot())
 	if err != nil {
 		b.Fatal(err)
 	}

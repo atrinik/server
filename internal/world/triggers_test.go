@@ -117,7 +117,10 @@ func TestBeginningElsewhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	if usual.Beginning() != usual.Start() || !usual.Level("overworld", -1).Cell(63, 1658).Hidden {
-		t.Error("the usual beginning is not the start")
+		t.Error("a world without the island does not begin at the start")
+	}
+	if at := Brynknot(); usual.Start() != At(at.Plane, at.Layer, at.X, at.Y) {
+		t.Error("the start is not in Brynknot but at", usual.Start())
 	}
 	// Where somebody begins is no hidden room.
 	world, err := LoadFrom(t.Context(), pack, &twpiece.Tile{Plane: "overworld", Layer: -1, X: 63, Y: 1658})
@@ -136,6 +139,28 @@ func TestBeginningElsewhere(t *testing.T) {
 	}
 }
 
+func TestUsualBeginning(t *testing.T) {
+	t.Parallel()
+	inRoom := twpiece.Tile{Plane: "overworld", Layer: -1, X: 63, Y: 1658}
+	nowhere := twpiece.Tile{Plane: "nowhere", X: 1, Y: 2}
+	for _, check := range []struct {
+		beginning *twpiece.Tile
+		usual     twpiece.Tile
+		starts    int
+		rooms     int // Whoever begins in the only hidden room knows it.
+	}{{nil, inRoom, 2, 0}, {nil, nowhere, 1, 1}, {Brynknot(), inRoom, 2, 1}, {&inRoom, nowhere, 2, 0}} {
+		err := cut(t.Context(), "testdata/town.twpack", check.beginning, check.usual, func(_ *twpack.Pack, rules *twpiece.Rules, cut *twpiece.World) error {
+			if len(rules.Starts) != check.starts || len(cut.Rooms) != check.rooms {
+				t.Errorf("%v with %v: %v, %d hidden rooms", check.beginning, check.usual, rules.Starts, len(cut.Rooms))
+			}
+			return nil
+		})
+		if err != nil {
+			t.Error(err)
+		}
+	}
+}
+
 // TestRealTriggers looks at the pack that ATRINIK_TEST_PACK names, as whoever
 // begins on the ship sees it.
 func TestRealTriggers(t *testing.T) {
@@ -144,9 +169,12 @@ func TestRealTriggers(t *testing.T) {
 	if pack == "" {
 		t.Skip("no pack")
 	}
-	world, err := LoadFrom(t.Context(), pack, &twpiece.Tile{Plane: "deserted_tutorial_island.ship_lower_deck", X: 1, Y: 2})
+	world, err := Load(t.Context(), pack)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if world.Beginning() != At(island.Plane, island.Layer, island.X, island.Y) {
+		t.Error("new characters begin at", world.Beginning())
 	}
 	reaches, loose := 0, 0
 	for y := int64(1800); y < 1870; y++ {
