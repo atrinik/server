@@ -982,14 +982,13 @@ func testTimes(t *testing.T, way string) {
 	t.Run("silence", func(t *testing.T) {
 		t.Parallel()
 		harness := start(t, func(limits *Limits) { limits.Silence, limits.AliveEvery = time.Second, 200*time.Millisecond }).over(way)
-		quiet := harness.greeted()
+		quiet := harness.connect()
+		quiet.send(hello())
+		// Even the answer to the hello can be lost, if the end comes before a
+		// slow browser has read it.
 		for {
-			message, err := quiet.read()
-			if err != nil {
+			if _, err := quiet.read(); err != nil {
 				break
-			}
-			if message.GetAliveCheck() == nil {
-				t.Fatalf("got %T", message.GetMessage())
 			}
 		}
 		harness.waitFor("silence is the reason", func() bool {
