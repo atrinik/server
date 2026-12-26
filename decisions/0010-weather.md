@@ -131,16 +131,16 @@ nothing has to be sent while it snows or melts. The steps are applied in this or
 | up to 30,000 | It closes, from the walls towards the middle of the way |
 | from 30,000 | Closed white, and slower. At 60,000 and 85,000 thicker by its tone, with deeper prints |
 
-On `hard` ground snow counts with half its depth, so a road slows only from 60,000. Streets are drawn as trodden grey.
+On `hard` ground snow counts with half its depth, so a road slows only from 60,000. It closes at 30,000 like the rest, but is drawn as trodden grey.
 
 A year by these numbers, worked out with a small script. Bare is less than 3,000, and puddles count from a wetness of 30,000:
 
-| | Rain or snow falls | Bare | Thin or closing | Closed, slower | over 60 % | over 85 % | Puddles |
+| | Rain or snow falls | Bare | Thin or closing | Closed, slower | from 60 % | from 85 % | Puddles |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | mild, winter | 21 % | 37 % | 39 % | 24 % | 6 % | 2 % | 15 % |
 | mild, spring | 21 % | 98 % | 2 % | 1 % | 0 % | 0 % | 29 % |
 | mild, summer | 19 % | 100 % | 0 % | 0 % | 0 % | 0 % | 18 % |
-| mild, autumn | 21 % | 97 % | 3 % | 1 % | 0 % | 0 % | 25 % |
+| mild, autumn | 21 % | 97 % | 2 % | 1 % | 0 % | 0 % | 25 % |
 | foothills, winter | 19 % | 7 % | 26 % | 67 % | 22 % | 5 % | 0 % |
 | foothills, spring | 20 % | 46 % | 19 % | 35 % | 13 % | 2 % | 15 % |
 | foothills, summer | 22 % | 100 % | 0 % | 0 % | 0 % | 0 % | 32 % |
@@ -254,7 +254,7 @@ snow, a storm, fog. The first is a fisherman in Brynknot. The owner sees the tex
 Three scrolls: of rain, of snow and of a clear sky. They are read like others, and are in lists of their own that no trader may use, checked like the special dyes.
 
 - It takes the usual 2 minutes to come, stays 10 and fades. The ordinary weather is left out meanwhile. When the call is over, the page is told what the ordinary weather is by then. A spell that is under way comes in within a minute.
-- **Snow in summer** is possible: nothing melts while it falls, so after 10 minutes it lies a quarter deep. At 19 °C it is gone after 3 minutes.
+- **Snow in summer** is possible: nothing melts while it falls, so after 10 minutes it lies about 30 % deep, and just begins to slow. At 19 °C it is gone after 3 minutes.
 - The climate `dry`, places under a roof, towns and gentle areas refuse all three.
 - **Once an hour** for each area, and by one character once an hour anywhere. Whoever tries earlier is refused and keeps the scroll. The refusal says how long it still takes.
 - **Everybody in the area is told**: "Mira has called the snow." The strength is 60, never a storm, so nobody can trap others in a blizzard.
@@ -266,8 +266,8 @@ Three scrolls: of rain, of snow and of a clear sky. They are read like others, a
 
 | Message | What it says |
 | --- | --- |
-| `Calendar`, on entering a plane | How many ticks a day has and the tick of the last midnight, day, month and year, the names of month and season, the temperature of the months, a fixed hour or month if there is one, the colours of the sky if they are special |
-| `Weather`, for areas | For each area: its name as in the pieces, how much warmer or colder it is, the points of its four lines, and snow and wetness with the tick that they belong to. Later only new points. With `from`, a tick, the new points of a line replace all of that line from there on, which is needed when somebody calls weather |
+| `Calendar`, on entering a plane | How many ticks a day has and the tick of the last midnight, day, month and year, the names of month and season, the temperature of the months, a fixed hour or month if there is one. The colours of a strange sky follow with row E5, when they are known |
+| `Weather`, for areas | For each area: its name as in the pieces, how much warmer or colder it is, whether its weather also holds under roofs, whether snow slows and fog shortens sight there, the points of its four lines, and snow and wetness with the tick that they belong to. Later only new points. They replace all points of that line from the tick of the first new one on, which is needed when somebody calls weather |
 | `Lightning` | Tick and area of a flash, and its tile if the page knows the piece |
 | `WeatherCalled` | Who has called what |
 | `Own` | Two new fields: how cold, and the goal that it moves to |
@@ -291,7 +291,7 @@ messages by the rule above. Nothing is told for each tile but its area and its k
 
 - **At most 8 areas in one view.** The content's check counts them.
 - **Drifts, the shape of puddles, snow on roofs and trees, and shelter under trees** are made by the renderer, from the place in the world. Puddles come later and dry later than the wetness, by a fixed rule.
-- **How deep snow looks** follows the table above. The ground closes at exactly the depth where walking gets slower.
+- **How deep snow looks** follows the table above. The ground closes at exactly the depth where walking gets slower, except on `hard` ground.
 - **The steps at 30, 60 and 85 %** where snow slows are seen in its tone and in the depth of the prints. Whoever changes the steps tells the renderer's side.
 - **The page has a table of its own** for how each ground looks when white or wet, by its picture. A check in the content compares it with `weather_ground`, so that nothing looks white that holds no snow.
 - **People, creatures and things to pick up** stay free of snow, so that they are always found.
