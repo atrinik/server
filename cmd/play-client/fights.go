@@ -17,7 +17,7 @@ import (
 
 const (
 	fightHelp = `In a fight: foes, target THING (0 for nobody), attack THING, self, fight [THING [PERCENT]] until one of you is dead (without a number, the nearest) or less than PERCENT of your health is left,
-and rest until you are well. spells, shoot [THING] or shoot to DIRECTION from 0 to 255 with 0 to the north, cast SPELL [THING] or cast SPELL to DIRECTION,
+and rest, which sits down until you are well. sit, stand. spells, shoot [THING] or shoot to DIRECTION from 0 to 255 with 0 to the north, cast SPELL [THING] or cast SPELL to DIRECTION,
 and slot NUMBER item ITEM, slot NUMBER spell SPELL or slot NUMBER for nothing.`
 	// longestFight is after how long the client gives up, or stops resting.
 	longestFight = 5 * time.Minute
@@ -41,6 +41,8 @@ type arms struct {
 	deaths int
 	// serverHasFights: the server has them, and the client asked for them.
 	serverHasFights bool
+	// serverHasResting is the same for sitting down.
+	serverHasResting bool
 }
 
 func (client *client) forgetFights() {
@@ -247,7 +249,7 @@ func (client *client) shootOrCast(words []string) error {
 // handleFight does the commands about fights. It says whether it was one.
 func (client *client) handleFight(words []string) (bool, error) {
 	switch words[0] {
-	case "foes", "target", "attack", "self", "fight", "rest", "spells", "shoot", "cast", "slot":
+	case "foes", "target", "attack", "self", "fight", "rest", "sit", "stand", "spells", "shoot", "cast", "slot":
 	default:
 		return false, nil
 	}
@@ -261,6 +263,12 @@ func (client *client) handleFight(words []string) (bool, error) {
 		return true, errNotThere
 	}
 	switch words[0] {
+	case "sit", "stand":
+		if err := client.sit(words[0] == "sit"); err != nil {
+			return true, err
+		}
+		fmt.Fprintln(client.output, "Done.")
+		return true, nil
 	case "shoot", "cast", "slot":
 		return true, client.shootOrCast(words)
 	case "spells":
@@ -295,6 +303,11 @@ func (client *client) handleFight(words []string) (bool, error) {
 			fmt.Fprintf(client.output, "  %d: %s, %s, health %d %%%s\n", id, foe.GetName(), shortName(foe.GetDanger(), "DANGER_"), foe.GetHealthPercent(), client.distance(client.others[id]))
 		}
 	case "rest":
+		if client.canSit() {
+			if err := client.sit(true); err != nil {
+				return true, err
+			}
+		}
 		if err := client.waitFor(longestFight, func() bool { return client.vitals != nil && client.vitals.GetHealth() == client.vitals.GetMaxHealth() }); err != nil {
 			return true, err
 		}
@@ -315,6 +328,25 @@ func (client *client) handleFight(words []string) (bool, error) {
 		fmt.Fprintln(client.output, "Done.")
 	}
 	return true, nil
+}
+
+func (client *client) canSit() bool {
+	client.mu.Lock()
+	defer client.mu.Unlock()
+	return client.serverHasResting
+}
+
+// sit asks to sit down after the steps so far, or to stand up.
+func (client *client) sit(down bool) error {
+	if !client.canSit() {
+		return errors.New("nobody can sit on this server")
+	}
+	client.mu.Lock()
+	last := client.last
+	client.mu.Unlock()
+	return client.ask(func() bool { return client.done == client.request }, func(request uint32) *playv1alpha1.ClientMessage {
+		return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Sit{Sit: &playv1alpha1.Sit{Request: request, Down: down, LastStep: last}}}
+	})
 }
 
 // waitFor waits until something is so. It is asked with the mutex.

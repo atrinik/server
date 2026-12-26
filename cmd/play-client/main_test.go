@@ -608,6 +608,11 @@ func TestTwoSeeEachOther(t *testing.T) {
 	}
 	say(mira, "takeoff "+helmet)
 	until(theo, "seen", bare, wears)
+	say(mira, "sit")
+	until(theo, "seen", "Mira, sitting\n", "")
+	until(mira, "seen", "Mira, sitting\n", "")
+	say(mira, "stand")
+	until(theo, "seen", bare, "sitting")
 	for _, one := range both {
 		say(one, "quit")
 		if err := <-one.finished; err != nil {

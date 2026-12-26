@@ -12,8 +12,10 @@ const (
 	figureTicks = ticksPerSecond
 	// mostFigures is how many new figures of others a player gets in one update.
 	mostFigures = 8
+	// SittingBytes is how long a NewSitting is in a message at most.
+	SittingBytes = 24
 	// mostSightBytes is how much one update has of who and what is new in sight,
-	// and of new figures. A message has room for twice as much.
+	// of new figures and of who sits. A message has room for twice as much.
 	mostSightBytes = 32 << 10
 )
 
@@ -58,6 +60,10 @@ func (game *Game) dress(one *character) {
 func (game *Game) tellOwnLook(player *character, update *Update) {
 	view := &player.view
 	view.room, view.isBehind = mostSightBytes, player.seesFigures && player.visit.isBehind()
+	if player.rest.seesResting && view.sits != player.sits {
+		view.sits = player.sits
+		update.sight().Sitting = append(update.sight().Sitting, NewSitting{view.own, view.sits})
+	}
 	if !player.seesFigures {
 		return
 	}
@@ -100,7 +106,7 @@ func (game *Game) hasRoom(player *character, update *Update, one *character) boo
 // ThingBytes is how long a Thing with this look is in a message at most, without
 // its figure.
 func ThingBytes(look *world.Look) int {
-	return 96 + len(look.Name) + len(look.Image) + len(look.Animation)
+	return 112 + len(look.Name) + len(look.Image) + len(look.Animation)
 }
 
 // FigureBytes is how long a NewFigure is in a message at most.

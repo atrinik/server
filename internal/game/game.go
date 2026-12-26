@@ -326,6 +326,8 @@ type Entry struct {
 	SeesTrade bool
 	// SeesFigures is about what others wear, and what is the matter with them.
 	SeesFigures bool
+	// SeesResting is about sitting down, and who sits.
+	SeesResting bool
 	// IsMale and IsFemale are for how people speak to the character.
 	IsMale, IsFemale bool
 	// LastStep, Arrivals, Things and Items are the highest numbers that the
@@ -379,6 +381,11 @@ func (game *Game) Enter(entry Entry) *Visit {
 		current.seesItems, current.knowsSpeed, current.seesFights = entry.SeesItems, entry.KnowsSpeed, entry.SeesFights
 		current.seesFigures = entry.SeesFigures && game.options.World.ItemLooks() != nil
 		current.holding.seesDyes = current.seesFigures
+		// Whoever comes back still sits. The steps count anew.
+		current.rest = rest{seesResting: entry.SeesResting}
+		if !entry.SeesResting {
+			current.standUp()
+		}
 		current.own = ownTold{}
 		current.hero.target, current.hero.attacks, current.hero.hits, current.hero.busy = nil, false, nil, 0
 		current.hero.isAimless, current.hero.waiting, current.later = false, nil, nil
@@ -395,7 +402,7 @@ func (game *Game) Leave(visit *Visit) {
 		for _, character := range game.characters {
 			if character.visit == visit {
 				character.visit, character.use = nil, nil
-				character.hero.waiting, character.later = nil, nil
+				character.hero.waiting, character.later, character.rest.wish = nil, nil, nil
 				game.mustSave = true
 			}
 		}

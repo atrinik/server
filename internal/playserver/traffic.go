@@ -178,6 +178,8 @@ func receivedKind(message *playv1alpha1.ClientMessage) string {
 		return "sell"
 	case *playv1alpha1.ClientMessage_EndTrade:
 		return "end-trade"
+	case *playv1alpha1.ClientMessage_Sit:
+		return "sit"
 	}
 	return "unknown"
 }

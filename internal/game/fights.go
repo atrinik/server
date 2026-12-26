@@ -296,7 +296,7 @@ func (game *Game) strike(one, target *character, blow fight.Blow, skill string) 
 	if !blow.IsHit {
 		result = Missed
 	}
-	isDead := game.harm(target, one, blow.Harm, skill, hit{by: one, on: target, result: result, kind: blow.Kind})
+	isDead := game.harm(target, one, target.takesBlow(blow.Harm), skill, hit{by: one, on: target, result: result, kind: blow.Kind})
 	one.fighter.health = min(one.fighter.health+blow.Stolen, one.fighter.MaxHealth)
 	if isDead {
 		return
@@ -383,12 +383,12 @@ func (creature *creature) addShare(who *character, skill string, harm int64) {
 
 // passSecond is what happens to somebody once a second.
 func (game *Game) passSecond(one *character) {
-	fighter := one.fighter
+	fighter, times := one.fighter, one.recovery(game.tick)
 	if one.hero != nil {
 		hero := one.hero
-		hero.mana = min(hero.mana+fighter.Recovering, fighter.MaxMana)
+		hero.mana = min(hero.mana+fighter.Recovering*times, fighter.MaxMana)
 	}
-	fighter.health = min(fighter.health+fighter.Healing, fighter.MaxHealth)
+	fighter.health = min(fighter.health+fighter.Healing*times, fighter.MaxHealth)
 	if fighter.poison.left > 0 {
 		acting := fighter.poison
 		if fighter.poison.left--; fighter.poison.left == 0 {
@@ -416,7 +416,7 @@ func (game *Game) takeHurts(one *character) {
 			one.fighter.poison.add(blow.Poison, nil, "")
 			one.changeState()
 		}
-		if game.harm(one, nil, blow.Harm, "", hit{on: one, result: Hurt, kind: blow.Kind}) {
+		if game.harm(one, nil, one.takesBlow(blow.Harm), "", hit{on: one, result: Hurt, kind: blow.Kind}) {
 			return
 		}
 	}
@@ -691,6 +691,9 @@ func (one *character) inSightAs(number uint32) (*character, items.Refusal) {
 func (game *Game) aim(one *character, request *Request) items.Refusal {
 	hero := one.hero
 	if request.Thing == 0 {
+		if request.Attack {
+			one.standUp()
+		}
 		hero.target, hero.attacks = nil, request.Attack
 		return items.None
 	}
@@ -700,6 +703,9 @@ func (game *Game) aim(one *character, request *Request) items.Refusal {
 	}
 	if request.Attack && !target.isPrey() {
 		return items.WrongTarget
+	}
+	if request.Attack {
+		one.standUp()
 	}
 	hero.target, hero.attacks = target, request.Attack
 	return items.None

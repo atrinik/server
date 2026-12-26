@@ -559,8 +559,32 @@ What else was decided by the owner on 2026-12-25:
 - Feldain's three spells cost a tenth of what they do in Classic: 400 to 600 copper. The prices are in the world.
   A very careful guest who only fights easy rats that stand alone beats about 30 an hour and earns 150 to 200 copper with them, without
   dying, and reaches level 2 after 50 minutes. For them the first spell takes three to four hours; a braver player should be faster.
-- Sitting down is to make health and mana come back faster. In Classic both come back about four times as fast some time after a fight. That needs a message
-  of its own and comes later. Until then it stays at 2 minutes.
+- Sitting down makes health and mana come back faster, as [Resting](#resting) says. In Classic both come back about four times as fast some time after
+  a fight. Whoever stands still needs 2 minutes.
+
+### Resting
+
+The owner asked for it on 2026-12-25: a player can sit down, and health and mana come back faster. It is possible at any time, at a risk, and sitting down
+is seen and takes its time.
+
+| | |
+| --- | --- |
+| Sitting down | 1.5 seconds. Everybody in sight sees it |
+| From nothing to full health and mana | About 40 seconds seated, 2 minutes standing. Seated each second gives three times as much |
+| A blow at somebody who sits, or is sitting down | Does half as much harm again, and they stand up at once |
+| Standing up | Takes no time |
+
+- **The faster recovery begins** with the first whole second on the ground. So sitting down for a moment gives nothing.
+- **It is possible in a fight**, but sitting down ends the attack, and a shot or spell that waits is dropped. Creatures notice whoever sits like anybody else.
+- **It ends** with walking, attacking, shooting, casting, an exit, death, and a blow, shot, spell or trap that does harm. Talking, trading, and sorting and
+  using items go on. A blow that misses and poison do not end it, and poison does no more harm than usual.
+- **A step counts only if it was made after the wish to sit down.** The request names the last step before it, because steps and requests can overtake each other. The
+  server waits up to a second for that step.
+- **Nobody who sits is pushed** to make room for others; the others go.
+- **If the connection breaks** the character goes on sitting, with the same gain and risk. It is not saved: whoever enters the world stands.
+- **Others are told** two ticks, when it began and when the character is seated. So nothing has to be sent in between, and whoever comes later sees the same.
+- An old page can do and see none of this. For it somebody who sits stands there.
+- The values are in the server's code, not in the world, because they belong to the rules and not to a place.
 
 ## What others see
 
@@ -653,7 +677,7 @@ Worked out and measured on 2026-12-25 with messages of this form, not yet in the
   instead of 17 MB, as fast as the lines take it. Writing it takes about 0.2 s of processor time, spread over the connections and not in the tick.
 - **All of them changing clothes** all the time cost each player 2.4 KB a tick, or 47 KB a second, with the limit of 8.
 - **A new limit is needed.** Today one update can have 200 newcomers. With figures these could be 276 KB, but a message may have 64 KiB,
-  and only 256 KiB may wait for a player. So newcomers, items on the ground and changed figures share 32 KiB in one update, by their real size, and the rest
+  and only 256 KiB may wait for a player. So newcomers, items on the ground, changed figures and who sits down share 32 KiB in one update, by their real size, and the rest
   follow in the next ticks. All else in `Sight` needs less than 24 KiB with the limits it has. 500 people of 360 bytes then take 6 ticks, 0.3 seconds.
 - **Slow connections.** Once 64 KiB wait for a player, the server holds back new players, items on the ground and changed figures until less waits. So a
   crowd appears more slowly there, instead of ending the connection again and again. Creatures are not held back for a slow connection, because they have no figure and can attack. They come before
@@ -995,6 +1019,7 @@ required, so a page that does not know the others still walks around.
 | Fighting | Target, attack on or off, shoot, cast | The own state (health, mana, experience, levels, money, weight, effects); health of others; what happened in a fight |
 | Talking | Talk to, answer, close | Text and answers; the journal |
 | Trade | Accept an offer, sell, close | Offers and what the merchant takes |
+| Resting | Sit down, stand up | Who in sight sits, and since when |
 | Figures | | What people in sight wear, as parts and colours; conditions of players and creatures |
 
 - Every request has a number. A refusal names it and gives a reason from a list, never a
@@ -1016,7 +1041,7 @@ Someone with a changed client can see everything the server has sent.
 | They could learn | They cannot learn |
 | --- | --- |
 | Of a creature in sight: look, name, health in steps of 5 %, whether it is easy or deadly for them, its conditions. From that and their own hits, roughly its health | Its level, protections, what it carries, whom it is after |
-| Of a player in sight: look, name, health in steps of 5 %, conditions, how worn gear and its dyes look, and that it is magical, by fire, cold or lightning if it does such harm | Login name, exact level, money, quests; what they carry, and of what they wear quality, strength and curses; how long a condition still lasts and whose work it is |
+| Of a player in sight: look, name, health in steps of 5 %, conditions, whether and since when they sit, how worn gear and its dyes look, and that it is magical, by fire, cold or lightning if it does such harm | Login name, exact level, money, quests; what they carry, and of what they wear quality, strength and curses; how long a condition still lasts and whose work it is |
 | Which item somebody wears, if its look is like no other, and with it what the public content says: its name, its usual numbers, and the least level of whoever wears it. Of a special item only once it is identified | Which one it is where several look the same, and how it differs from the usual |
 | How much they hit for, and what hits them | How much others hit for |
 | That there is a corpse, and whether it opens for them | What is in it before it is open, and who else may open it |

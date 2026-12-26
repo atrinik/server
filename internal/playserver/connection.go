@@ -21,7 +21,7 @@ import (
 // knownFeatures are what this server can do beyond what every browser knows.
 var knownFeatures = []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING, playv1alpha1.Feature_FEATURE_CORRECTIONS, playv1alpha1.Feature_FEATURE_CHARACTERS,
 	playv1alpha1.Feature_FEATURE_ITEMS, playv1alpha1.Feature_FEATURE_SPEED, playv1alpha1.Feature_FEATURE_FIGHTING, playv1alpha1.Feature_FEATURE_TALKING,
-	playv1alpha1.Feature_FEATURE_TRADE, playv1alpha1.Feature_FEATURE_FIGURES}
+	playv1alpha1.Feature_FEATURE_TRADE, playv1alpha1.Feature_FEATURE_FIGURES, playv1alpha1.Feature_FEATURE_RESTING}
 
 // requiredFeatures are those without which a page cannot play here.
 var requiredFeatures = []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_CHARACTERS}
@@ -116,6 +116,7 @@ type connection struct {
 	seesTalks     bool                   // the browser can show talks and the journal
 	seesTrade     bool                   // the browser can show the trade window
 	seesFigures   bool                   // the browser can show what others wear
+	seesResting   bool                   // the browser can show who sits
 	// waitingRequests counts the requests about items without an answer. The
 	// player wants to leave after beforeLeaving more answers, if leaving is set.
 	waitingRequests int
@@ -592,6 +593,9 @@ func (connection *connection) handle(message *playv1alpha1.ClientMessage) *endin
 		if request := tradeRequest(message); request != nil && connection.seesTrade {
 			return connection.ask(request)
 		}
+		if request := restRequest(message); request != nil && connection.seesResting {
+			return connection.ask(request)
+		}
 		return connection.unexpected()
 	}
 	return nil
@@ -647,6 +651,7 @@ func (connection *connection) greet(hello *playv1alpha1.ClientHello) *ending {
 		{playv1alpha1.Feature_FEATURE_TALKING, playv1alpha1.Feature_FEATURE_ITEMS},
 		{playv1alpha1.Feature_FEATURE_TRADE, playv1alpha1.Feature_FEATURE_TALKING},
 		{playv1alpha1.Feature_FEATURE_FIGURES, playv1alpha1.Feature_FEATURE_ITEMS},
+		{playv1alpha1.Feature_FEATURE_RESTING, playv1alpha1.Feature_FEATURE_FIGHTING},
 	} {
 		if !slices.Contains(features, needs[1]) {
 			features = slices.DeleteFunc(features, func(feature playv1alpha1.Feature) bool { return feature == needs[0] })
@@ -657,6 +662,7 @@ func (connection *connection) greet(hello *playv1alpha1.ClientHello) *ending {
 	connection.seesTalks = slices.Contains(features, playv1alpha1.Feature_FEATURE_TALKING)
 	connection.seesTrade = slices.Contains(features, playv1alpha1.Feature_FEATURE_TRADE)
 	connection.seesFigures = slices.Contains(features, playv1alpha1.Feature_FEATURE_FIGURES)
+	connection.seesResting = slices.Contains(features, playv1alpha1.Feature_FEATURE_RESTING)
 	connection.knowsSpeed = slices.Contains(features, playv1alpha1.Feature_FEATURE_SPEED)
 	connection.corrects = slices.Contains(features, playv1alpha1.Feature_FEATURE_CORRECTIONS)
 	return connection.send(&playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Hello{Hello: &playv1alpha1.ServerHello{

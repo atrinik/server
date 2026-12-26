@@ -9,7 +9,7 @@ import (
 	playv1alpha1 "github.com/atrinik/protocol/gen/go/atrinik/play/v1alpha1"
 )
 
-const seenHelp = `Others: seen lists the people in sight, yourself included, with what they wear, and what is the matter with anybody.`
+const seenHelp = `Others: seen lists the people in sight, yourself included, with what they wear, what is the matter with anybody, and who sits.`
 
 // looks is what the client knows of how everybody in sight looks. The mutex of
 // the picture protects it.
@@ -39,6 +39,11 @@ func (client *client) hearLooks(message *playv1alpha1.ServerMessage) {
 			thing.Conditions = one.GetConditions()
 		}
 	}
+	for _, one := range sight.GetSitting() {
+		if thing := client.seen[one.GetId()]; thing != nil {
+			thing.Sitting = one.GetSitting()
+		}
+	}
 	for _, id := range sight.GetGone() {
 		delete(client.seen, id)
 	}
@@ -57,6 +62,9 @@ func (client *client) showSeen() error {
 		var matters []string
 		for _, one := range thing.GetConditions() {
 			matters = append(matters, shortName(one, "CONDITION_"))
+		}
+		if thing.GetSitting() != nil {
+			matters = append(matters, "sitting")
 		}
 		if thing.GetFigure() == nil && len(matters) == 0 {
 			continue

@@ -117,7 +117,7 @@ var (
 	ReceivedKinds = []string{"unknown", "hello", "login", "resume", "token-received", "alive", "steps", "use-exit", "corrections",
 		"register", "make-character", "name-character", "enter", "leave", "stay",
 		"take", "take-all", "drop", "drop-money", "put", "wear", "take-off", "use-bag", "use-item", "examine", "open", "close",
-		"target", "shoot", "cast", "set-quick-slot", "talk", "answer", "end-talk", "accept", "sell", "end-trade"}
+		"target", "shoot", "cast", "set-quick-slot", "talk", "answer", "end-talk", "accept", "sell", "end-trade", "sit"}
 
 	// CorrectionSizes are the distances in a report, from the smallest.
 	CorrectionSizes = []string{"tiny", "small", "large", "huge"}

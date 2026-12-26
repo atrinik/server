@@ -47,6 +47,7 @@ type character struct {
 	// matter with the character.
 	print      uint64
 	conditions Conditions
+	sits       Sitting
 	health     uint8  // percent() in this tick, once everybody is dressed
 	struck     uint32 // the last tick in which the character struck, shot or cast
 	act        ActKind
@@ -106,6 +107,7 @@ type character struct {
 	// seesFigures: the page can show what others wear, and what is the matter
 	// with them.
 	seesFigures bool
+	rest        rest
 	own         ownTold
 
 	// piles are those that the player sees, of all if allPiles is set, and of
@@ -213,6 +215,7 @@ func (game *Game) walk(character *character) {
 		}
 	}
 	game.useExit(character)
+	defer game.sitDown(character)
 	if left := character.visit.leaveOut(mostLateSteps); left != 0 {
 		character.lastStep = left
 	}
@@ -223,6 +226,9 @@ func (game *Game) step(character *character, step step) bool {
 	x, y, slow := step.x, step.y, character.slownessAt(step.number)
 	if x == 0 && y == 0 {
 		character.idle = max(character.idle, stoppedTicks)
+		return false
+	}
+	if !character.walksOff(step.number) {
 		return false
 	}
 	level := game.options.World.Level(character.plane, character.level)
@@ -287,6 +293,7 @@ func (game *Game) leaveBy(character *character, use func(world.Exit) bool) bool 
 		if character.plane != to.Plane {
 			character.arrive()
 		}
+		character.standUp()
 		character.jumped = true
 		character.plane, character.level = to.Plane, to.Level
 		character.at = walk.Position{X: int64(to.X), Y: int64(to.Y), Z: tile.Height}
