@@ -120,8 +120,8 @@ Meanwhile the client says which other players and creatures come into sight, wal
 go, and how far away they are. Start it twice, with two accounts, to see that.
 
 To see rats run after you in Brynknot, type `go 29 1653` and `use`, which leads down into the
-sewers. A new character has nothing but bare hands and is no match for them. Go to `10 1653` instead, where a ladder leads down to big rats of level 1 that stand alone. Wait there for half a minute, because creatures appear only after a while when the server
-has just started. Then `go 14 1652` and `fight`.
+sewers. A new character has nothing but bare hands and is no match for them. Go to `10 1653` instead, where a ladder leads down to big rats
+of level 1 that stand alone. Wait there for half a minute, because creatures appear only after a while when the server has just started. Then `go 14 1652` and `fight`.
 
 For a quest in Brynknot, ask Melanye in the tavern about her walking stick: `go 30 1626`, `people` and `talk`. Take friends along,
 because the treant that has it is far stronger than a new character. Everybody who strikes it finds a stick of their own.
@@ -341,6 +341,10 @@ keeps their stock. [`internal/items`](internal/items) says what an item is worth
 | Buying spells that do not work here yet. They are shown, and refused as "not possible" | Not planned yet |
 | Curing diseases is refused as not needed, because there are none | Not planned yet |
 | Healing and repairing: nobody in the world offers them | The world |
+
+`ATRINIK_TEST_PACK=world.twpack go test ./cmd/play-client -run PlayBrynknot -v` plays Brynknot as somebody new does, at the command line and at
+the speed of players: rats, trade, a spell, a death and its cure, and Melanye's quest. It takes about 5 minutes, because the hours of saving up are left out.
+With `ATRINIK_SAVE_UP=2h -timeout 4h` the guest earns money that long first.
 
 `ATRINIK_TEST_PACK=world.twpack go test ./internal/world -run RealTrades -v` opens the window of every trader in a world, lists those that stay closed, and
 looks for goods that somebody buys for more than they cost.

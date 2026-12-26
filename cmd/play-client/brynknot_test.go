@@ -39,7 +39,6 @@ type guest struct {
 type lockedBuffer struct {
 	mu   sync.Mutex
 	data bytes.Buffer
-	read int
 }
 
 func (buffer *lockedBuffer) Write(data []byte) (int, error) {
@@ -52,8 +51,8 @@ func (buffer *lockedBuffer) Write(data []byte) (int, error) {
 func (buffer *lockedBuffer) news() string {
 	buffer.mu.Lock()
 	defer buffer.mu.Unlock()
-	fresh := string(buffer.data.Bytes()[buffer.read:])
-	buffer.read = buffer.data.Len()
+	fresh := buffer.data.String()
+	buffer.data.Reset() // A guest who stays for hours says a lot.
 	return fresh
 }
 
@@ -92,6 +91,9 @@ func (guest *guest) do(format string, values ...any) string {
 	guest.write(line)
 	guest.write("")
 	said := guest.output.news()
+	if strings.Contains(said, errBroke.Error()) {
+		guest.t.Fatal(line, ": ", said) // Typing on would never end.
+	}
 	if testing.Verbose() {
 		fmt.Printf("%6.1f > %s\n", time.Since(guest.began).Seconds(), line)
 		for text := range strings.Lines(said) {
@@ -306,11 +308,24 @@ func (guest *guest) sellAll() {
 	}
 }
 
+// leave goes back to the list. After a fight that takes half a minute.
+func (guest *guest) leave() {
+	guest.t.Helper()
+	said := guest.do("leave")
+	for try := 0; !strings.Contains(said, "1: "); try++ {
+		if try == 45 {
+			guest.t.Fatal("does not leave: ", said)
+		}
+		time.Sleep(time.Second)
+		said = guest.do("look")
+	}
+}
+
 // give changes what is saved of the guest, who leaves the world for it and
 // enters again.
 func (guest *guest) give(store *accounts.Store, change func(*character.State)) {
 	guest.t.Helper()
-	guest.must("leave", "1: ")
+	guest.leave()
 	time.Sleep(3 * time.Second) // Until the server has saved it.
 	state, err := store.Load(guest.t.Context(), 1)
 	if err != nil || state.Self == nil {
@@ -485,7 +500,7 @@ func TestPlayBrynknot(t *testing.T) {
 	new.must("journal", "Melanye")
 	new.walk(82, 1646, 2)
 	new.do("rest")
-	for try := 0; !strings.Contains(new.do("items"), "stick"); try++ {
+	for try := 0; !strings.Contains(new.do("items"), "Walking Stick"); try++ {
 		if try == 10 {
 			t.Fatal("the stick is not found")
 		}
@@ -513,7 +528,7 @@ func TestPlayBrynknot(t *testing.T) {
 
 	// All of it is there the next time.
 	level, copper := new.level(), new.copper()
-	new.must("leave", "1: ")
+	new.leave()
 	new.must("enter 1", "You are in")
 	new.must("spells", "magic bullet")
 	new.must("items", "shortsword")
