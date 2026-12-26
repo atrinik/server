@@ -17,6 +17,7 @@ the same as those who were there. For that the world gets a calendar with season
 | Cold | Makes tired and is never deadly |
 | Foresee it | One sees it coming a minute or two before, and people can be asked about the next hours |
 | Change it | Rare scrolls, from chests, strong creatures and quests. About 10 minutes, once an hour for each area, never in towns, and everybody there is told who did it |
+| Light snow | Thin first, then white: it lies as a thin layer, and closes to white where it is deep enough to slow people down. So one sees where walking gets slower |
 | Footprints | Only looks. Pages draw them for whom they see. Nobody can be followed by them |
 
 ## Most of it is worked out, not kept
@@ -119,24 +120,33 @@ nothing has to be sent while it snows or melts. The steps are applied in this or
 | Rain falls with strength *s* | wet + 8 × *s*, snow - 4 × *s* | The ground is wettest after 10 minutes of heavy rain |
 | Neither falls | wet - 250, above 15 °C - 500, at 0 °C and below - 50 | Puddles dry in about half an hour. Ice stays longer |
 | No snow falls, at *t* degrees above 0 | snow - 40 × *t*, and half of what has melted is added to wet | At 5 °C the deepest snow is gone after 35 minutes |
-| Neither falls, snow below 10,000 | instead of 40 × *t*, or at 0 °C and below, at least snow - 200 | Thin snow is gone after 4 minutes. Above 0 °C half of it becomes wet, otherwise the wind has taken it |
-| Snow above 12,000 | snow - 1 - a thousandth of what is above | It settles. What is above is half as much after an hour |
+| Snow above 12,000 | snow - 1 - a thousandth of what is above | It settles to a thin layer, which stays in frost. What is above is half as much after an hour |
 
-**Snow never rests half covered.** From 10,000 on the ground is closed. In between it is a restless net of black and white in which people are hard to see. That is why thin snow goes away, thick snow stays closed, and nothing melts
-while snow falls. In three years worked out for each climate the ground was between 15 and 90 % closed for at most 4 % of a season, and never for much longer than 10 minutes.
+**How deep snow looks.** Thin snow may stay as long as it likes, because it grows from the walls, trees and stones, and looks right at every depth. Where walking gets slower, the ground is closed.
 
-A year by these numbers, worked out with a small script. Ground counts as closed from a depth of 9,000, and puddles from a wetness of 30,000:
+| Depth | What one sees |
+| --- | --- |
+| up to 3,000 | From bare ground to the thin layer |
+| up to 20,000 | The thin layer, a little more with depth |
+| up to 30,000 | It closes, from the walls towards the middle of the way |
+| from 30,000 | Closed white, and slower. At 60,000 and 85,000 thicker by its tone, with deeper prints |
 
-| | Rain or snow falls | Ground closed | 30 % deep or more | 60 % | 85 % | Puddles |
-| --- | --- | --- | --- | --- | --- | --- |
-| mild, winter | 21 % | 54 % | 23 % | 6 % | 2 % | 15 % |
-| mild, spring | 21 % | 2 % | 1 % | 0 % | 0 % | 29 % |
-| mild, summer | 19 % | 0 % | 0 % | 0 % | 0 % | 18 % |
-| mild, autumn | 21 % | 2 % | 1 % | 0 % | 0 % | 25 % |
-| foothills, winter | 19 % | 93 % | 67 % | 22 % | 5 % | 0 % |
-| foothills, summer | 22 % | 0 % | 0 % | 0 % | 0 % | 32 % |
-| cold, winter | 33 % | 99 % | 93 % | 58 % | 19 % | 0 % |
-| cold, summer | 33 % | 100 % | 94 % | 59 % | 19 % | 0 % |
+On `hard` ground snow counts with half its depth, so a road slows only from 60,000. Streets are drawn as trodden grey.
+
+A year by these numbers, worked out with a small script. Bare is less than 3,000, and puddles count from a wetness of 30,000:
+
+| | Rain or snow falls | Bare | Thin or closing | Closed, slower | over 60 % | over 85 % | Puddles |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| mild, winter | 21 % | 37 % | 39 % | 24 % | 6 % | 2 % | 15 % |
+| mild, spring | 21 % | 98 % | 2 % | 1 % | 0 % | 0 % | 29 % |
+| mild, summer | 19 % | 100 % | 0 % | 0 % | 0 % | 0 % | 18 % |
+| mild, autumn | 21 % | 97 % | 3 % | 1 % | 0 % | 0 % | 25 % |
+| foothills, winter | 19 % | 7 % | 26 % | 67 % | 22 % | 5 % | 0 % |
+| foothills, spring | 20 % | 46 % | 19 % | 35 % | 13 % | 2 % | 15 % |
+| foothills, summer | 22 % | 100 % | 0 % | 0 % | 0 % | 0 % | 32 % |
+| foothills, autumn | 20 % | 40 % | 27 % | 33 % | 7 % | 2 % | 12 % |
+| cold, winter | 33 % | 1 % | 6 % | 93 % | 58 % | 19 % | 0 % |
+| cold, summer | 33 % | 0 % | 6 % | 94 % | 59 % | 19 % | 0 % |
 
 Without the settling, Brynknot would lie under the deepest snow for most of the winter, and everybody would be a quarter slower for days. The numbers are a beginning. Row E3 prints this table for the real world, and the owner sees it.
 
@@ -281,7 +291,7 @@ messages by the rule above. Nothing is told for each tile but its area and its k
 
 - **At most 8 areas in one view.** The content's check counts them.
 - **Drifts, the shape of puddles, snow on roofs and trees, and shelter under trees** are made by the renderer, from the place in the world. Puddles come later and dry later than the wetness, by a fixed rule.
-- **Closed** is snow / 10,000, at most 1. What is deeper only looks thicker.
+- **How deep snow looks** follows the table above. The ground closes at exactly the depth where walking gets slower.
 - **The steps at 30, 60 and 85 %** where snow slows are seen in its tone and in the depth of the prints. Whoever changes the steps tells the renderer's side.
 - **The page has a table of its own** for how each ground looks when white or wet, by its picture. A check in the content compares it with `weather_ground`, so that nothing looks white that holds no snow.
 - **People, creatures and things to pick up** stay free of snow, so that they are always found.
