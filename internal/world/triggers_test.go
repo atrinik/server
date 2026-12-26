@@ -117,7 +117,10 @@ func TestBeginningElsewhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	if usual.Beginning() != usual.Start() || !usual.Level("overworld", -1).Cell(63, 1658).Hidden {
-		t.Error("the usual beginning is not the start")
+		t.Error("a world without the island does not begin at the start")
+	}
+	if at := Brynknot(); usual.Start() != At(at.Plane, at.Layer, at.X, at.Y) {
+		t.Error("the start is not in Brynknot but at", usual.Start())
 	}
 	// Where somebody begins is no hidden room.
 	world, err := LoadFrom(t.Context(), pack, &twpiece.Tile{Plane: "overworld", Layer: -1, X: 63, Y: 1658})
@@ -136,6 +139,21 @@ func TestBeginningElsewhere(t *testing.T) {
 	}
 }
 
+func TestUsualBeginning(t *testing.T) {
+	t.Parallel()
+	pack, err := twpack.Open(t.Context(), "testdata/town.twpack", twpack.Limits{MaxPackBytes: maximumPackBytes, MaxDecodedBytes: maximumDecodedBytes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pack.Close()
+	if tile, err := usualBeginning(t.Context(), pack, *Brynknot()); err != nil || tile == nil || *tile != *Brynknot() {
+		t.Error(tile, err)
+	}
+	if tile, err := usualBeginning(t.Context(), pack, island); err != nil || tile != nil {
+		t.Error("the test world has no island, but it begins at", tile, err)
+	}
+}
+
 // TestRealTriggers looks at the pack that ATRINIK_TEST_PACK names, as whoever
 // begins on the ship sees it.
 func TestRealTriggers(t *testing.T) {
@@ -144,9 +162,12 @@ func TestRealTriggers(t *testing.T) {
 	if pack == "" {
 		t.Skip("no pack")
 	}
-	world, err := LoadFrom(t.Context(), pack, &twpiece.Tile{Plane: "deserted_tutorial_island.ship_lower_deck", X: 1, Y: 2})
+	world, err := Load(t.Context(), pack)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if world.Beginning() != At(island.Plane, island.Layer, island.X, island.Y) {
+		t.Error("new characters begin at", world.Beginning())
 	}
 	reaches, loose := 0, 0
 	for y := int64(1800); y < 1870; y++ {

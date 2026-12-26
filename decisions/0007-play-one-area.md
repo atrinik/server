@@ -940,8 +940,8 @@ one with it, mostly in turns:
   gives nothing besides, and no trigger for picking up can be on money. What the loading does not see: such a thing must be no lamp that burns out, and
   no quest item that players may keep at the end. What somebody else drops there never joins them.
 - **Nobody is told** where places are that start something, nor the name of a trigger. If nothing comes of using an item, the answer is the same for every reason.
-- **Where new characters begin** is a setting, `-start`, and stays Brynknot until W8. It is known while the world loads, because whatever nobody can get to
-  counts as a hidden room, and until then that is the whole island. A new character also wakes up there until a talk or a priest
+- **Where new characters begin** is a setting, `-start`. Since W8 it is the ship at the island unless it says something else, and Brynknot in a world without
+  the island. It is known while the world loads, because whatever nobody can get to counts as a hidden room. If new characters begin in Brynknot, that is the whole island. A new character also wakes up there until a talk or a priest
   sets another place. Characters who have been somewhere are not touched.
 - People who can be talked to are there as soon as the server runs. Before, it took them up to 40 seconds.
 - Not built: the voices on the ship, which are signs that speak by themselves, and the chests with scripts.

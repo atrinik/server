@@ -125,7 +125,7 @@ func TestAnExitInARoomShowsOnlyOnceItIsFound(t *testing.T) {
 func TestExitsOfAWorld(t *testing.T) {
 	t.Parallel()
 	pack := cmp.Or(os.Getenv("ATRINIK_TEST_PACK"), "../world/testdata/town.twpack")
-	places, err := world.Load(t.Context(), pack)
+	places, err := world.LoadFrom(t.Context(), pack, world.Brynknot())
 	if err != nil {
 		t.Fatal(err)
 	}

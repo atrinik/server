@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/atrinik/server/internal/accounts"
-	"github.com/seraphinastudios/tilewright-world/go/twpiece"
 )
 
 // itemNumber finds an item that the guest carries.
@@ -55,8 +54,7 @@ func TestPlayIsland(t *testing.T) {
 		t.Skip("no pack")
 	}
 	const password = "a long password"
-	ship := &twpiece.Tile{Plane: "deserted_tutorial_island.ship_lower_deck", X: 1, Y: 2}
-	if _, err := loadOnce(pack, ship); err != nil {
+	if _, err := loadOnce(pack, nil); err != nil {
 		t.Fatal(err)
 	}
 	// begin lets somebody make a character and wake up.
@@ -75,13 +73,13 @@ func TestPlayIsland(t *testing.T) {
 		t.Parallel()
 		state := t.TempDir()
 		var log lockedBuffer
-		address, store, stop := serveFrom(t, state, pack, ship, &log)
+		address, store, stop := serveFrom(t, state, pack, nil, &log)
 		defer func() { stop() }()
 		playIsland(t, begin(t, address, store, "Mira"), func(new *guest) *guest {
 			stop()
 			new.input.Close()
 			<-new.ended
-			address, _, stop = serveFrom(t, state, pack, ship, &log)
+			address, _, stop = serveFrom(t, state, pack, nil, &log)
 			new = arrive(t, address, "Mira", password)
 			time.Sleep(time.Second)
 			new.must("enter 1", "You are in")
@@ -91,7 +89,7 @@ func TestPlayIsland(t *testing.T) {
 	t.Run("together", func(t *testing.T) {
 		t.Parallel()
 		var log lockedBuffer
-		address, store, stop := serveFrom(t, t.TempDir(), pack, ship, &log)
+		address, store, stop := serveFrom(t, t.TempDir(), pack, nil, &log)
 		t.Cleanup(stop) // After both.
 		for _, name := range []string{"Anna", "Bert"} {
 			new := begin(t, address, store, name)

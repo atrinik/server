@@ -116,6 +116,14 @@ type World struct {
 	beginning Position
 }
 
+// island is where new characters begin in a world that has it: on Sam's ship,
+// from which they get to Brynknot with a quest.
+var island = twpiece.Tile{Plane: "deserted_tutorial_island.ship_lower_deck", X: 1, Y: 2}
+
+// Brynknot is the start of every world, and where new characters begin without
+// the island.
+func Brynknot() *twpiece.Tile { return &twpiece.Tile{Plane: "overworld", X: 36, Y: 1651} }
+
 // Load checks a pack, cuts it into pieces and finds the hidden rooms. Its
 // errors are for the operator only.
 func Load(ctx context.Context, path string) (*World, error) { return LoadFrom(ctx, path, nil) }
@@ -160,9 +168,6 @@ func cut(ctx context.Context, path string, beginning *twpiece.Tile, use func(*tw
 	if err := checkRules(rules); err != nil {
 		return err
 	}
-	if beginning != nil {
-		rules.Starts = append(rules.Starts, *beginning)
-	}
 	limits := twpack.Limits{MaxPackBytes: maximumPackBytes, MaxDecodedBytes: maximumDecodedBytes}
 	pack, err := twpack.Open(ctx, path, limits)
 	if err != nil {
@@ -171,6 +176,14 @@ func cut(ctx context.Context, path string, beginning *twpiece.Tile, use func(*tw
 	defer pack.Close()
 	if _, err := pack.Verify(ctx, limits); err != nil {
 		return err
+	}
+	if beginning == nil {
+		if beginning, err = usualBeginning(ctx, pack, island); err != nil {
+			return err
+		}
+	}
+	if beginning != nil {
+		rules.Starts = append(rules.Starts, *beginning)
 	}
 	world, err := twpiece.Cut(ctx, pack, rules)
 	if err != nil {
@@ -182,6 +195,15 @@ func cut(ctx context.Context, path string, beginning *twpiece.Tile, use func(*tw
 		return fmt.Errorf("nothing in the pack has these fields of the piece rules: %q", unused)
 	}
 	return use(pack, rules, world)
+}
+
+// usualBeginning returns the tile if the pack has its plane, or nil. Small worlds
+// for tests and older ones do not have the island.
+func usualBeginning(ctx context.Context, pack *twpack.Pack, tile twpiece.Tile) (*twpiece.Tile, error) {
+	if _, isThere, err := pack.Plane(ctx, tile.Plane); err != nil || !isThere {
+		return nil, err
+	}
+	return &tile, nil
 }
 
 func arrange(ctx context.Context, pack *twpack.Pack, rules *twpiece.Rules, cut *twpiece.World) (*World, error) {
@@ -286,8 +308,8 @@ func compress(data []byte) ([]byte, error) {
 // place, or was in a place that is gone.
 func (world *World) Start() Position { return world.start }
 
-// Beginning is where new characters begin. That is the start, unless LoadFrom was
-// told another place.
+// Beginning is where new characters begin: where LoadFrom was told, or on the
+// Deserted Island, or at the start if the world has no such island.
 func (world *World) Beginning() Position { return world.beginning }
 
 func (world *World) checkBeginning() error {
