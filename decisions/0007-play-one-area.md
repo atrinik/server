@@ -1174,7 +1174,7 @@ saving on.
 
 ## Not in step 3
 
-Chat, parties, guilds, houses, bank, post and auctions; choosing skin and hair, and making dyes; players against players; other
+Chat, parties, guilds, houses, bank, post and auctions; choosing skin and hair, and making dyes ([ADR 0009](0009-dyes.md)); players against players; other
 quests and skills beyond what Brynknot needs; creatures of more than one tile; random
 dungeons; saving what lies in the world. They belong to step 4. So do scripts, whose rows
 in [ADR 0008](0008-starlark-scripts.md#order-of-the-work) come right after C5 and S9.
