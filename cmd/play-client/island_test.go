@@ -163,6 +163,7 @@ func playIsland(t *testing.T, new *guest, restart func(*guest) *guest) {
 	new.walk(-107, 1845, 0)
 	new.do("go -108 1845")
 	new.must("look", "mushroom_cavern")
+	new.must("go 7 3", "You find an abundance of mushrooms")
 	if count := new.gatherMushrooms(); count != 70 {
 		t.Fatal(count, "mushrooms")
 	}

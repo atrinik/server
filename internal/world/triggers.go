@@ -3,6 +3,7 @@ package world
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/atrinik/server/internal/story"
 	"github.com/seraphinastudios/tilewright-world/go/twpack"
@@ -22,10 +23,38 @@ func (level *Level) Reached(x, y int64) []*story.Trigger {
 	return area.reaches[index]
 }
 
-// IsThere says whether a thing with this layer and name is on a tile. It knows
-// only those that some trigger asks for.
-func (world *World) IsThere(layer, name, plane string, level int32, x, y int64) bool {
-	return world.marks[mark{layer, name}][twpiece.Tile{Plane: plane, Layer: level, X: x, Y: y}]
+// IsThere says whether a thing with this layer and name is on a tile, and shown to
+// a player who has found these hidden rooms. It knows only those that some trigger
+// asks for.
+func (world *World) IsThere(layer, name, plane string, level int32, x, y int64, found []int) bool {
+	shown := world.marks[mark{layer, name}][twpiece.Tile{Plane: plane, Layer: level, X: x, Y: y}]
+	return slices.ContainsFunc(shown, func(room int) bool { return room == ordinary || slices.Contains(found, room) }) &&
+		world.IsKnown(plane, level, x, y, found)
+}
+
+// addShownMarks notes which pieces show the things that items are used on. The
+// tile alone does not say it: one that nobody can stand on belongs to no room, even
+// in the middle of one.
+func (world *World) addShownMarks() error {
+	pieces := make(map[Name]*twpiece.Piece)
+	for _, tiles := range world.marks {
+		for tile := range tiles {
+			for _, placed := range world.chunks[twpiece.Position{Plane: tile.Plane, Layer: tile.Layer, CX: tile.X >> chunkBits, CY: tile.Y >> chunkBits}] {
+				piece := pieces[placed.name]
+				if piece == nil {
+					var err error
+					if piece, err = twpiece.Decode(world.pieces[placed.name].Plain); err != nil {
+						return err
+					}
+					pieces[placed.name] = piece
+				}
+				if hasGround(piece, uint16(tile.Y&chunkMask*ChunkTiles+tile.X&chunkMask)) {
+					tiles[tile] = append(tiles[tile], placed.room)
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // checkMarks finds names that no thing has, because they are misspelled.
@@ -49,7 +78,7 @@ func (surveyor *surveyor) define(all, own fields) *definition {
 
 func (found *definition) mark(at twpiece.Position, tile int) {
 	if found.marked != nil {
-		found.marked[twpiece.Tile{Plane: at.Plane, Layer: at.Layer, X: at.CX*ChunkTiles + int64(tile)%ChunkTiles, Y: at.CY*ChunkTiles + int64(tile)/ChunkTiles}] = true
+		found.marked[twpiece.Tile{Plane: at.Plane, Layer: at.Layer, X: at.CX*ChunkTiles + int64(tile)%ChunkTiles, Y: at.CY*ChunkTiles + int64(tile)/ChunkTiles}] = nil
 	}
 }
 
@@ -93,6 +122,8 @@ func (surveyor *surveyor) addTriggers(area *area, object *twpack.Object, loose [
 			area.reaches[int(object.Tile)] = append(area.reaches[int(object.Tile)], trigger)
 		case len(loose) != 1 || loose[0].Trigger != nil:
 			return errors.New("a trigger for picking something up is on a thing that nobody can take, or is not the only one there")
+		case loose[0].Item.IsMoney():
+			return errors.New("a trigger for picking something up is on money")
 		default:
 			loose[0].Trigger = trigger
 		}

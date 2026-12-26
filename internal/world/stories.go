@@ -54,8 +54,8 @@ func (surveyor *surveyor) readStories() error {
 			return fmt.Errorf("the trade %q cannot be read: %w", row.ID, err)
 		}
 	}
-	surveyor.world.marks = make(map[mark]map[twpiece.Tile]bool)
-	book.Marks(func(layer, named string) { surveyor.world.marks[mark{layer, named}] = make(map[twpiece.Tile]bool) })
+	surveyor.world.marks = make(map[mark]map[twpiece.Tile][]int)
+	book.Marks(func(layer, named string) { surveyor.world.marks[mark{layer, named}] = make(map[twpiece.Tile][]int) })
 	return book.Check()
 }
 

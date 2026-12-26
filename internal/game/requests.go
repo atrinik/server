@@ -360,11 +360,14 @@ func (game *Game) do(character *character, request *Request, answer *Answer) ite
 	case UseBag:
 		after, refusal = carried.UseBag(keys, key, request.Group)
 	case UseItem:
+		hasHappened := false
 		if stack := carried.Find(key); stack != nil {
 			if trigger := game.options.World.Stories().ForUse(stack.Definition()); trigger != nil {
-				if refusal, isDone := game.useFor(character, request, trigger); isDone {
-					return refusal
+				said, came := game.useFor(character, request, trigger)
+				if came == isOver {
+					return said
 				}
+				hasHappened = came == goesOn
 				carried = character.carried
 				after = carried
 			}
@@ -387,6 +390,9 @@ func (game *Game) do(character *character, request *Request, answer *Answer) ite
 			refusal = items.Gone
 		default:
 			refusal = items.CannotUse
+		}
+		if hasHappened {
+			refusal = items.None // It was of use, whatever its usual way is.
 		}
 	}
 	character.carried = after
@@ -440,20 +446,19 @@ func (game *Game) takeAll(character *character, pile *pile) items.Refusal {
 			started = append(started, one.Key)
 		}
 	}
-	refused := items.Gone
+	// If a trigger prevents it, the player is told so.
+	isTold, refused, at := false, items.Gone, character.position()
 	for _, key := range started {
-		if character.view.arrives {
-			return items.None // The last one has sent the player elsewhere.
+		before := character.carried
+		refused = game.take(character, pile, key, 0)
+		if character.position() != at {
+			return items.None // That has sent the player elsewhere.
 		}
-		if refused = game.take(character, pile, key, 0); refused == items.None {
-			hasFound = true
-		}
+		hasFound = hasFound || character.carried != before
+		isTold = isTold || refused == items.None
 	}
-	if character.view.arrives {
-		return items.None
-	}
-	if len(started) > 0 && !slices.ContainsFunc(pile.stacks, func(one lying) bool { return one.trigger == nil }) {
-		if hasFound {
+	if len(started) > 0 && !slices.ContainsFunc(pile.stacks, func(one lying) bool { return one.trigger == nil && !one.isFixed }) {
+		if hasFound || isTold {
 			return items.None
 		}
 		return refused

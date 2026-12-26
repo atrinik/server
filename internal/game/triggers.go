@@ -40,31 +40,42 @@ func (game *Game) reach(one *character) bool {
 	return false
 }
 
-// useFor starts the trigger for using an item. It says whether that is all, or
-// whether the item is used in its usual way as well.
-func (game *Game) useFor(one *character, request *Request, trigger *story.Trigger) (refusal items.Refusal, isDone bool) {
+// outcome is what came of the trigger for using an item.
+type outcome uint8
+
+const (
+	// notStarted: only the usual way is left.
+	notStarted outcome = iota
+	// goesOn: something has happened, and the item is used in its usual way as
+	// well.
+	goesOn
+	isOver
+)
+
+// useFor starts the trigger for using an item.
+func (game *Game) useFor(one *character, request *Request, trigger *story.Trigger) (items.Refusal, outcome) {
 	scene := game.ownScene(one)
 	scene.IsNear = func(string, string, int64) bool { return false }
 	places, plane, level, from := game.options.World, one.plane, one.level, one.at.Tile()
 	// isThere says whether something is on a tile that the player knows.
 	isThere := func(layer, named string, x, y int64) bool {
-		return places.IsThere(layer, named, plane, level, x, y) && places.IsKnown(plane, level, x, y, one.found)
+		return places.IsThere(layer, named, plane, level, x, y, one.found)
 	}
 	switch {
 	case request.OnItem != 0:
 		if itemOf(one.holding.stacks, request.OnItem) == 0 {
-			return items.Gone, true
+			return items.Gone, isOver
 		}
 	case request.OnThing != 0:
 		if !one.view.sees(request.OnThing) {
-			return items.Gone, true
+			return items.Gone, isOver
 		}
 		if !game.canReachThing(one, request.OnThing) {
-			return items.OutOfReach, true
+			return items.OutOfReach, isOver
 		}
 	case request.OnTile:
 		if one.view.arrives || request.Arrival != one.view.arrival {
-			return items.Gone, true
+			return items.Gone, isOver
 		}
 		tile := walk.TileXY{X: int64(request.Tile.X), Y: int64(request.Tile.Y)}
 		away := max(tile.X-from.X, from.X-tile.X, tile.Y-from.Y, from.Y-tile.Y)
@@ -73,7 +84,7 @@ func (game *Game) useFor(one *character, request *Request, trigger *story.Trigge
 		// difference here.
 		to := middleOf(tile)
 		if request.Tile.Level != level || away > 1 && !game.isAtHand(one, level, to) || !game.isFreeFrom(one, to) {
-			return items.OutOfReach, true
+			return items.OutOfReach, isOver
 		}
 		scene.IsNear = func(layer, named string, tiles int64) bool {
 			return away > 0 && away <= tiles && isThere(layer, named, tile.X, tile.Y)
@@ -92,10 +103,15 @@ func (game *Game) useFor(one *character, request *Request, trigger *story.Trigge
 	}
 	event, err := places.Stories().Happen(&scene, trigger)
 	if err != nil {
-		return items.NotPossible, true
+		return items.NotPossible, isOver
 	}
-	refusal = game.happen(one, event)
-	return refusal, refusal != items.None || event.Prevents
+	switch refusal := game.happen(one, event); {
+	case refusal != items.None || event.Prevents:
+		return refusal, isOver
+	case event.Holds:
+		return items.None, goesOn
+	}
+	return items.None, notStarted
 }
 
 func middleOf(tile walk.TileXY) walk.Position {

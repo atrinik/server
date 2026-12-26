@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -51,6 +52,8 @@ type Event struct {
 	Reply
 	// Prevents: what usually happens does not.
 	Prevents bool
+	// Holds: one of the cases did.
+	Holds bool
 }
 
 // Happen works out what a trigger does. Without a case that holds that is
@@ -72,7 +75,7 @@ func (book *Book) Happen(scene *Scene, trigger *Trigger) (*Event, error) {
 				return nil, err
 			}
 		}
-		return &Event{run.reply, one.Prevents}, nil
+		return &Event{Reply: run.reply, Prevents: one.Prevents, Holds: true}, nil
 	}
 	return &Event{Reply: run.reply}, nil
 }
@@ -156,7 +159,7 @@ func (book *Book) checkTrigger(trigger *Trigger) error {
 		if one.Prevents && trigger.When == Reach {
 			return errors.New("nobody can be prevented from reaching a place")
 		}
-		vanishes := false
+		change := map[string]any{}
 		for index := range one.If {
 			if err := book.checkCondition(&one.If[index], trigger.When); err != nil {
 				return err
@@ -167,9 +170,15 @@ func (book *Book) checkTrigger(trigger *Trigger) error {
 			if err := book.checkStep(step, trigger.When); err != nil {
 				return err
 			}
-			vanishes = vanishes || step.Do == "change_item" && (step.Fields["is_quest_item"] == true || step.Fields["vanishes_when_dropped"] == true)
+			if step.Do == "change_item" {
+				maps.Copy(change, step.Fields)
+			}
+			if step.Do == "give" && trigger.StaysForOthers {
+				return errors.New("what stays for others cannot give anything besides, because it can be picked up again and again")
+			}
 		}
 		// Otherwise somebody could take as many as they like, and pass them on.
+		vanishes := change["is_quest_item"] == true || change["vanishes_when_dropped"] == true
 		if isLast := index == len(trigger.Cases)-1; trigger.StaysForOthers && (!vanishes && !one.Prevents || isLast && len(one.If) > 0) {
 			return errors.New("what stays for others has to vanish when it is dropped, in every case, and the last case has to hold always")
 		}
@@ -188,6 +197,9 @@ func (book *Book) checkCondition(condition *Condition, when When) error {
 		return fmt.Errorf("%q is no direction", condition.Direction)
 	case need == aUse && (!slices.Contains(Layers, condition.Layer) || condition.Named == "" || condition.Tiles < 1 || condition.Tiles > MostTiles):
 		return fmt.Errorf("an item cannot be used on a thing %d tiles away in the layer %q", condition.Tiles, condition.Layer)
+	case condition.Check == "carries" && condition.Item == "" && condition.Named == "" || condition.Check == "knows_spell" && condition.Spell == "" ||
+		condition.Check == "gender" && condition.Gender != "male" && condition.Gender != "female":
+		return fmt.Errorf("the condition %q does not say of what", condition.Check)
 	case strings.HasPrefix(condition.Check, "part_") && condition.Part == "" || strings.HasPrefix(condition.Check, "quest_") && condition.Quest == "":
 		return fmt.Errorf("the condition %q names no quest", condition.Check)
 	}

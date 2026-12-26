@@ -936,7 +936,7 @@ one with it, mostly in turns:
 - **Picking up** starts something only where the world has put the thing. Dropped again, it is like any other.
 - **What stays for others** is counted for each player and pile, and is there again when the player comes back to the plane or logs in. So
   the count is not saved, a restart loses nothing, and no quest gets stuck. To keep anybody from collecting without end, the world has to let such
-  things vanish when they are dropped, or it does not load. What somebody else drops there never joins them.
+  things vanish when they are dropped, or it does not load. Money cannot stay for others, and such a trigger gives nothing besides. What somebody else drops there never joins them.
 - **Nobody is told** where places are that start something, nor the name of a trigger. If nothing comes of using an item, the answer is the same for every reason.
 - **Where new characters begin** is a setting, `-start`, and stays Brynknot until W8. It is known while the world loads, because whatever nobody can get to
   counts as a hidden room, and until then that is the whole island. A new character also wakes up there until a talk or a priest

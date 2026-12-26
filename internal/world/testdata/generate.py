@@ -615,7 +615,12 @@ TRIGGERS = {
         {"if": [{"check": "faces", "direction": "north"}], "steps": [tell("It is colder here.")]}]},
     "secret_pit": {"when": "reach", "cases": [
         {"if": [{"check": "carries", "item": "idol"}], "steps": [
-            {"do": "send_to", "plane": "hall", "layer": 0, "x": CX * SIZE + 4, "y": CY * SIZE + 4, "sets_safe_place": True}, tell("You fall.")]}]},
+            {"do": "send_to", "plane": "hall", "layer": 0, "x": CX * SIZE + 4, "y": CY * SIZE + 4, "sets_safe_place": True}, tell("You fall.")]},
+        {"if": [{"check": "carries", "item": "token"}], "steps": [
+            {"do": "send_to", "plane": "overworld", "layer": 0, "x": CX * SIZE + 20, "y": CY * SIZE + 19}, tell("You slip.")]}]},
+    "secret_echo": {"when": "reach", "cases": [{"steps": [tell("It echoes.")]}]},
+    "secret_ring": {"when": "use_item", "item": "bond", "cases": [
+        {"if": [{"check": "used_on", "layer": "wall", "named": "old well", "tiles": 3}], "steps": [tell("It hums.")]}, {"steps": [tell("It rings.")]}]},
     "secret_fill": {"when": "use_item", "item": "bucket", "cases": [
         {"if": [{"check": "used_on", "layer": "wall", "named": "old well", "tiles": 1}], "prevents": True, "steps": [
             {"do": "take", "item": "bucket", "count": 1}, {"do": "give", "item": "full_bucket", "count": 1}, tell("You fill the bucket.")]},
@@ -643,6 +648,8 @@ STARTING = [
     *(lies(33, y, "secret_place", [starts("trigger", "secret_well")]) for y in (1652, 1653)),
     lies(38, 1652, "secret_place", [starts("trigger", "secret_draught")]),
     lies(40, 1652, "secret_place", [starts("trigger", "secret_pit")]),
+    lies(52, 1651, "secret_place", [starts("trigger", "secret_echo")]),  # where the pad of the hall leads
+    lies(48, 1641, "well"), lies(47, 1641, "wall"), lies(48, 1640, "wall"),  # behind a corner
     lies(35, 1653, "cress", [starts("pickup", "secret_cress")], count=3),
     lies(36, 1653, "cress", [starts("pickup", "secret_cress")], count=3),
     lies(36, 1653, "apple"),
@@ -728,6 +735,7 @@ def main():
         TALKS.update({name: ITEM | {"is_invisible": False} | values for name, values in TRIGGERED.items()})
         QUESTS["chores"] = CHORES
         LYING[0] += STARTING
+        LYING[-1].append(lies(63, 1657, "well"))  # in the hidden room, and in sight from beside the tree
     shooting = "shots" in sys.argv[2:]
     if shooting:
         TALKS.update({name: ITEM | {"is_invisible": False} | values for name, values in SHOTS.items()})

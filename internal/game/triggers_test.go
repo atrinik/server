@@ -11,6 +11,7 @@ import (
 	saved "github.com/atrinik/server/internal/character"
 	"github.com/atrinik/server/internal/items"
 	"github.com/atrinik/server/internal/session"
+	"github.com/atrinik/server/internal/story"
 	"github.com/atrinik/server/internal/world"
 	"github.com/seraphinastudios/tilewright-world/go/twpiece"
 )
@@ -419,4 +420,91 @@ func TestWhereNewCharactersBegin(t *testing.T) {
 	if lost := enter(3, &saved.State{Self: &saved.Self{At: saved.Place{Plane: "gone"}}}); lost.plane != start.Plane {
 		t.Errorf("%+v", lost.position())
 	}
+}
+
+// Somebody whom an exit takes to a place gets there on foot. Whoever is sent
+// there does not.
+func TestComingToAPlace(t *testing.T) {
+	t.Parallel()
+	hero := talkWith(t, newYard(t), 1, place{"hall", 0, 35.8, 1637.5}, nil)
+	if said := hero.go_(127, 0, 8); !strings.HasPrefix(said, "It echoes.") || hero.me().plane != "overworld" {
+		t.Error(said, hero.me().position())
+	}
+	hero = talkWith(t, newYard(t), 1, spot(39.5, 1652.5), choring("", saved.Item{Definition: "token"}))
+	said := ""
+	for range 9 {
+		if said += hero.go_(127, 0, 1); hero.me().at.X > 45*unit {
+			break
+		}
+	}
+	if x, _ := hero.me().position().Tile(); said != "You slip." || x != 52 {
+		t.Error(said, hero.me().position())
+	}
+}
+
+// A well behind a corner is no well. Nothing says that it is there.
+func TestThingsOutOfSight(t *testing.T) {
+	t.Parallel()
+	hero := talkWith(t, newYard(t), 1, spot(47.5, 1640.5), choring("", saved.Item{Definition: "bucket"}))
+	bucket := carriedOne(hero.carried, "bucket").ID
+	hero.must(Request{Act: UseItem, Item: bucket})
+	hero.tells("There is no water here.")
+	if refusal := hero.ask(Request{Act: UseItem, Item: bucket, OnTile: true, Arrival: hero.me().view.arrival, Tile: Tile{X: 48, Y: 1641}}); refusal != items.OutOfReach {
+		t.Error(refusal)
+	}
+}
+
+// One in a hidden room is one only for whoever has found the room, also if it is
+// in sight from outside.
+func TestThingsInHiddenRooms(t *testing.T) {
+	t.Parallel()
+	for hasFound, text := range map[bool]string{false: "It rings.", true: "It hums."} {
+		game := newYard(t)
+		hero := talkWith(t, game, 1, place{"overworld", -1, 61.8, 1660.6}, choring("", saved.Item{Definition: "bond"}))
+		if room, isHidden := game.options.World.Room(saved.Tile{Plane: "overworld", Level: -1, X: 64, Y: 1657}); !isHidden || len(hero.me().found) > 0 {
+			t.Fatal("the room of the test is not as it should be")
+		} else if hasFound {
+			hero.me().found = append(hero.me().found, room)
+		}
+		hero.must(Request{Act: UseItem, Item: carriedOne(hero.carried, "bond").ID})
+		hero.tells(text)
+	}
+}
+
+// If something has come of it, an item without a usual way is not refused.
+func TestUsingAnItemWithoutAnotherUse(t *testing.T) {
+	t.Parallel()
+	hero := talkWith(t, newYard(t), 1, spot(39.5, 1651.5), choring("", saved.Item{Definition: "bond"}))
+	hero.must(Request{Act: UseItem, Item: carriedOne(hero.carried, "bond").ID})
+	hero.tells("It rings.")
+	hero.must(Request{Act: UseItem, Item: carriedOne(hero.carried, "bond").ID, OnThing: hero.me_})
+	hero.tells("It rings.")
+}
+
+func TestTakingAllWithTriggers(t *testing.T) {
+	t.Parallel()
+	// What prevented one thing does not hide why another one stays.
+	hero := talkWith(t, newYard(t), 1, spot(36.5, 1652.5), choring("", saved.Item{Definition: "stone_block", Count: 5000}))
+	heap := hero.at(36, 1653).ID
+	hero.must(Request{Act: Open, Thing: heap})
+	if refusal := hero.ask(Request{Act: TakeAll, Thing: heap}); refusal != items.TooHeavy {
+		t.Error(refusal)
+	}
+	hero.tells("You do not need any cress.")
+	// Whoever is sent away takes nothing more from there.
+	game := newYard(t)
+	for _, pile := range game.piles.heaps {
+		for index := range pile.stacks {
+			if stack := &pile.stacks[index]; pile.tile.X == 36 && stack.trigger != nil {
+				stack.trigger = &story.Trigger{When: story.PickUp, Cases: []story.Case{{Steps: []story.Step{{Do: "send_to", Plane: "overworld", X: 45, Y: 1651}}}}}
+				pile.stays = false
+			}
+		}
+	}
+	hero = talkWith(t, game, 1, spot(36.5, 1652.5), nil)
+	hero.takeAll(36)
+	if x, _ := hero.me().position().Tile(); x != 45 {
+		t.Error(hero.me().position())
+	}
+	hero.expect(hero.carried, "3 cress")
 }

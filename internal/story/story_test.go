@@ -437,6 +437,9 @@ func TestMistakesInTriggers(t *testing.T) {
 		does("reach", `{"do": "start_part", "quest": "q", "part": "c"}`), does("reach", `{"do": "start_part", "quest": "q"}`), does("reach", `{"do": "teach", "spell": "none"}`),
 		does("reach", `{"do": "give", "item": "alarm"}`),
 		`{"when": "pick_up", "stays_for_others": true, "cases": [{"steps": []}]}`,
+		`{"when": "pick_up", "stays_for_others": true, "cases": [{"prevents": true, "steps": [{"do": "give", "item": "apple"}]}]}`,
+		`{"when": "pick_up", "stays_for_others": true, "cases": [{"steps": [{"do": "change_item", "fields": {"is_quest_item": true}}, {"do": "change_item", "fields": {"is_quest_item": false}}]}]}`,
+		reach(`"if": [{"check": "carries"}]`), reach(`"if": [{"check": "gender", "gender": "mael"}]`), reach(`"if": [{"check": "knows_spell"}]`),
 		`{"when": "pick_up", "stays_for_others": true, "cases": [{"if": [{"check": "quest_begun", "quest": "q"}], "prevents": true, "steps": []}]}`,
 	} {
 		if _, _, err := aTrigger(t, trigger); err == nil {
@@ -450,5 +453,20 @@ func TestMistakesInTriggers(t *testing.T) {
 	book.Triggers["y"] = trigger
 	if err := book.Check(); err == nil {
 		t.Error("two triggers for one item")
+	}
+}
+
+// Items in conditions of triggers are looked up as well, so that a misspelled one
+// is found.
+func TestItemsOfTriggers(t *testing.T) {
+	t.Parallel()
+	book, _, err := aTrigger(t, `{"when": "use_item", "item": "sword", "cases": [{"if": [{"check": "carries", "item": "lamp"}], "steps": [{"do": "give", "item": "letter"}]}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]bool{}
+	book.Items(func(definition string, _ bool) { found[definition] = true })
+	if !found["sword"] || !found["lamp"] || !found["letter"] {
+		t.Error(found)
 	}
 }

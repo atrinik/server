@@ -225,6 +225,13 @@ func (book *Book) Items(visit func(definition string, isInside bool)) {
 		if trigger.Item != "" {
 			visit(trigger.Item, false)
 		}
+		for _, one := range trigger.Cases {
+			for _, condition := range one.If {
+				if condition.Item != "" {
+					visit(condition.Item, false)
+				}
+			}
+		}
 	}
 	var look func(holds []Holds)
 	look = func(holds []Holds) {

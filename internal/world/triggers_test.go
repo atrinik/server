@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/atrinik/server/internal/character"
 	"github.com/atrinik/server/internal/story"
 	"github.com/seraphinastudios/tilewright-world/go/twpack"
 	"github.com/seraphinastudios/tilewright-world/go/twpiece"
@@ -20,7 +21,7 @@ func TestTriggers(t *testing.T) {
 	for _, one := range []struct {
 		x, y int64
 		name string
-	}{{33, 1652, "secret_well"}, {33, 1653, "secret_well"}, {38, 1652, "secret_draught"}, {40, 1652, "secret_pit"}, {34, 1652, ""}, {35, 1653, ""}, {1 << 40, 1, ""}} {
+	}{{33, 1652, "secret_well"}, {33, 1653, "secret_well"}, {38, 1652, "secret_draught"}, {40, 1652, "secret_pit"}, {52, 1651, "secret_echo"}, {34, 1652, ""}, {35, 1653, ""}, {1 << 40, 1, ""}} {
 		triggers := level.Reached(one.x, one.y)
 		if one.name == "" && len(triggers) != 0 || one.name != "" && (len(triggers) != 1 || triggers[0] != world.Stories().Triggers[one.name]) {
 			t.Errorf("%+v: %v", one, triggers)
@@ -29,8 +30,8 @@ func TestTriggers(t *testing.T) {
 	if len(world.Level("overworld", -1).Reached(33, 1652)) != 0 || len(world.Level("nowhere", 0).Reached(33, 1652)) != 0 {
 		t.Error("triggers in the wrong place")
 	}
-	if !world.IsThere("wall", "old well", "overworld", 0, 33, 1650) || world.IsThere("wall", "old well", "overworld", 0, 34, 1650) ||
-		world.IsThere("floor", "old well", "overworld", 0, 33, 1650) || world.IsThere("wall", "old well", "overworld", 1, 33, 1650) {
+	if !world.IsThere("wall", "old well", "overworld", 0, 33, 1650, nil) || world.IsThere("wall", "old well", "overworld", 0, 34, 1650, nil) ||
+		world.IsThere("floor", "old well", "overworld", 0, 33, 1650, nil) || world.IsThere("wall", "old well", "overworld", 1, 33, 1650, nil) {
 		t.Error("the well is elsewhere")
 	}
 	var found []string
@@ -47,11 +48,16 @@ func TestTriggers(t *testing.T) {
 // Mistakes are found when the world loads.
 func TestMistakesInPlaces(t *testing.T) {
 	t.Parallel()
-	misspelled := &World{marks: map[mark]map[twpiece.Tile]bool{{"wall", "old wel"}: {}}}
+	misspelled := &World{marks: map[mark]map[twpiece.Tile][]int{{"wall", "old wel"}: {}}}
 	if misspelled.checkMarks() == nil {
 		t.Error("an item is used on nothing")
 	}
 	book := &story.Book{Triggers: map[string]*story.Trigger{"r": {When: story.Reach}, "p": {When: story.PickUp}, "u": {When: story.UseItem}}}
+	places, err := Load(t.Context(), "testdata/triggers.twpack")
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog := places.Items()
 	surveyor := &surveyor{world: &World{stories: book}, strings: map[uint32]string{0: "plain"}, definitions: map[string]*definition{"plain": {fields: fields{}}}}
 	event := func(name string) twpack.Object {
 		id := uint32(name[0])
@@ -68,13 +74,38 @@ func TestMistakesInPlaces(t *testing.T) {
 		{"nothing", nil, 0, true}, {"a place", []twpack.Object{event("r")}, 0, true}, {"two on one tile", []twpack.Object{event("r"), event("r")}, 0, true},
 		{"an item", []twpack.Object{event("p")}, 1, true}, {"both", []twpack.Object{event("p"), event("r")}, 1, true}, {"a use", []twpack.Object{event("u")}, 0, true},
 		{"one that is missing", []twpack.Object{event("x")}, 0, false}, {"no item", []twpack.Object{event("p")}, 0, false},
+		{"money", []twpack.Object{event("p")}, 1, false},
 		{"twice", []twpack.Object{event("p"), event("p")}, 1, false},
 		{"inside of something", []twpack.Object{{Inventory: []twpack.Object{event("r")}}}, 0, false},
 		{"a use inside of something", []twpack.Object{{Inventory: []twpack.Object{event("u")}}}, 0, true},
 	} {
-		if err := surveyor.addTriggers(&area{}, &twpack.Object{Inventory: test.inside}, make([]Loose, test.loose)); (err == nil) != test.isRight {
+		loose := make([]Loose, test.loose)
+		for index := range loose {
+			loose[index].Item = catalog.Item("apple", nil)
+			if test.what == "money" {
+				loose[index].Item = catalog.Money()
+			}
+		}
+		if err := surveyor.addTriggers(&area{}, &twpack.Object{Inventory: test.inside}, loose); (err == nil) != test.isRight {
 			t.Errorf("%s: %v", test.what, err)
 		}
+	}
+}
+
+// A well in a hidden room is there only for whoever has found the room, although
+// its tile belongs to none.
+func TestMarksInHiddenRooms(t *testing.T) {
+	t.Parallel()
+	world, err := Load(t.Context(), "testdata/triggers.twpack")
+	if err != nil {
+		t.Fatal(err)
+	}
+	room, isHidden := world.Room(character.Tile{Plane: "overworld", Level: -1, X: 64, Y: 1657})
+	if !isHidden || !world.IsKnown("overworld", -1, 63, 1657, nil) {
+		t.Fatal("the room of the test is not as it should be")
+	}
+	if world.IsThere("wall", "old well", "overworld", -1, 63, 1657, nil) || !world.IsThere("wall", "old well", "overworld", -1, 63, 1657, []int{room}) {
+		t.Error("the well is shown to the wrong players")
 	}
 }
 

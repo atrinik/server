@@ -109,8 +109,9 @@ type World struct {
 	poison  Look
 	stories *story.Book
 	trades  map[string]*trade.Trade
-	// marks has the tiles of all things that an item can be used on.
-	marks map[mark]map[twpiece.Tile]bool
+	// marks has the tiles of all things that an item can be used on, each with
+	// the hidden rooms that show it, or ordinary.
+	marks map[mark]map[twpiece.Tile][]int
 	// beginning is where new characters begin.
 	beginning Position
 }
@@ -219,6 +220,9 @@ func arrange(ctx context.Context, pack *twpack.Pack, rules *twpiece.Rules, cut *
 		return nil, err
 	}
 	if err := world.checkMarks(); err != nil {
+		return nil, err
+	}
+	if err := world.addShownMarks(); err != nil {
 		return nil, err
 	}
 	if err := world.stories.Moves(world.checkMove); err != nil {

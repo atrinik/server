@@ -285,7 +285,7 @@ type definition struct {
 	verdict verdict
 	// marked are the tiles of all things with this layer and name, if an item can
 	// be used on them.
-	marked map[twpiece.Tile]bool
+	marked map[twpiece.Tile][]int
 }
 
 // verdict is what an object means for walking.
