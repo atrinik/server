@@ -364,6 +364,9 @@ func TestUsing(t *testing.T) {
 	if text, refusal := use(bearer.add("book", 1)); text != "Once." || refusal != None {
 		t.Fatal(text, refusal)
 	}
+	if potion, book := bearer.Find(bearer.add("potion", 1)), bearer.Find(bearer.add("book", 1)); potion.HasUse(false) || !book.HasUse(false) || book.HasUse(true) {
+		t.Fatal("a potion without a spell has no use, and a book has one")
+	}
 	for _, name := range []string{"empty book", "potion", "stone"} {
 		if _, refusal := use(bearer.add(name, 1)); refusal != CannotUse {
 			t.Fatal(name, refusal)
