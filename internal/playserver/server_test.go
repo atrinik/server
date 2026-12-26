@@ -969,6 +969,8 @@ func isTimeout(err error) bool {
 	return errors.As(err, &timeout) && timeout.Timeout()
 }
 
+// TestTimes shows that both ways end when a time is over. When exactly is in
+// times_test.go, so nothing in here depends on how busy the computer is.
 func TestTimes(t *testing.T) { bothWays(t, testTimes) }
 
 func testTimes(t *testing.T, way string) {
@@ -978,46 +980,24 @@ func testTimes(t *testing.T, way string) {
 	})
 	t.Run("no login", func(t *testing.T) {
 		t.Parallel()
-		harness := start(t, func(limits *Limits) { limits.Login = time.Second }).over(way)
-		browser, player := harness.greeted(), harness.greeted()
-		player.login("one")
-		browser.goodbye(playv1alpha1.Goodbye_REASON_LOGIN_TIMEOUT)
-		player.send(received()) // Who is logged in stays.
+		start(t, func(limits *Limits) { limits.Login = time.Second }).over(way).greeted().goodbye(playv1alpha1.Goodbye_REASON_LOGIN_TIMEOUT)
 	})
 	t.Run("silence", func(t *testing.T) {
 		t.Parallel()
 		harness := start(t, func(limits *Limits) { limits.Silence, limits.AliveEvery = time.Second, 200*time.Millisecond }).over(way)
-		quiet, answering := harness.greeted(), harness.greeted()
-		begun, checks := time.Now(), 0 // Before the last message, which can take a while on a busy computer.
-		quiet.login("one")
-		answering.login("two")
-		go func() {
-			for {
-				message, err := answering.read()
-				if err != nil {
-					return
-				}
-				data, _ := play.EncodeClient(alive(message.GetAliveCheck().GetNumber()), play.MinimumClientMessageBytes)
-				_ = answering.sendBytes(websocket.MessageBinary, data)
-			}
-		}()
+		quiet := harness.greeted()
 		for {
 			message, err := quiet.read()
-			if err != nil || time.Since(begun) > longTime {
+			if err != nil {
 				break
 			}
-			if message.GetAliveCheck() != nil {
-				checks++
+			if message.GetAliveCheck() == nil {
+				t.Fatalf("got %T", message.GetMessage())
 			}
 		}
-		if took := time.Since(begun); took < 900*time.Millisecond || took > 5*time.Second || checks < 3 {
-			t.Fatalf("ended after %v and %d checks", took, checks)
-		}
-		harness.waitFor("only the answering one is left", func() bool { _, connected, _ := harness.server.sessions.Count(); return connected == 1 })
-		time.Sleep(1200 * time.Millisecond)
-		if _, connected, _ := harness.server.sessions.Count(); connected != 1 {
-			t.Fatal("an answering connection ended")
-		}
+		harness.waitFor("silence is the reason", func() bool {
+			return harness.metric(`atrinik_connections_ended_total{reason="silence",way="`+way+`"}`) == 1
+		})
 	})
 }
 

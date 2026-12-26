@@ -254,28 +254,6 @@ func TestRefusedNamesCostTheAddressNothing(t *testing.T) {
 	browser.refused(playv1alpha1.LoginRefused_REASON_WRONG_NAME_OR_PASSWORD)
 }
 
-func TestTimesStartAtTheHello(t *testing.T) { bothWays(t, testTimesStartAtTheHello) }
-
-func testTimesStartAtTheHello(t *testing.T, way string) {
-	harness := start(t, func(limits *Limits) {
-		limits.Login, limits.Silence, limits.AliveEvery = 3*time.Second, time.Second, time.Second/4
-	}).over(way)
-	browser := harness.connect()
-	time.Sleep(2 * time.Second) // Longer than the silence that is allowed later.
-	browser.send(hello())
-	if browser.next().GetHello() == nil {
-		t.Fatal("no hello")
-	}
-	for until := time.Now().Add(2 * time.Second); time.Now().Before(until); { // More than 3 s in all.
-		check, err := browser.read()
-		if err != nil {
-			t.Fatal(err)
-		}
-		browser.send(alive(check.GetAliveCheck().GetNumber()))
-	}
-	browser.login("one")
-}
-
 // pipes is a listener without any buffers: a write waits for its reader.
 type pipes struct {
 	lines  chan net.Conn
