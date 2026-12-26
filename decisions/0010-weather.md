@@ -54,9 +54,9 @@ What Classic does is written down in the web client's `docs/wire/sky.md`. From t
 
 ### Other planes
 
-A calendar is a definition in the content, `calendar`, and each plane can name one. Without one a plane has that of the world. Such a definition has the length of a day, how many days a month and
-months a year have, their names, the temperature of each month, and optionally a fixed hour or a fixed month. So a plane can have eternal night, a day of ten minutes or no winter.
-All count from the same moment.
+A calendar is a definition in the content, `calendar`, and each plane can name one. Without one a plane has that of the world. Such a definition has the length of a day, how many
+months a year has, their names, the temperature of each month, and optionally a fixed hour or a fixed month. So a plane can have eternal night, a day of ten minutes or no winter.
+All count from the same moment, and a month always has 28 days.
 
 **The colours of a sky** belong to it as well, because a strange plane looks strange first by its light. The first ones are proposed in row E5 and shown to the owner. Candidates are
 Everlink, the Bone Cairn with its fog and the desert plane. Many planes in the data are only houses, mines and ships of the ordinary world. They keep its calendar.
@@ -104,7 +104,7 @@ rain or snow of at least 75, with a strong wind.
 6. **Lightning** strikes in storms with rain every 10 to 60 seconds, over a tile of the area under the open sky, never over ground of a hidden room. The server tells the tick to all in the area, so that everybody sees the same flash, and the tile only to pages that have been told of its piece. It harms nobody. The page leaves flashes out for whoever has chosen calm
    effects.
 
-**How it is told.** An area has a line through points for each of rain, snow, fog and wind. A point says: at this tick this strength. A line of its own for each, because fog and rain come and go independently. Between two points it goes straight, rounded down to whole numbers, and **after the last one it stays as it is**. So a page
+**How it is told.** An area has a line through points for each of rain, snow, fog and wind. A point says: at this tick this strength. A line of its own for each, because fog and rain come and go independently. The direction of the wind turns the shorter way round. Between two points it goes straight, rounded down to whole numbers, and **after the last one it stays as it is**. So a page
 that has only the point where the rain reached its strength shows steady rain and knows nothing of its end. The point where the fading begins and the one where it is over are told 2 minutes before the
 fading begins, so a page knows 4 minutes ahead at most, and only once an end is near. That is about what a player sees from the sky as well.
 
@@ -257,7 +257,7 @@ Three scrolls: of rain, of snow and of a clear sky. They are read like others, a
 | Message | What it says |
 | --- | --- |
 | `Calendar`, on entering a plane | How many ticks a day has and the tick of the last midnight, day, month and year, the names of month and season, the temperature of the months, a fixed hour or month if there is one, the colours of the sky if they are special |
-| `Weather`, for areas | For each area: its name as in the pieces, how much warmer or colder it is, the points of the line, and snow and wetness with the tick that they belong to. Later only new points. With `from`, a tick, the new points replace all from there on, which is needed when somebody calls weather |
+| `Weather`, for areas | For each area: its name as in the pieces, how much warmer or colder it is, the points of its four lines, and snow and wetness with the tick that they belong to. Later only new points. With `from`, a tick, the new points of a line replace all of that line from there on, which is needed when somebody calls weather |
 | `Lightning` | Tick and area of a flash, and its tile if the page knows the piece |
 | `WeatherCalled` | Who has called what |
 | `Own` | Two new fields: how cold, and the goal that it moves to |
@@ -269,7 +269,7 @@ Ticks begin at 0 with each start of the server. The last midnight and the beginn
 
 - Only areas in pieces that it has been told of. The area of a tile comes from its zone in the piece, so nothing is said about tiles that the page does not know. An area that exists only in a hidden room is told with that room.
 - A change is told **2 minutes before it begins**. Not how long a spell lasts, nor the next one. A page that is changed learns nothing that others cannot see.
-- Whoever comes later gets the last point before now, those after it, and snow and wetness as they are. It takes about 60 bytes for each area.
+- Whoever comes later gets for each line the last point before now and those after it, and snow and wetness as they are. It takes about 100 bytes for each area.
 
 **Older pages** see no weather. Everything else works for them: speed is told as always, and whoever is out of sight in fog is not told. They do not learn why. **Older servers** send no calendar, and the page stays at noon as today.
 **An older world** has no areas, and then the server has neither weather nor effects. So the effects cannot come before the content that says where they belong.
