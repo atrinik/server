@@ -79,40 +79,36 @@ type LookPart struct {
 	Colours []string `json:"colours"`
 }
 
+// WornLook is what an item looks like when it is worn. Its different colours, in
+// the order in which they first come, have the numbers 1 to 4. Takes has "dye" or
+// "metal" for each of them, or is nil if nothing can be dyed.
+type WornLook struct {
+	Parts []LookPart `json:"parts"`
+	Takes []string   `json:"takes"`
+}
+
 // Looks says what items look like when they are worn. It never changes.
 type Looks struct {
-	colours  map[string]Colour
-	pictures map[string][]LookPart
+	tints    map[string]Tint
+	pictures map[string]*look
 }
 
 // NewLooks checks what the pictures of items look like, and the colours by name.
-func NewLooks(colours map[string]Colour, pictures map[string][]LookPart) (*Looks, error) {
-	for name := range colours {
+func NewLooks(tints map[string]Tint, pictures map[string]WornLook) (*Looks, error) {
+	for name := range tints {
 		if !isFigureName(name) {
 			return nil, errors.New("a colour of worn items has a name that browsers cannot be told")
 		}
 	}
-	for _, parts := range pictures {
-		different := make(map[string]bool)
-		if len(parts) > mostPartsOfItem {
-			return nil, errors.New("an item that is worn has too many parts")
+	looks := &Looks{tints, make(map[string]*look, len(pictures))}
+	for picture, one := range pictures {
+		made, err := newLook(one, tints)
+		if err != nil {
+			return nil, err
 		}
-		for _, part := range parts {
-			if !isFigureName(part.Name) || len(part.Colours) > mostDyes {
-				return nil, errors.New("a part of worn items has a name or colours that browsers cannot be told")
-			}
-			for _, name := range part.Colours {
-				if _, isKnown := colours[name]; !isKnown && name != "" {
-					return nil, errors.New("a part of worn items has a colour that the world does not know")
-				}
-				different[name] = true
-			}
-		}
-		if len(different) > mostDyes {
-			return nil, errors.New("an item that is worn has too many colours")
-		}
+		looks.pictures[picture] = made
 	}
-	return &Looks{colours, pictures}, nil
+	return looks, nil
 }
 
 func isFigureName(name string) bool {
@@ -182,35 +178,45 @@ func (looks *Looks) parts(stack *Stack) []Part {
 // partsOf shows an item by the picture that its owner sees.
 func (looks *Looks) partsOf(stack *Stack) []Part {
 	glow, view := stack.glow(), stack.View()
-	picture := view.Image
-	if name, number, found := cutLast(picture, "."); found && number != "" && strings.Trim(number, "0123456789") == "" {
-		picture = name
-	}
-	shown := looks.pictures[picture]
-	if len(shown) == 0 {
+	known := looks.look(&view)
+	if known == nil {
 		if glow == NoGlow {
 			return nil
 		}
 		return []Part{{Glow: glow}}
 	}
-	parts := make([]Part, 0, mostPartsOfItem)
-	var different []string // in the order in which the dyes count them
-	for _, part := range shown {
-		one := Part{Glow: glow, Name: part.Name, Count: uint8(len(part.Colours))}
-		for index, name := range part.Colours {
-			number := slices.Index(different, name)
-			if number < 0 {
-				number, different = len(different), append(different, name)
-			}
-			colour, isDyed := looks.colours[view.Dyes[number]]
-			if !isDyed {
-				colour = looks.colours[name]
-			}
-			one.Colours[index] = colour
-		}
+	parts := make([]Part, 0, len(known.parts))
+	for index := range known.parts {
+		one := looks.colour(&known.parts[index], &view)
+		one.Glow = glow
 		parts = append(parts, one)
 	}
 	return parts
+}
+
+// look returns nil if there is no picture of the item when it is worn.
+func (looks *Looks) look(view *View) *look {
+	picture := view.Image
+	if name, number, found := cutLast(picture, "."); found && number != "" && strings.Trim(number, "0123456789") == "" {
+		picture = name
+	}
+	if known := looks.pictures[picture]; known != nil && len(known.parts) > 0 {
+		return known
+	}
+	return nil
+}
+
+// colour gives a part the colours of the dyes, or else its own.
+func (looks *Looks) colour(part *lookPart, view *View) Part {
+	one := Part{Name: part.name, Count: uint8(len(part.colours))}
+	for index, name := range part.colours {
+		tint, isDyed := looks.tints[view.Dyes[part.numbers[index]]]
+		if !isDyed {
+			tint = looks.tints[name]
+		}
+		one.Colours[index] = tint.Colour
+	}
+	return one
 }
 
 func cutLast(text, separator string) (before, after string, found bool) {

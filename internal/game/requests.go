@@ -43,6 +43,7 @@ const (
 	Sell     // Count of Item to Thing for Price each
 	EndTrade // whatever is open
 	Rest     // sit Down after LastStep, or stand up
+	Dye      // the colour with the number Colour of one of Item, with Pot
 )
 
 // Request is something that a player wants to do. All numbers are those of the
@@ -77,6 +78,10 @@ type Request struct {
 	Offer uint32
 	Price int64
 	Down  bool
+	// Pot is the number of a pot of dye. Count is then the size of the stack of
+	// Item, as the player has seen it.
+	Pot    uint32
+	Colour int64
 	// LastStep is the last one that was made before the request.
 	LastStep uint32
 }
@@ -88,6 +93,11 @@ type Answer struct {
 	// Details are for Examine, about Item.
 	Item    uint32
 	Details *items.Details
+	// Look is what others would see of it, if the page can show that.
+	Look *items.Shown
+	// Dyed is the number of the item that Dye has coloured, by key.
+	Dyed uint32
+	key  uint64
 	// Title and Text are what the player reads.
 	Title, Text string
 }
@@ -151,9 +161,11 @@ type holding struct {
 	last uint32 // the highest number of an item
 	// seesDyes: the page can show what an item is dyed with.
 	seesDyes bool
-	carried  *items.Carried
-	stacks   []told
-	load     items.Load
+	// looks is for pages that can dye items, or else nil.
+	looks   *items.Looks
+	carried *items.Carried
+	stacks  []told
+	load    items.Load
 	// speeches is how many there were, and journal what is known of quests.
 	speeches uint32
 	// offers is how many offers in trade windows there were.
@@ -347,12 +359,18 @@ func (game *Game) do(character *character, request *Request, answer *Answer) ite
 			details.Copper = stack.Count
 		}
 		answer.Item, answer.Details = request.Item, &details
+		answer.Look = character.holding.looks.Show(stack)
 		return items.None
 	}
 
 	var refusal items.Refusal
 	after := carried
 	switch request.Act {
+	case Dye:
+		after, answer.key, refusal = carried.Dye(keys, character.holding.looks, itemOf(character.holding.stacks, request.Pot), key, request.Colour, request.Count)
+		if refusal == items.None {
+			game.countDyes(false, 1)
+		}
 	case Wear:
 		after, refusal = carried.Wear(keys, key, request.Slot, character.fighter.level)
 	case TakeOff:
@@ -580,7 +598,11 @@ func (holding *holding) sees(view items.View) items.View {
 	if !holding.seesDyes {
 		view.Dyes = items.View{}.Dyes
 	}
-	return view
+	if holding.looks == nil {
+		view.Pot = items.Pot{}
+		return view
+	}
+	return holding.looks.Paint(view)
 }
 
 // compare says what is new, different or gone since a player was told.
@@ -645,6 +667,12 @@ func (game *Game) tellItems(character *character, update *Update) {
 		// The fuel of a lamp, for example, changes without a word.
 		if inventory.IsStart || len(inventory.Items)+len(inventory.Gone)+len(inventory.Groups) > 0 || inventory.Money != nil || inventory.Load != nil {
 			update.Inventory = inventory
+		}
+	}
+	if answer := update.Answer; answer != nil && answer.key != 0 {
+		// It has no number any more if the character has lost it in the same tick.
+		if index := slices.IndexFunc(holding.stacks, func(one told) bool { return one.stack.Key == answer.key }); index >= 0 {
+			answer.Dyed = holding.stacks[index].id
 		}
 	}
 	update.Closed, view.closed = view.closed, 0

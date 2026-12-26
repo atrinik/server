@@ -988,6 +988,7 @@ func testTimes(t *testing.T, way string) {
 		t.Parallel()
 		harness := start(t, func(limits *Limits) { limits.Silence, limits.AliveEvery = time.Second, 200*time.Millisecond }).over(way)
 		quiet, answering := harness.greeted(), harness.greeted()
+		begun, checks := time.Now(), 0 // Before the last message, which can take a while on a busy computer.
 		quiet.login("one")
 		answering.login("two")
 		go func() {
@@ -1000,7 +1001,6 @@ func testTimes(t *testing.T, way string) {
 				_ = answering.sendBytes(websocket.MessageBinary, data)
 			}
 		}()
-		begun, checks := time.Now(), 0
 		for {
 			message, err := quiet.read()
 			if err != nil || time.Since(begun) > longTime {

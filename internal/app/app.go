@@ -147,6 +147,15 @@ func (application *App) Fought(level int64, isWon bool) {
 	_ = application.metrics.AddCounter("atrinik_fights_total", 1, map[string]string{"result": result, "levels": levels})
 }
 
+// Dyed records items that were dyed or washed.
+func (application *App) Dyed(isWashed bool, count int64) {
+	what := "dyed"
+	if isWashed {
+		what = "washed"
+	}
+	_ = application.metrics.AddCounter("atrinik_dyeing_total", uint64(count), map[string]string{"what": what})
+}
+
 // Unknown records items that a character has and the world does not know.
 func (application *App) Unknown(count int) {
 	_ = application.metrics.AddCounter("atrinik_unknown_items_total", uint64(count), nil)

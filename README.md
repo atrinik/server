@@ -306,6 +306,19 @@ design](decisions/0007-play-one-area.md#fighting) says why they are so.
 - **Not there yet:** spell books, potions without a spell, all other spells, and weapons that blind, slow, drain or paralyze.
 - **`atrinik_fights_total`** counts the creatures and the players that have died, by level.
 
+### Dyes
+
+Whoever carries a pot of dye can colour what they carry or wear, anywhere, and others see it.
+[`internal/items/dye.go`](internal/items/dye.go) has the rules, and [ADR 0009](decisions/0009-dyes.md) the reasons.
+
+- **One pot colours one number of one item.** Both happen or neither does. Of a stack, one leaves it.
+- **The world says what takes dye and what takes a metal finish.** Items that are not identified take neither. In a world that does
+  not say it nothing can be dyed. One with a pot of an unknown dye does not load.
+- **Washing** is a service of traders for one item. It takes off all its dyes, also those that the world does not know.
+- **An offer can give several** with `gives`. Its stock counts offers, not pieces.
+- **`atrinik_dyeing_total`** counts pots that were used and items that were washed.
+- In the command line client, `examine ITEM` lists the colours of an item and `dye ITEM COLOUR POT` changes one.
+
 ### Talks and quests
 
 [`internal/story`](internal/story) has the rules: each condition and each effect of the
@@ -367,6 +380,7 @@ go run ./cmd/play-load -pack world.twpack -trades
 go run ./cmd/play-load -pack world.twpack -shots
 go run ./cmd/play-load -pack world.twpack -crowd -gear
 go run ./cmd/play-load -pack world.twpack -crowd -dress
+go run ./cmd/play-load -pack world.twpack -crowd -dyes
 go run ./cmd/play-load -pack world.twpack -crowd -gear -rests
 ```
 
@@ -375,7 +389,7 @@ and walk for a minute. It prints how long the ticks and the saves took, what eac
 memory was in use, and how many connections were lost. With `-crowd` all of them walk on a single
 spot, where everybody sees everybody. With `-items` everybody also takes or drops something twice a second, and with `-fights` everybody
 stands where creatures appear around the start, and attacks the nearest one. With `-talks` one in five stands beside somebody and talks without a pause, while the others walk. `-trades` does the same with traders, where they also buy and sell. With `-shots` everybody stands where creatures appear, and half of them shoot with bows and half cast magic bullet. With `-gear` everybody wears something everywhere and sees
-what the others wear, and with `-dress` everybody also puts something on or takes it off twice a second. Both need a world that says what items look like. With `-rests` everybody stands still, and sits down or stands up twice a second. `-start` names another tile where everybody begins, such as `overworld,0,-114,1843` at a lake with triggers around it. `-players`, `-time` and `-cpuprofile` change or explain the
+what the others wear, with `-dress` everybody also puts something on or takes it off twice a second, and with `-dyes` everybody dyes something instead. All need a world that says what items look like. With `-rests` everybody stands still, and sits down or stands up twice a second. `-start` names another tile where everybody begins, such as `overworld,0,-114,1843` at a lake with triggers around it. `-players`, `-time` and `-cpuprofile` change or explain the
 result, and `-state` names a folder on the disk that should be measured. Nothing else heavy should run meanwhile.
 
 `ATRINIK_TEST_PACK=world.twpack go test ./internal/game -run '^$' -bench Tick -benchtime 300x`

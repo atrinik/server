@@ -69,10 +69,13 @@ func playOne(ctx context.Context, settings settings, number int) error {
 	if settings.trades {
 		features = append(features, playv1alpha1.Feature_FEATURE_TRADE)
 	}
+	if settings.dyes {
+		features = append(features, playv1alpha1.Feature_FEATURE_DYES)
+	}
 	if settings.gear {
 		features = append(features, playv1alpha1.Feature_FEATURE_FIGURES)
 	}
-	hands := &hands{offers: make(map[uint32]*playv1alpha1.Offer), prices: make(map[uint32]uint64), isFighting: settings.fights, isDressing: settings.dress, isResting: settings.rests, worn: make(map[uint32]*playv1alpha1.Item), isShooting: settings.shots, casts: number%2 == 0, isTalking: settings.talksTo(number), people: make(map[uint32]bool), foes: make(map[uint32]*playv1alpha1.Position), random: rand.New(rand.NewPCG(4, uint64(number))), carried: make(map[uint32]bool), lying: make(map[uint32]bool), inside: make(map[uint32]bool)}
+	hands := &hands{offers: make(map[uint32]*playv1alpha1.Offer), prices: make(map[uint32]uint64), isFighting: settings.fights, isDressing: settings.dress, isDyeing: settings.dyes, pots: make(map[uint32]*playv1alpha1.Item), isResting: settings.rests, worn: make(map[uint32]*playv1alpha1.Item), isShooting: settings.shots, casts: number%2 == 0, isTalking: settings.talksTo(number), people: make(map[uint32]bool), foes: make(map[uint32]*playv1alpha1.Position), random: rand.New(rand.NewPCG(4, uint64(number))), carried: make(map[uint32]bool), lying: make(map[uint32]bool), inside: make(map[uint32]bool)}
 	group.Go(func() error {
 		if err := send(ctx, socket, &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Hello{Hello: &playv1alpha1.ClientHello{
 			Features: features}}}); err != nil {
@@ -106,7 +109,7 @@ func playOne(ctx context.Context, settings settings, number int) error {
 				if !hasArrived {
 					hasArrived = true
 					group.Go(func() error { return walk(ctx, socket, settings, number) })
-					if settings.items || settings.fights || hands.isTalking || settings.dress || settings.rests {
+					if settings.items || settings.fights || hands.isTalking || settings.dress || settings.dyes || settings.rests {
 						group.Go(func() error { return takeAndDrop(ctx, socket, hands) })
 					}
 				}
@@ -165,6 +168,8 @@ type hands struct {
 	isWaiting      bool
 	isFighting     bool
 	isDressing     bool
+	isDyeing       bool
+	pots           map[uint32]*playv1alpha1.Item
 	isResting      bool
 	worn           map[uint32]*playv1alpha1.Item // what can be, by its number
 	isShooting     bool
@@ -206,6 +211,9 @@ func (hands *hands) hear(message *playv1alpha1.ServerMessage) {
 			hands.carried[item.GetId()] = true
 			if item.GetFits() != 0 {
 				hands.worn[item.GetId()] = item
+			}
+			if item.GetDye() != nil {
+				hands.pots[item.GetId()] = item
 			}
 		}
 		for _, id := range kind.Inventory.GetGone() {
@@ -251,7 +259,7 @@ func (hands *hands) hear(message *playv1alpha1.ServerMessage) {
 		}
 	case *playv1alpha1.ServerMessage_Targeted:
 		hands.attacks = kind.Targeted.GetAttacks() && kind.Targeted.GetThing() != 0
-	case *playv1alpha1.ServerMessage_Done:
+	case *playv1alpha1.ServerMessage_Done, *playv1alpha1.ServerMessage_Dyed:
 		hands.isWaiting = false
 	case *playv1alpha1.ServerMessage_Refused:
 		hands.isWaiting = false
@@ -300,6 +308,19 @@ func (hands *hands) trade(request uint32) *playv1alpha1.ClientMessage {
 	return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Accept{Accept: &playv1alpha1.Accept{Request: request, Offer: offer.GetId(), Count: 1 + hands.random.Uint32N(3), Price: offer.GetPrice()}}}
 }
 
+// dye dyes something that is worn. Some of it takes only one of the two kinds of
+// pots, or has fewer colours, and then the server refuses it.
+func (hands *hands) dye(request uint32) *playv1alpha1.ClientMessage {
+	worn, pots := slices.Sorted(maps.Keys(hands.worn)), slices.Sorted(maps.Keys(hands.pots))
+	if len(worn) == 0 || len(pots) == 0 {
+		hands.isWaiting = false
+		return nil
+	}
+	item := worn[hands.random.IntN(len(worn))]
+	return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Dye{Dye: &playv1alpha1.Dye{Request: request, Pot: pots[hands.random.IntN(len(pots))],
+		Item: item, Number: 1 + hands.random.Uint32N(2), Count: hands.worn[item].GetCount()}}}
+}
+
 // next returns what to do now, or nil.
 func (hands *hands) next() *playv1alpha1.ClientMessage {
 	hands.mu.Lock()
@@ -321,6 +342,9 @@ func (hands *hands) next() *playv1alpha1.ClientMessage {
 	request := hands.request + 1 // 1 was for entering.
 	if hands.isResting {
 		return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Sit{Sit: &playv1alpha1.Sit{Request: request, Down: request%2 == 0}}}
+	}
+	if hands.isDyeing {
+		return hands.dye(request)
 	}
 	if hands.isDressing {
 		all := slices.Sorted(maps.Keys(hands.worn))

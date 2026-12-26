@@ -192,7 +192,7 @@ func (connection *connection) enter(id session.Character) (*ending, playv1alpha1
 		Fighter: look.Fighter, SeesItems: connection.hasItems, KnowsSpeed: connection.knowsSpeed, SeesFights: connection.seesFights,
 		SeesTalks: connection.seesTalks, IsMale: look.IsMale, IsFemale: look.IsFemale,
 		LastStep: connection.known.lastStep, Arrivals: connection.known.arrival, Things: connection.known.things, Items: connection.known.items,
-		SeesTrade: connection.seesTrade, SeesFigures: connection.seesFigures, SeesResting: connection.seesResting, Offers: connection.known.offers,
+		SeesTrade: connection.seesTrade, SeesFigures: connection.seesFigures, SeesDyes: connection.seesDyes, SeesResting: connection.seesResting, Offers: connection.known.offers,
 		Speeches: connection.known.speeches, Quests: connection.known.quests, QuestParts: connection.known.questParts,
 	}
 	for {

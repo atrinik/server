@@ -40,9 +40,11 @@ type Offer struct {
 	Price    int64          `json:"price"`
 	PerLevel int64          `json:"price_per_player_level"`
 	// FreeUpTo is the last level that pays nothing.
-	FreeUpTo int64             `json:"free_up_to_player_level"`
-	Costs    []Cost            `json:"costs"`
-	If       []story.Condition `json:"if"`
+	FreeUpTo int64  `json:"free_up_to_player_level"`
+	Costs    []Cost `json:"costs"`
+	// Gives is how many of the item one gets each time, 1 if it is not there.
+	Gives *int64            `json:"gives"`
+	If    []story.Condition `json:"if"`
 	amount
 }
 
@@ -84,10 +86,19 @@ const (
 	CureDisease     = "cure_disease"
 	CurePoison      = "cure_poison"
 	Feed            = "feed"
+	Wash            = "wash"
 )
 
 // IsForItem says that the player has to pick an item for it.
-func (service *Service) IsForItem() bool { return service.Kind == Identify && service.Items == "one" }
+func (service *Service) IsForItem() bool {
+	return (service.Kind == Identify || service.Kind == Wash) && service.Items == "one"
+}
+
+// Suits says that a service for an item does something for this one, as far as
+// its player can see.
+func (service *Service) Suits(stack *items.Stack) bool {
+	return !stack.IsUnusable() && (service.Kind == Wash && stack.IsDyed() || service.Kind == Identify && !stack.IsIdentified())
+}
 
 // Cost is an item that has to be paid.
 type Cost struct {
@@ -161,12 +172,17 @@ func (trade *Trade) Prepare(book *story.Book) error {
 			return fmt.Errorf("the offer %q is there twice, or has no name", offer.ID)
 		}
 		seen[offer.ID] = true
-		good := &Good{ID: offer.ID, If: offer.If, price: offer.Price, perLevel: offer.PerLevel, freeUpTo: offer.FreeUpTo}
+		good := &Good{ID: offer.ID, If: offer.If, Gives: 1, price: offer.Price, perLevel: offer.PerLevel, freeUpTo: offer.FreeUpTo}
 		if min(offer.Price, offer.PerLevel, offer.FreeUpTo) < 0 || max(offer.Price, offer.PerLevel, offer.FreeUpTo) > mostPerOne || !offer.isRight() || len(offer.Costs) > mostCosts {
 			return fmt.Errorf("the offer %q has a number out of range", offer.ID)
 		}
 		if err := book.CheckConditions(offer.If); err != nil {
 			return fmt.Errorf("the offer %q: %w", offer.ID, err)
+		}
+		if offer.Gives != nil {
+			if good.Gives = *offer.Gives; good.Gives < 1 || good.Gives > items.MostCount || offer.Item == "" {
+				return fmt.Errorf("the offer %q gives a number that nobody can get", offer.ID)
+			}
 		}
 		gets := 0
 		if offer.Item != "" {
@@ -190,6 +206,9 @@ func (trade *Trade) Prepare(book *story.Book) error {
 			}
 			service.Name, service.Text = items.Short(service.Name), items.Cut(service.Text, items.MostTextBytes)
 			good.Service = &service
+			if service.Kind == Wash && !service.IsForItem() {
+				return fmt.Errorf("the offer %q washes no item", offer.ID)
+			}
 			if service.IsForItem() && len(offer.Costs) > 0 {
 				return fmt.Errorf("the offer %q is for an item and costs items too", offer.ID)
 			}
@@ -269,9 +288,11 @@ type Good struct {
 	Item    *items.Item
 	Spell   *items.Spell
 	Service *Service
+	// Gives is how many of Item one gets for each that is paid.
+	Gives int64
 	// If says who is offered it.
 	If []story.Condition
-	// Costs is what one costs beside its price.
+	// Costs is what it costs beside its price.
 	Costs           []items.Stack
 	IsLimited       bool
 	Left            int64
@@ -340,7 +361,7 @@ func (stock *Stock) Refill(catalog *items.Catalog, random *rand.Rand) {
 				if worth == 0 || !item.CanBeOwned() || len(stock.Goods) >= mostGoods {
 					continue // Cursed, for example.
 				}
-				made := &Good{Item: item, price: worth, IsLimited: one.IsWhatWasMade || one.isLimited(), Left: found.Count}
+				made := &Good{Item: item, Gives: 1, price: worth, IsLimited: one.IsWhatWasMade || one.isLimited(), Left: found.Count}
 				if !one.IsWhatWasMade {
 					made.Left = one.pick(random)
 				}
@@ -408,11 +429,15 @@ func (good *Good) Pay(carried *items.Carried, price, count int64) (*items.Carrie
 	return after, items.None
 }
 
-// Buy pays for so many items and takes them, or does nothing.
+// Buy takes the offer so many times, pays for it and takes the items, or does
+// nothing.
 func (good *Good) Buy(carried *items.Carried, keys *items.NewKeys, price, count int64) (*items.Carried, items.Refusal) {
+	if count > items.MostCount/good.Gives {
+		return carried, items.TooManyItems
+	}
 	after, refusal := good.Pay(carried, price, count)
 	if refusal == items.None {
-		after, refusal = after.Take(keys, good.Item, count)
+		after, refusal = after.Take(keys, good.Item, count*good.Gives)
 	}
 	if refusal != items.None {
 		return carried, refusal

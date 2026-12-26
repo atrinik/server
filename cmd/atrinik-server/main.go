@@ -417,7 +417,7 @@ func serve(ctx context.Context, arguments []string, stdout, stderr io.Writer) (f
 	play := settings.Play
 	var seed [16]byte
 	_, _ = rand.Read(seed[:]) // It never fails.
-	world := game.New(game.Options{World: places, Seed: [2]uint64{binary.LittleEndian.Uint64(seed[:8]), binary.LittleEndian.Uint64(seed[8:])}, Save: saver.Take, Unknown: runtime.Unknown, Fought: runtime.Fought, Ticked: runtime.Ticked, Panicked: func() {
+	world := game.New(game.Options{World: places, Seed: [2]uint64{binary.LittleEndian.Uint64(seed[:8]), binary.LittleEndian.Uint64(seed[8:])}, Save: saver.Take, Unknown: runtime.Unknown, Fought: runtime.Fought, Dyed: runtime.Dyed, Ticked: runtime.Ticked, Panicked: func() {
 		logger.Event(context.Background(), slog.LevelError, "simulation", "game.panic",
 			"a character left the world because of a mistake in the server", observability.String("diagnostic-id", observability.PanicPlace()))
 	}})

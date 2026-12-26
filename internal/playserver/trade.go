@@ -25,7 +25,8 @@ func tradeRequest(message *playv1alpha1.ClientMessage) *game.Request {
 	return nil
 }
 
-var serviceKinds = map[string]playv1alpha1.Service_Kind{trade.EndWeakness: playv1alpha1.Service_KIND_END_WEAKNESS, trade.Identify: playv1alpha1.Service_KIND_IDENTIFY}
+var serviceKinds = map[string]playv1alpha1.Service_Kind{trade.EndWeakness: playv1alpha1.Service_KIND_END_WEAKNESS, trade.Identify: playv1alpha1.Service_KIND_IDENTIFY,
+	trade.Wash: playv1alpha1.Service_KIND_WASH}
 
 var spellAims = map[string]playv1alpha1.Spell_Aim{items.AimLine: playv1alpha1.Spell_AIM_LINE, items.AimPlayer: playv1alpha1.Spell_AIM_PLAYER}
 

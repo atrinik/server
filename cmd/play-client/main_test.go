@@ -573,75 +573,121 @@ func TestFightARat(t *testing.T) {
 	}
 }
 
-// Two players see what the other one wears, and who puts something off.
-func TestTwoSeeEachOther(t *testing.T) {
-	t.Parallel()
+// console is somebody at the command line.
+type console struct {
+	*testing.T
+	input    *io.PipeWriter
+	output   *heard
+	finished chan error
+}
+
+func (one *console) say(line string) {
+	if _, err := io.WriteString(one.input, line+"\n"); err != nil {
+		one.Error(err)
+	}
+}
+
+// until asks for something again and again, until the newest answer has it.
+func (one *console) until(line, wanted, unwanted string) string {
+	one.Helper()
+	for deadline := time.Now().Add(time.Minute); ; {
+		before := len(one.output.String())
+		one.say(line)
+		time.Sleep(50 * time.Millisecond)
+		if told := one.output.String()[before:]; strings.Contains(told, wanted) && (unwanted == "" || !strings.Contains(told, unwanted)) {
+			return told
+		} else if time.Now().After(deadline) {
+			one.Fatalf("no %q in %s", wanted, told)
+		}
+	}
+}
+
+// number finds the number of something in the answer to a line.
+func (one *console) number(line, name string) string {
+	one.Helper()
+	return numberOf(one.T, one.until(line, ": "+name, ""), name)
+}
+
+// twoPlayers are Mira and Theo, in one place of a world.
+func twoPlayers(t *testing.T, pack string) (mira, theo *console, leave func()) {
+	t.Helper()
 	var log bytes.Buffer
-	address, store, stop := serveOnce(t, t.TempDir(), "looks", &log)
-	defer stop()
-	type console struct {
-		input    *io.PipeWriter
-		output   *heard
-		finished chan error
-	}
-	say := func(one console, line string) {
-		if _, err := io.WriteString(one.input, line+"\n"); err != nil {
-			t.Error(err)
-		}
-	}
-	// until asks for something again and again, until the newest answer has it.
-	until := func(one console, line, wanted, unwanted string) string {
-		t.Helper()
-		for deadline := time.Now().Add(time.Minute); ; {
-			before := len(one.output.String())
-			say(one, line)
-			time.Sleep(50 * time.Millisecond)
-			if told := one.output.String()[before:]; strings.Contains(told, wanted) && (unwanted == "" || !strings.Contains(told, unwanted)) {
-				return told
-			} else if time.Now().After(deadline) {
-				t.Fatalf("no %q in %s", wanted, told)
-			}
-		}
-	}
-	var both []console
+	address, store, stop := serveOnce(t, t.TempDir(), pack, &log)
+	var both []*console
 	for _, name := range []string{"mira", "theo"} {
 		if err := store.Add(t.Context(), name, "a long password"); err != nil {
 			t.Fatal(err)
 		}
 		reader, input := io.Pipe()
-		one := console{input, &heard{}, make(chan error, 1)}
+		one := &console{t, input, &heard{}, make(chan error, 1)}
 		go func() {
 			one.finished <- run([]string{"-server", "ws://" + address + playserver.Path, "-name", name}, reader, one.output, one.output)
 		}()
 		both = append(both, one)
-		say(one, "a long password")
-		say(one, "make 2 "+strings.ToUpper(name[:1])+name[1:])
-		say(one, "enter 1")
+		one.say("a long password")
+		one.say("make 2 " + strings.ToUpper(name[:1]) + name[1:])
+		one.say("enter 1")
 	}
-	mira, theo := both[0], both[1]
+	return both[0], both[1], func() {
+		t.Helper()
+		defer stop()
+		for _, one := range both {
+			one.say("quit")
+			if err := <-one.finished; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+// Two players see what the other one wears, and who puts something off.
+func TestTwoSeeEachOther(t *testing.T) {
+	t.Parallel()
+	mira, theo, leave := twoPlayers(t, "looks")
+	defer leave()
 	const wears, bare = "Mira\n    head: helmet #8a94a0\n", "Mira\n"
-	until(theo, "seen", wears, "")
-	until(mira, "seen", wears, "")
-	until(mira, "seen", "Theo\n    head: helmet #8a94a0\n", "")
+	theo.until("seen", wears, "")
+	mira.until("seen", wears, "")
+	mira.until("seen", "Theo\n    head: helmet #8a94a0\n", "")
 	helmet := ""
-	for _, line := range strings.Split(until(mira, "items", "helmet", ""), "\n") {
+	for _, line := range strings.Split(mira.until("items", "helmet", ""), "\n") {
 		if number, what, found := strings.Cut(strings.TrimSpace(line), ": "); found && strings.HasPrefix(what, "helmet") {
 			helmet = number
 		}
 	}
-	say(mira, "takeoff "+helmet)
-	until(theo, "seen", bare, wears)
-	say(mira, "sit")
-	until(theo, "seen", "Mira, sitting\n", "")
-	until(mira, "seen", "Mira, sitting\n", "")
-	say(mira, "stand")
-	until(theo, "seen", bare, "sitting")
-	for _, one := range both {
-		say(one, "quit")
-		if err := <-one.finished; err != nil {
-			t.Fatal(err)
-		}
+	mira.say("takeoff " + helmet)
+	theo.until("seen", bare, wears)
+	mira.say("sit")
+	theo.until("seen", "Mira, sitting\n", "")
+	mira.until("seen", "Mira, sitting\n", "")
+	mira.say("stand")
+	theo.until("seen", bare, "sitting")
+}
+
+// A cape and a pot of dye come out of a chest. The other one sees the new colour,
+// and the old one after it was washed.
+func TestDyeing(t *testing.T) {
+	t.Parallel()
+	mira, theo, leave := twoPlayers(t, "dyes")
+	defer leave()
+	mira.until("people", "dyer", "")
+	mira.say("go 36 1649")
+	mira.say("open " + mira.number("things", "chest"))
+	for _, name := range []string{"cape", "black pot"} {
+		mira.say("get " + mira.number("items", name))
 	}
+	cape := mira.number("items", "cape (")
+	mira.say("wear " + cape)
+	theo.until("seen", "cloak: cape #7a1f1c", "")
+	mira.until("examine "+cape, "colour 1 is #7a1f1c and takes dye", "")
+	mira.say("dye " + cape + " 1 " + mira.number("items", "black pot"))
+	theo.until("seen", "cloak: cape #000000", "")
+	mira.until("items", "colour 1 dyed black", "black pot")
+	mira.say("talk " + mira.number("people", "dyer"))
+	wash := mira.number("offers", "service: wash")
+	mira.say("buy " + wash + " 1 " + cape)
+	theo.until("seen", "cloak: cape #7a1f1c", "")
+	mira.until("items", "cape", "dyed")
 }
 
 // A talk, a quest and the journal, also after the server has started again.

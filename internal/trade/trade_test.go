@@ -63,6 +63,12 @@ func TestWrongTrades(t *testing.T) {
 		"no group":         `"buys": {"percent": 1, "groups": ["things"]}`,
 		"buys no item":     `"buys_items": [{"item": "axe", "price": 1}]`,
 		"free below 0":     `"offers": [{"id": "a", "item": "sword", "free_up_to_player_level": -1}]`,
+		"gives nothing":    `"offers": [{"id": "a", "item": "sword", "gives": 0}]`,
+		"gives less":       `"offers": [{"id": "a", "item": "sword", "gives": -1}]`,
+		"gives too many":   `"offers": [{"id": "a", "item": "sword", "gives": 1000000001}]`,
+		"gives spells":     `"offers": [{"id": "a", "spell": "bolt", "gives": 2}]`,
+		"washes nothing":   `"offers": [{"id": "a", "service": {"kind": "wash", "name": "wash"}}]`,
+		"washing for item": `"offers": [{"id": "a", "service": {"kind": "wash", "name": "wash", "items": "one"}, "costs": [{"item": "apple", "count": 1}]}]`,
 		"negative refill":  `"refills_every_seconds": -1`,
 	} {
 		text := `{"fields": {` + fields + `}}`
@@ -149,7 +155,7 @@ func TestAFullBag(t *testing.T) {
 	for number := range items.MostStacks {
 		carried = carried.Give(keys, book.Catalog.Item("apple", map[string]any{"name": fmt.Sprint("apple ", number)}), 1)
 	}
-	good := &Good{Item: book.Catalog.Item("sword", nil)}
+	good := &Good{Item: book.Catalog.Item("sword", nil), Gives: 1}
 	if after, refusal := good.Buy(carried, keys, 1000, 1); refusal != items.TooManyItems || after != carried {
 		t.Fatal(refusal)
 	}
@@ -166,7 +172,7 @@ func TestTooMuch(t *testing.T) {
 	book, keys := testBook(t), &items.NewKeys{}
 	carried := items.Bring(book.Catalog, nil, 0, 100)
 	carried = carried.WithMoney(items.MostMoney-1).Give(keys, book.Catalog.Item("apple", nil), 5)
-	good := &Good{Item: book.Catalog.Item("apple", nil)}
+	good := &Good{Item: book.Catalog.Item("apple", nil), Gives: 1}
 	if after, refusal := good.Buy(carried, keys, items.MostPrice, 65535); refusal != items.TooLittleMoney || after != carried {
 		t.Fatal(refusal)
 	}
