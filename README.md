@@ -275,7 +275,7 @@ them. [The design](decisions/0007-play-one-area.md#what-others-see) says why, an
 - **The world** has all of it in one definition of the type `item_looks`. In a world without it the feature is not offered.
 - **Figures of others** change at most once a second, and a player gets at most 8 of these a tick. Newcomers, items on the ground,
   figures and who sits down or stands up share 32 KiB in an update. For a connection that has fallen behind by 64 KiB only creatures, conditions and who sits still come at once.
-- **Dyes** are the fields `dye.1` to `dye.4` of an item, with the names of the world. Nothing makes them yet. A dyed item never pays for a barter.
+- **Dyes** are the fields `dye.1` to `dye.4` of an item, with the names of the world. [Dyeing](#dyes) sets them. A dyed item never pays for a barter.
 
 `ATRINIK_TEST_PACK=world.twpack go test ./internal/world -run FiguresSay -v` checks for every item of a world that its figure gives nothing away.
 
@@ -313,7 +313,8 @@ Whoever carries a pot of dye can colour what they carry or wear, anywhere, and o
 
 - **One pot colours one number of one item.** Both happen or neither does. Of a stack, one leaves it.
 - **The world says what takes dye and what takes a metal finish.** Items that are not identified take neither. In a world that does
-  not say it nothing can be dyed. One with a pot of an unknown dye does not load.
+  not say it nothing can be dyed. One whose definition of a pot has an
+  unknown dye does not load. A single item that gets one from an offer, a talk or a chest is an ordinary item instead.
 - **Washing** is a service of traders for one item. It takes off all its dyes, also those that the world does not know.
 - **An offer can give several** with `gives`. Its stock counts offers, not pieces.
 - **`atrinik_dyeing_total`** counts pots that were used and items that were washed.
