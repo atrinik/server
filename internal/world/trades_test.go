@@ -3,6 +3,7 @@ package world
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"maps"
 	"math/rand/v2"
 	"os"
@@ -15,6 +16,201 @@ import (
 	"github.com/atrinik/server/internal/story"
 	"github.com/atrinik/server/internal/trade"
 )
+
+// deal is what a trader gives for money and other things.
+type deal struct {
+	item  string
+	price float64 // for all it gives, in thousandths of a copper coin
+	gives int64
+	costs map[string]int64
+}
+
+// comesTo is what one of the item comes to if what is handed over comes to this.
+// It says false if that is not known of all of it.
+func (deal deal) comesTo(all map[string]float64) (float64, bool) {
+	sum := deal.price
+	for item, count := range deal.costs {
+		one, isKnown := all[item]
+		if !isKnown {
+			return 0, false
+		}
+		sum += one * float64(count)
+	}
+	return sum / float64(deal.gives), true
+}
+
+// worthHandedOver returns what one of each item comes to that is handed over in
+// a deal. The content counts in the same way:
+//   - It is free if it can be found, or if nobody offers it.
+//   - Otherwise it comes to as much as its cheapest offer, by the same rule.
+//   - If every offer of it needs one already, the first may come from a chest and
+//     comes to what somebody pays for it.
+//
+// It returns an error if deals make more and more out of each other.
+func worthHandedOver(deals []deal, isFound func(string) bool, bid func(string) float64) (map[string]float64, error) {
+	all, isOffered := make(map[string]float64), make(map[string]bool)
+	for _, deal := range deals {
+		isOffered[deal.item] = true
+	}
+	for _, deal := range deals {
+		for item := range deal.costs {
+			if isFound(item) || !isOffered[item] {
+				all[item] = 0
+			}
+		}
+	}
+	// Without such deals, each round finishes at least one item.
+	settle := func() error {
+		for range len(deals) + 1 {
+			changed := ""
+			for _, deal := range deals {
+				one, isKnown := deal.comesTo(all)
+				if before, has := all[deal.item]; isKnown && (!has || one < before-1e-6*max(before, 1)) {
+					all[deal.item], changed = one, deal.item
+				}
+			}
+			if changed == "" {
+				return nil
+			}
+		}
+		return errors.New("deals make more and more out of each other")
+	}
+	if err := settle(); err != nil {
+		return nil, err
+	}
+	first := make(map[string]float64)
+	for _, deal := range deals {
+		for item := range deal.costs {
+			if _, isKnown := all[item]; !isKnown {
+				first[item] = bid(item)
+			}
+		}
+	}
+	maps.Copy(all, first)
+	return all, settle()
+}
+
+func TestWorthHandedOver(t *testing.T) {
+	t.Parallel()
+	// The deals of a dyer, in copper. A woad flower can be found.
+	dyer := []deal{
+		{"woad", 20, 1, nil}, {"woad", 5, 1, map[string]int64{"woad flower": 3}}, {"weld", 20, 1, nil},
+		{"forest", 0, 2, map[string]int64{"woad": 1, "weld": 1}}, {"teal", 0, 2, map[string]int64{"woad": 1, "forest": 1}},
+	}
+	for name, check := range map[string]struct {
+		more []deal
+		want map[string]float64 // or nil if they make more and more
+	}{
+		"a dyer":                             {nil, map[string]float64{"woad flower": 0, "woad": 5, "weld": 20, "forest": 12.5, "teal": 8.75}},
+		"somebody sells the flower for less": {[]deal{{"woad flower", 1, 1, nil}}, map[string]float64{"woad flower": 0, "woad": 5}},
+		"there and back":                     {[]deal{{"woad", 0, 1, map[string]int64{"forest": 1}}}, map[string]float64{"woad": 5, "forest": 12.5}},
+		"three for two":                      {[]deal{{"woad", 0, 3, map[string]int64{"woad": 2}}}, nil},
+		"more in two steps":                  {[]deal{{"woad", 0, 3, map[string]int64{"forest": 1}}, {"weld", 0, 3, map[string]int64{"forest": 1}}}, nil},
+		"a lamp is filled":                   {[]deal{{"lamp", 2, 1, map[string]int64{"lamp": 1}}}, map[string]float64{"lamp": 7}},
+		"a lamp becomes two":                 {[]deal{{"lamp", 2, 2, map[string]int64{"lamp": 1}}}, nil},
+		"a lamp becomes two, but dearly":     {[]deal{{"lamp", 7, 2, map[string]int64{"lamp": 1}}}, map[string]float64{"lamp": 7}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			all, err := worthHandedOver(append(slices.Clone(dyer), check.more...), func(item string) bool { return item == "woad flower" }, func(string) float64 { return 7 })
+			if (err == nil) != (check.want != nil) {
+				t.Fatal(all, err)
+			}
+			for item, want := range check.want {
+				if all[item] != want {
+					t.Errorf("%s comes to %v instead of %v", item, all[item], want)
+				}
+			}
+		})
+	}
+}
+
+// dealsOf returns the offers of all traders that are always there, with what is handed
+// over for them.
+func dealsOf(stocks map[string]*trade.Stock) []deal {
+	var all []deal
+	for _, name := range slices.Sorted(maps.Keys(stocks)) {
+		for _, good := range stocks[name].Goods {
+			if good.Item != nil && good.ID != "" {
+				all = append(all, dealOf(good))
+			}
+		}
+	}
+	return all
+}
+
+func dealOf(good *trade.Good) deal {
+	one := deal{good.Item.Definition(), float64(good.Price(1)), good.Gives, make(map[string]int64)}
+	for _, cost := range good.Costs {
+		one.costs[cost.Item.Definition()] += cost.Count
+	}
+	return one
+}
+
+// profits are how somebody can earn money with an offer by taking it so many times
+// and selling what it gives.
+func profits(good *trade.Good, handedOver map[string]float64, stocks map[string]*trade.Stock) (all []string, best float64) {
+	one := dealOf(good)
+	one.price = 0
+	others, _ := one.comesTo(handedOver)
+	others *= float64(good.Gives)
+	price := good.Price(1)
+	// Also if the player has it identified, or its curse taken away, for nothing.
+	for _, item := range []*items.Item{good.Item, good.Item.Identified()} {
+		stack := &items.Stack{Item: item, Count: 1}
+		for _, buyer := range slices.Sorted(maps.Keys(stocks)) {
+			bid := stocks[buyer].Bid(stack)
+			for _, times := range []int64{1, 2, 3, 7, 49, 999, 1001, 65535} {
+				if times > items.MostCount/good.Gives {
+					continue
+				}
+				// What was handed over could have been had for this, but not for less.
+				pays := float64(items.ToPay(price, times)) + others*float64(times)/1000
+				if gets := items.ToGet(bid, times*good.Gives); float64(gets) > pays+1e-3 {
+					all = append(all, fmt.Sprintf("%d times %d of %s come to %.1f and bring %d from %s", times, good.Gives, item.Definition(), pays, gets, buyer))
+				}
+			}
+			best = max(best, float64(bid*good.Gives)/max(float64(price)+others, 1))
+		}
+	}
+	return all, best
+}
+
+// The dyer of the test world makes a red pot from three flowers and 5 copper, and
+// two black pots from a red one and a brass one, which nobody sells.
+func TestProfits(t *testing.T) {
+	t.Parallel()
+	world, err := Load(t.Context(), "testdata/dyes.twpack")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, check := range []struct {
+		item   string
+		pays   int64 // what somebody gives for one
+		richBy []string
+	}{
+		{"black_pot", 2, nil}, {"black_pot", 3, []string{"secret_mix"}},
+		{"red_pot", 5, nil}, {"red_pot", 6, []string{"secret_make"}}, {"red_pot", 21, []string{"secret_make", "secret_red"}},
+	} {
+		stocks := map[string]*trade.Stock{"buyer": {Trade: &trade.Trade{BuysItems: []trade.Wanted{{Item: check.item, Price: check.pays}}}}}
+		for name, one := range world.Trades() {
+			stocks[name] = one.NewStock(world.Stories().Catalog, rand.New(rand.NewPCG(1, 2)))
+		}
+		handedOver := worthInWorld(t, world, stocks)
+		var richBy []string
+		for _, good := range stocks["secret_dyer"].Goods {
+			if good.Item == nil {
+				continue
+			}
+			if all, _ := profits(good, handedOver, stocks); len(all) > 0 {
+				richBy = append(richBy, good.ID)
+			}
+		}
+		if slices.Sort(richBy); !slices.Equal(richBy, check.richBy) {
+			t.Errorf("if somebody pays %d for a %s, one earns with %v instead of %v", check.pays, check.item, richBy, check.richBy)
+		}
+	}
+}
 
 // TestRealTrades looks for everybody in the pack that ATRINIK_TEST_PACK names
 // whose window does not open, and for ways to earn money by trading alone.
@@ -67,6 +263,7 @@ func TestRealTrades(t *testing.T) {
 	for _, name := range names {
 		stocks[name] = world.Trades()[name].NewStock(book.Catalog, random)
 	}
+	handedOver := worthInWorld(t, world, stocks)
 	goods, fixed, best, bestOf := 0, 0, 0.0, ""
 	for _, name := range names {
 		stock := stocks[name]
@@ -84,28 +281,51 @@ func TestRealTrades(t *testing.T) {
 				if goods++; good.ID != "" && round == 0 {
 					fixed++
 				}
-				price := good.Price(1)
-				// Also if the player has it identified, or its curse taken away,
-				// for nothing.
-				for _, item := range []*items.Item{good.Item, good.Item.Identified()} {
-					stack := &items.Stack{Item: item, Count: 1}
-					for _, buyer := range names {
-						bid := stocks[buyer].Bid(stack)
-						for _, count := range []int64{1, 2, 3, 7, 49, 999, 1001, 65535} {
-							if pays, gets := items.ToPay(price, count), items.ToGet(bid, count); gets > pays {
-								t.Errorf("%d of %s from %s cost %d and bring %d from %s", count, item.Definition(), name, pays, gets, buyer)
-							}
-						}
-						if part := float64(bid) / float64(max(price, 1)); part > best {
-							best, bestOf = part, item.Definition()
-						}
-					}
+				all, part := profits(good, handedOver, stocks)
+				for _, one := range all {
+					t.Error(name, "makes one rich:", one)
+				}
+				if part > best {
+					best, bestOf = part, good.Item.Definition()
 				}
 			}
 			stock.Refill(book.Catalog, random)
 		}
 	}
 	t.Logf("%d goods, %d always there, %d spells, services %v; the best to sell again is %s for %.0f %%", goods, fixed, refused, services, bestOf, best*100)
+}
+
+// worthInWorld is worthHandedOver for a whole world.
+func worthInWorld(t *testing.T, world *World, stocks map[string]*trade.Stock) map[string]float64 {
+	t.Helper()
+	isFound, handed := make(map[string]bool), make(map[string]*items.Item)
+	for _, one := range world.Loose() {
+		isFound[one.Item.Definition()] = true
+	}
+	for _, chest := range world.Chests() {
+		for _, held := range chest.Holds {
+			if !held.IsFixed && !chest.IsShut {
+				isFound[held.Item.Definition()] = true
+			}
+		}
+	}
+	for _, stock := range stocks {
+		for _, good := range stock.Goods {
+			for _, cost := range good.Costs {
+				handed[cost.Item.Definition()] = cost.Item.Identified()
+			}
+		}
+	}
+	all, err := worthHandedOver(dealsOf(stocks), func(item string) bool { return isFound[item] }, func(item string) (most float64) {
+		for _, stock := range stocks {
+			most = max(most, float64(stock.Bid(&items.Stack{Item: handed[item], Count: 1})))
+		}
+		return most
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return all
 }
 
 // opens tries all answers for a while.
