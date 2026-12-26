@@ -421,6 +421,7 @@ release artifacts without overwriting an existing directory with
 - [Walk around: browser protocol, world pieces and movement](decisions/0006-walk-around.md)
 - [Play one area: characters, items, creatures, fighting, trade, quests and saving](decisions/0007-play-one-area.md)
 - [Starlark scripts: what they are for, their limits, and how they are written](decisions/0008-starlark-scripts.md)
+- [Dyes: finding, making and using them](decisions/0009-dyes.md)
 - [Independent implementation policy](CONTRIBUTING.md)
 - [Module provenance](PROVENANCE.md)
 - [Security and privacy](SECURITY.md)

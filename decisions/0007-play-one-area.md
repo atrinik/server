@@ -699,7 +699,7 @@ Worked out and measured on 2026-12-25 with messages of this form, not yet in the
 - Barter never takes a dyed item, as it takes no magical one.
 - Until dyes can be found (G5), nothing has any. G3 already reads and shows them.
 
-How players find and make dyes, what one costs, and whether metal can be dyed is part of G5 and a decision of the owner.
+How players find, make and use dyes, what one costs, and what can be dyed is in [ADR 0009](0009-dyes.md).
 
 ### Saving and upgrades
 
@@ -1142,7 +1142,7 @@ Each line is one small PR and ends in something to try. A line can start when th
 
 **G1 to G4 fit in beside W7.** G1 waits only for the list of looks in the content, and G2 for nothing. G3 changes the same game loop as S8 and
 comes before it, so that S8 measures 500 players with their gear. G4 changes the same files as W7 and as the work that draws the new people, and comes after both. S8
-does not wait for it. G5, finding and making dyes, comes after S8 with a design of its own.
+does not wait for it. G5, finding and making dyes, comes after S8. Its design and rows are in [ADR 0009](0009-dyes.md).
 
 **The first PRs are S1, P1, C1 and C2.** They do not wait for each other. S1 needs no new
 message, because creatures already have a kind in `Sight`; W1 follows it at once. C1 and C2
@@ -1174,7 +1174,7 @@ saving on.
 
 ## Not in step 3
 
-Chat, parties, guilds, houses, bank, post and auctions; choosing skin and hair, and making dyes; players against players; other
+Chat, parties, guilds, houses, bank, post and auctions; choosing skin and hair, and making dyes ([ADR 0009](0009-dyes.md)); players against players; other
 quests and skills beyond what Brynknot needs; creatures of more than one tile; random
 dungeons; saving what lies in the world. They belong to step 4. So do scripts, whose rows
 in [ADR 0008](0008-starlark-scripts.md#order-of-the-work) come right after C5 and S9.
