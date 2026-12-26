@@ -212,7 +212,7 @@ func TestProfits(t *testing.T) {
 	for _, check := range []struct {
 		item    string
 		pays    int64 // what somebody gives for one
-		doubles bool  // somebody else gives two red pots for one
+		doubles bool  // the dyer also gives two red pots for one
 		richBy  []string
 	}{
 		{"black_pot", 2, false, nil}, {"black_pot", 3, false, []string{"secret_mix"}},
