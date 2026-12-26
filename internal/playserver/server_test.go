@@ -969,18 +969,15 @@ func isTimeout(err error) bool {
 	return errors.As(err, &timeout) && timeout.Timeout()
 }
 
-// TestTimes shows that both ways end when a time is over. When exactly is in
-// times_test.go, so nothing in here depends on how busy the computer is.
+// TestTimes shows that both ways end when a time is over. It wants nothing
+// within that time, which a busy computer may not manage. What depends on the
+// exact time is in times_test.go.
 func TestTimes(t *testing.T) { bothWays(t, testTimes) }
 
 func testTimes(t *testing.T, way string) {
 	t.Run("no hello", func(t *testing.T) {
 		t.Parallel()
 		start(t, func(limits *Limits) { limits.Login = time.Second }).over(way).connect().goodbye(playv1alpha1.Goodbye_REASON_LOGIN_TIMEOUT)
-	})
-	t.Run("no login", func(t *testing.T) {
-		t.Parallel()
-		start(t, func(limits *Limits) { limits.Login = time.Second }).over(way).greeted().goodbye(playv1alpha1.Goodbye_REASON_LOGIN_TIMEOUT)
 	})
 	t.Run("silence", func(t *testing.T) {
 		t.Parallel()

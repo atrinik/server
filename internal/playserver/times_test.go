@@ -135,7 +135,9 @@ func (page *clockedPage) send(message *playv1alpha1.ClientMessage) {
 	}
 	select {
 	case page.way.fromPage <- data:
-	case <-page.over: // Nobody listens. Without this a mistake in the server would hang the test.
+	case <-page.over:
+	case <-time.After(longTime):
+		page.Error("the server does not read")
 	}
 }
 
@@ -176,6 +178,9 @@ func TestSilenceEndsAConnection(t *testing.T) {
 			t.Error("a page that says nothing got a goodbye with", reason)
 		}
 		answering.wantsEnd(0, 200)
+		if _, connected, _ := clocked.server.sessions.Count(); connected != 1 || clocked.server.connections.Count() != 1 {
+			t.Errorf("%d players and %d connections are counted, not only the answering one", connected, clocked.server.connections.Count())
+		}
 	})
 }
 
