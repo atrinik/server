@@ -1,0 +1,134 @@
+package world
+
+import (
+	"os"
+	"slices"
+	"testing"
+
+	"github.com/atrinik/server/internal/story"
+	"github.com/seraphinastudios/tilewright-world/go/twpack"
+	"github.com/seraphinastudios/tilewright-world/go/twpiece"
+)
+
+func TestTriggers(t *testing.T) {
+	t.Parallel()
+	world, err := Load(t.Context(), "testdata/triggers.twpack")
+	if err != nil {
+		t.Fatal(err)
+	}
+	level := world.Level("overworld", 0)
+	for _, one := range []struct {
+		x, y int64
+		name string
+	}{{33, 1652, "secret_well"}, {33, 1653, "secret_well"}, {38, 1652, "secret_draught"}, {40, 1652, "secret_pit"}, {34, 1652, ""}, {35, 1653, ""}, {1 << 40, 1, ""}} {
+		triggers := level.Reached(one.x, one.y)
+		if one.name == "" && len(triggers) != 0 || one.name != "" && (len(triggers) != 1 || triggers[0] != world.Stories().Triggers[one.name]) {
+			t.Errorf("%+v: %v", one, triggers)
+		}
+	}
+	if len(world.Level("overworld", -1).Reached(33, 1652)) != 0 || len(world.Level("nowhere", 0).Reached(33, 1652)) != 0 {
+		t.Error("triggers in the wrong place")
+	}
+	if !world.IsThere("wall", "old well", "overworld", 0, 33, 1650) || world.IsThere("wall", "old well", "overworld", 0, 34, 1650) ||
+		world.IsThere("floor", "old well", "overworld", 0, 33, 1650) || world.IsThere("wall", "old well", "overworld", 1, 33, 1650) {
+		t.Error("the well is elsewhere")
+	}
+	var found []string
+	for _, loose := range world.Loose() {
+		if loose.Trigger != nil {
+			found = append(found, loose.Item.Definition())
+		}
+	}
+	if slices.Sort(found); !slices.Equal(found, []string{"cress", "cress", "idol"}) {
+		t.Error(found)
+	}
+}
+
+// Mistakes are found when the world loads.
+func TestMistakesInPlaces(t *testing.T) {
+	t.Parallel()
+	misspelled := &World{marks: map[mark]map[twpiece.Tile]bool{{"wall", "old wel"}: {}}}
+	if misspelled.checkMarks() == nil {
+		t.Error("an item is used on nothing")
+	}
+	book := &story.Book{Triggers: map[string]*story.Trigger{"r": {When: story.Reach}, "p": {When: story.PickUp}, "u": {When: story.UseItem}}}
+	surveyor := &surveyor{world: &World{stories: book}, strings: map[uint32]string{0: "plain"}, definitions: map[string]*definition{"plain": {fields: fields{}}}}
+	event := func(name string) twpack.Object {
+		id := uint32(name[0])
+		surveyor.strings[id] = name
+		surveyor.definitions[name] = &definition{fields: fields{"kind": "event", "event.does": name}}
+		return twpack.Object{Proto: id}
+	}
+	for _, test := range []struct {
+		what    string
+		inside  []twpack.Object
+		loose   int
+		isRight bool
+	}{
+		{"nothing", nil, 0, true}, {"a place", []twpack.Object{event("r")}, 0, true}, {"two on one tile", []twpack.Object{event("r"), event("r")}, 0, true},
+		{"an item", []twpack.Object{event("p")}, 1, true}, {"both", []twpack.Object{event("p"), event("r")}, 1, true}, {"a use", []twpack.Object{event("u")}, 0, true},
+		{"one that is missing", []twpack.Object{event("x")}, 0, false}, {"no item", []twpack.Object{event("p")}, 0, false},
+		{"twice", []twpack.Object{event("p"), event("p")}, 1, false},
+		{"inside of something", []twpack.Object{{Inventory: []twpack.Object{event("r")}}}, 0, false},
+		{"a use inside of something", []twpack.Object{{Inventory: []twpack.Object{event("u")}}}, 0, true},
+	} {
+		if err := surveyor.addTriggers(&area{}, &twpack.Object{Inventory: test.inside}, make([]Loose, test.loose)); (err == nil) != test.isRight {
+			t.Errorf("%s: %v", test.what, err)
+		}
+	}
+}
+
+func TestBeginningElsewhere(t *testing.T) {
+	t.Parallel()
+	const pack = "testdata/town.twpack"
+	usual, err := Load(t.Context(), pack)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if usual.Beginning() != usual.Start() || !usual.Level("overworld", -1).Cell(63, 1658).Hidden {
+		t.Error("the usual beginning is not the start")
+	}
+	// Where somebody begins is no hidden room.
+	world, err := LoadFrom(t.Context(), pack, &twpiece.Tile{Plane: "overworld", Layer: -1, X: 63, Y: 1658})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if world.Beginning() != At("overworld", -1, 63, 1658) || world.Start() != usual.Start() || world.Level("overworld", -1).Cell(63, 1658).Hidden {
+		t.Error(world.Beginning(), world.Start())
+	}
+	for _, tile := range []twpiece.Tile{
+		{Plane: "overworld", X: 33, Y: 1654}, {Plane: "nowhere", X: 36, Y: 1651}, {Plane: "overworld", X: 1 << 30, Y: 1651}, {Plane: "overworld", Layer: 9, X: 36, Y: 1651},
+	} {
+		if _, err := LoadFrom(t.Context(), pack, &tile); err == nil {
+			t.Error("somebody begins at", tile)
+		}
+	}
+}
+
+// TestRealTriggers looks at the pack that ATRINIK_TEST_PACK names, as whoever
+// begins on the ship sees it.
+func TestRealTriggers(t *testing.T) {
+	t.Parallel()
+	pack := os.Getenv("ATRINIK_TEST_PACK")
+	if pack == "" {
+		t.Skip("no pack")
+	}
+	world, err := LoadFrom(t.Context(), pack, &twpiece.Tile{Plane: "deserted_tutorial_island.ship_lower_deck", X: 1, Y: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reaches, loose := 0, 0
+	for y := int64(1800); y < 1870; y++ {
+		for x := int64(-200); x < -60; x++ {
+			reaches += len(world.Level("overworld", 0).Reached(x, y))
+		}
+	}
+	for index := range world.Loose() {
+		if world.Loose()[index].Trigger != nil {
+			loose++
+		}
+	}
+	if len(world.Stories().Triggers) < 5 || reaches < 49 || loose < 12 {
+		t.Error(len(world.Stories().Triggers), reaches, loose)
+	}
+}

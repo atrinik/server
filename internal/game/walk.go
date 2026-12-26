@@ -113,7 +113,10 @@ type character struct {
 	// piles are those that the player sees, of all if allPiles is set, and of
 	// those that have changed otherwise. They were looked at from pilesFrom, with
 	// pilesRooms rooms found.
-	piles      []*pile
+	piles []*pile
+	// taken is how many the player has, by lying.loose, of what is there for each
+	// player anew. Whoever comes to a plane or logs in finds all of it again.
+	taken      map[int]int64
 	allPiles   bool
 	pilesFrom  Tile
 	pilesRooms int
@@ -246,6 +249,9 @@ func (game *Game) step(character *character, step step) bool {
 	if after.Tile() == before.Tile() {
 		return false
 	}
+	if game.reach(character) {
+		return true
+	}
 	return game.leaveBy(character, func(exit world.Exit) bool { return exit.Automatic })
 }
 
@@ -299,6 +305,7 @@ func (game *Game) leaveBy(character *character, use func(world.Exit) bool) bool 
 		character.at = walk.Position{X: int64(to.X), Y: int64(to.Y), Z: tile.Height}
 		character.moved = true
 		character.use = nil
+		game.reach(character)
 		return true
 	}
 	return false
@@ -308,6 +315,7 @@ func (game *Game) leaveBy(character *character, use func(world.Exit) bool) bool 
 // It ends the fight.
 func (character *character) arrive() {
 	character.view.arrives = true
+	character.taken = nil
 	character.hero.target, character.hero.attacks = nil, false
 	character.interrupt()
 }

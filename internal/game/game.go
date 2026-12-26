@@ -373,6 +373,7 @@ func (game *Game) Enter(entry Entry) *Visit {
 			current.names++
 		}
 		current.visit, current.seat, current.use = visit, entry.Seat, nil
+		current.taken = nil
 		current.view = view{arrives: true, arrival: entry.Arrivals, lastID: entry.Things}
 		current.holding = holding{last: entry.Items, speeches: entry.Speeches, offers: entry.Offers, journal: journal{lastQuest: entry.Quests, lastPart: entry.QuestParts}}
 		current.talk, current.speech, current.lines, current.talkEnded = nil, nil, nil, false

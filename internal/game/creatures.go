@@ -178,6 +178,8 @@ func (game *Game) populate(spawns []world.Spawn) {
 		one.due = uint32(one.random.Int64N(int64(spawn.Every/TickTime) + 1))
 		if !spawn.FirstIsCertain {
 			one.wait(one.due)
+		} else if slices.ContainsFunc(spawn.Creatures, func(kind world.Creature) bool { return kind.Talk != "" }) {
+			one.due = 0 // A new player may need them right after the server started.
 		}
 		at := area{spawn.At.Plane, x >> 5, y >> 5}
 		game.dens[at] = append(game.dens[at], one)

@@ -258,7 +258,7 @@ func (connection *connection) sendList(request uint32) *ending {
 		// They are in the order in which they were made, and none ever goes. So
 		// each has the same number in every list.
 		connection.list = append(connection.list, one.ID)
-		at := server.options.World.Start()
+		at := server.options.World.Beginning()
 		if one.At != nil {
 			at = world.Position(*one.At)
 		}

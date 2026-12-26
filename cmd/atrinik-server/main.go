@@ -120,6 +120,7 @@ func parseConfig(arguments []string, stderr io.Writer) (config.Config, error) {
 	flags.StringVar(&play.RefusedNames, "refused-names", "", "`file` with words that no name of a new character may contain, one in each line")
 	flags.StringVar(&settings.World.Pack, "pack", settings.World.Pack, "compiled world `file`, a Tilewright pack")
 	flags.StringVar(&settings.World.ArtRelease, "art-release", settings.World.ArtRelease, "`release` of atrinik/content that the pack was made from, such as v1.2.3")
+	flags.StringVar(&settings.World.Start, "start", settings.World.Start, "`tile` where new characters begin, as plane,level,x,y (default: the start of the world)")
 	settings.AdminToken = os.Getenv("ATRINIK_ADMIN_TOKEN")
 	if err := flags.Parse(arguments); err != nil {
 		return config.Config{}, err
@@ -287,10 +288,18 @@ func readWords(path string) ([]string, error) {
 
 // listSecrets shows what players must not know, to find mistakes in the world.
 func listSecrets(arguments []string, stdout io.Writer) error {
-	if len(arguments) != 1 {
-		return errors.New("usage: atrinik-server secrets PACK")
+	var settings config.WorldConfig
+	flags := flag.NewFlagSet("atrinik-server secrets", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	flags.StringVar(&settings.Start, "start", "", "")
+	if err := flags.Parse(arguments); err != nil || flags.NArg() != 1 {
+		return errors.New("usage: atrinik-server secrets [-start PLANE,LEVEL,X,Y] PACK")
 	}
-	rooms, report, err := world.Secrets(context.Background(), arguments[0])
+	beginning, err := settings.StartTile()
+	if err != nil {
+		return err
+	}
+	rooms, report, err := world.Secrets(context.Background(), flags.Arg(0), beginning)
 	if err != nil {
 		return err
 	}
@@ -377,7 +386,11 @@ func serve(ctx context.Context, arguments []string, stdout, stderr io.Writer) (f
 			webTransport = &playserver.WebTransport{Certificate: own.Get, Fingerprints: own.Fingerprints}
 		}
 	}
-	places, err := world.Load(ctx, settings.World.Pack)
+	beginning, err := settings.World.StartTile()
+	if err != nil {
+		return err
+	}
+	places, err := world.LoadFrom(ctx, settings.World.Pack, beginning)
 	if err != nil {
 		return err
 	}

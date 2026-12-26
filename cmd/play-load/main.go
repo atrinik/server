@@ -31,6 +31,7 @@ import (
 
 	"github.com/atrinik/server/internal/accounts"
 	"github.com/atrinik/server/internal/character"
+	"github.com/atrinik/server/internal/config"
 	"github.com/atrinik/server/internal/game"
 	"github.com/atrinik/server/internal/items"
 	"github.com/atrinik/server/internal/observability"
@@ -65,6 +66,7 @@ func main() {
 
 type settings struct {
 	pack    string
+	start   string
 	players int
 	time    time.Duration
 	crowd   bool
@@ -90,6 +92,7 @@ func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) erro
 	flags := flag.NewFlagSet("play-load", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.StringVar(&settings.pack, "pack", "", "compiled world `file`")
+	flags.StringVar(&settings.start, "start", "", "`tile` where everybody begins, as plane,level,x,y (default: the start of the world)")
 	flags.IntVar(&settings.players, "players", 500, "simulated players")
 	flags.DurationVar(&settings.time, "time", time.Minute, "how long to measure")
 	flags.BoolVar(&settings.crowd, "crowd", false, "everybody stays on one spot, and walks there")
@@ -108,7 +111,7 @@ func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) erro
 		return err
 	}
 	if flags.NArg() != 0 || settings.players < 1 || settings.players > mostPlayers || settings.time <= 0 || (settings.pack == "") == (settings.connect == "") {
-		return errors.New("usage: play-load -pack FILE [-players NUMBER] [-time DURATION] [-crowd] [-items] [-fights] [-talks] [-trades] [-shots] [-gear] [-dress] [-rests] [-state FOLDER] [-cpuprofile FILE]")
+		return errors.New("usage: play-load -pack FILE [-start TILE] [-players NUMBER] [-time DURATION] [-crowd] [-items] [-fights] [-talks] [-trades] [-shots] [-gear] [-dress] [-rests] [-state FOLDER] [-cpuprofile FILE]")
 	}
 	settings.talks = settings.talks || settings.trades
 	settings.fights = settings.fights || settings.shots
@@ -211,7 +214,11 @@ func (measured *measured) turn(on bool) {
 }
 
 func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (failure error) {
-	places, err := world.Load(ctx, settings.pack)
+	beginning, err := config.WorldConfig{Start: settings.start}.StartTile()
+	if err != nil {
+		return err
+	}
+	places, err := world.LoadFrom(ctx, settings.pack, beginning)
 	if err != nil {
 		return err
 	}

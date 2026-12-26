@@ -109,13 +109,22 @@ type World struct {
 	poison  Look
 	stories *story.Book
 	trades  map[string]*trade.Trade
+	// marks has the tiles of all things that an item can be used on.
+	marks map[mark]map[twpiece.Tile]bool
+	// beginning is where new characters begin.
+	beginning Position
 }
 
 // Load checks a pack, cuts it into pieces and finds the hidden rooms. Its
 // errors are for the operator only.
-func Load(ctx context.Context, path string) (*World, error) {
+func Load(ctx context.Context, path string) (*World, error) { return LoadFrom(ctx, path, nil) }
+
+// LoadFrom is Load, but new characters begin on another tile, unless that is
+// nil. It has to be known before, because whatever nobody can get to is a hidden
+// room.
+func LoadFrom(ctx context.Context, path string, beginning *twpiece.Tile) (*World, error) {
 	var world *World
-	err := cut(ctx, path, func(pack *twpack.Pack, rules *twpiece.Rules, cut *twpiece.World) error {
+	err := cut(ctx, path, beginning, func(pack *twpack.Pack, rules *twpiece.Rules, cut *twpiece.World) error {
 		var err error
 		world, err = arrange(ctx, pack, rules, cut)
 		return err
@@ -128,8 +137,8 @@ func Load(ctx context.Context, path string) (*World, error) {
 
 // Secrets says what is hidden in a pack, so that mistakes can be found. Only
 // the operator may see it.
-func Secrets(ctx context.Context, path string) (rooms []twpiece.Room, report twpiece.Report, err error) {
-	err = cut(ctx, path, func(_ *twpack.Pack, _ *twpiece.Rules, cut *twpiece.World) error {
+func Secrets(ctx context.Context, path string, beginning *twpiece.Tile) (rooms []twpiece.Room, report twpiece.Report, err error) {
+	err = cut(ctx, path, beginning, func(_ *twpack.Pack, _ *twpiece.Rules, cut *twpiece.World) error {
 		rooms, report = cut.Rooms, cut.Report
 		return nil
 	})
@@ -137,7 +146,7 @@ func Secrets(ctx context.Context, path string) (rooms []twpiece.Room, report twp
 }
 
 // cut checks and cuts a pack, and uses the result while the pack is open.
-func cut(ctx context.Context, path string, use func(*twpack.Pack, *twpiece.Rules, *twpiece.World) error) (err error) {
+func cut(ctx context.Context, path string, beginning *twpiece.Tile, use func(*twpack.Pack, *twpiece.Rules, *twpiece.World) error) (err error) {
 	defer func() {
 		if err != nil {
 			err = fmt.Errorf("the world cannot be loaded: %w", err)
@@ -149,6 +158,9 @@ func cut(ctx context.Context, path string, use func(*twpack.Pack, *twpiece.Rules
 	}
 	if err := checkRules(rules); err != nil {
 		return err
+	}
+	if beginning != nil {
+		rules.Starts = append(rules.Starts, *beginning)
 	}
 	limits := twpack.Limits{MaxPackBytes: maximumPackBytes, MaxDecodedBytes: maximumDecodedBytes}
 	pack, err := twpack.Open(ctx, path, limits)
@@ -206,15 +218,18 @@ func arrange(ctx context.Context, pack *twpack.Pack, rules *twpiece.Rules, cut *
 	if err := surveyor.survey(); err != nil {
 		return nil, err
 	}
+	if err := world.checkMarks(); err != nil {
+		return nil, err
+	}
 	if err := world.stories.Moves(world.checkMove); err != nil {
 		return nil, err
 	}
 	if err := surveyor.findPlayers(); err != nil {
 		return nil, err
 	}
-	start := rules.Starts[0]
-	world.start = Position{Plane: start.Plane, Level: start.Layer, X: middle(start.X), Y: middle(start.Y)}
-	return world, nil
+	start, beginning := rules.Starts[0], rules.Starts[len(rules.Starts)-1]
+	world.start, world.beginning = At(start.Plane, start.Layer, start.X, start.Y), At(beginning.Plane, beginning.Layer, beginning.X, beginning.Y)
+	return world, world.checkBeginning()
 }
 
 // At is the middle of a tile.
@@ -263,8 +278,23 @@ func compress(data []byte) ([]byte, error) {
 	return bytes.Clone(buffer.Bytes()), nil
 }
 
-// Start is where players begin.
+// Start is where somebody gets who would be nowhere: whoever dies without a safe
+// place, or was in a place that is gone.
 func (world *World) Start() Position { return world.start }
+
+// Beginning is where new characters begin. That is the start, unless LoadFrom was
+// told another place.
+func (world *World) Beginning() Position { return world.beginning }
+
+func (world *World) checkBeginning() error {
+	at := world.beginning
+	x, y := at.Tile()
+	level := world.Level(at.Plane, at.Level)
+	if cell, spot := level.Cell(x, y), level.Spot(x, y); !cell.Ground || cell.Solid || spot != nil && (spot.Barred || spot.Door != NoDoor) {
+		return fmt.Errorf("new characters cannot begin at %d,%d on level %d of %q, where nobody can stand", x, y, at.Level, at.Plane)
+	}
+	return nil
+}
 
 // Piece returns a piece. It also finds those of hidden rooms: a name can be
 // known only to who was told it, or already has the content.

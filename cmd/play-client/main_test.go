@@ -25,6 +25,7 @@ import (
 	"github.com/atrinik/server/internal/world"
 	"github.com/quic-go/quic-go"
 	"github.com/quic-go/quic-go/http3"
+	"github.com/seraphinastudios/tilewright-world/go/twpiece"
 )
 
 // listenOnBoth opens a TCP and a UDP port with the same number. A free one of
@@ -180,6 +181,28 @@ func TestLogInCutTheLineAndComeBack(t *testing.T) {
 // until everything is saved.
 func serveOnce(t *testing.T, state, pack string, log *bytes.Buffer) (address string, store *accounts.Store, stop func()) {
 	t.Helper()
+	return serveFrom(t, state, pack, nil, log)
+}
+
+// loaded has the worlds of all tests by their pack and beginning. Nothing changes
+// a world, and a big one takes seconds.
+var loaded sync.Map
+
+func loadOnce(pack string, beginning *twpiece.Tile) (*world.World, error) {
+	key := fmt.Sprint(pack, beginning)
+	if known, ok := loaded.Load(key); ok {
+		return known.(*world.World), nil
+	}
+	town, err := world.LoadFrom(context.Background(), pack, beginning)
+	if err == nil {
+		loaded.Store(key, town)
+	}
+	return town, err
+}
+
+// serveFrom is serveOnce, but new characters begin elsewhere.
+func serveFrom(t *testing.T, state, pack string, beginning *twpiece.Tile, log io.Writer) (address string, store *accounts.Store, stop func()) {
+	t.Helper()
 	store, err := accounts.Open(t.Context(), state)
 	if err != nil {
 		t.Fatal(err)
@@ -187,7 +210,7 @@ func serveOnce(t *testing.T, state, pack string, log *bytes.Buffer) (address str
 	if !strings.Contains(pack, "/") {
 		pack = "../../internal/world/testdata/" + pack + ".twpack"
 	}
-	town, err := world.Load(t.Context(), pack)
+	town, err := loadOnce(pack, beginning)
 	if err != nil {
 		t.Fatal(err)
 	}

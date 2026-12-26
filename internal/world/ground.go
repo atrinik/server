@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/atrinik/protocol/play"
+	"github.com/atrinik/server/internal/story"
 	"github.com/seraphinastudios/tilewright-world/go/twpack"
 	"github.com/seraphinastudios/tilewright-world/go/twpiece"
 )
@@ -98,6 +99,9 @@ type area struct {
 	spots []*Spot
 	// places has an index into the world's places for each tile.
 	places [ChunkTiles * ChunkTiles]uint16
+	// reaches has the triggers of tiles, for whoever gets there. Most areas have
+	// none.
+	reaches map[int][]*story.Trigger
 }
 
 func (level *Level) area(x, y int64) (*area, int) {
@@ -279,6 +283,9 @@ type definition struct {
 	// own are those that it does not inherit.
 	own     fields
 	verdict verdict
+	// marked are the tiles of all things with this layer and name, if an item can
+	// be used on them.
+	marked map[twpiece.Tile]bool
 }
 
 // verdict is what an object means for walking.
@@ -371,6 +378,7 @@ func (surveyor *surveyor) surveyChunk(at twpiece.Position, chunk *twpack.Chunk, 
 			if err != nil {
 				return nil, err
 			}
+			ground.mark(at, index)
 			area.cells[index].add(ground.verdict)
 			area.cells[index].Ground = true
 		}
@@ -391,7 +399,12 @@ func (surveyor *surveyor) surveyChunk(at twpiece.Position, chunk *twpack.Chunk, 
 		if judged.fields.text("kind") == "spawn_point" {
 			add = surveyor.addSpawn
 		}
+		loose := len(surveyor.world.loose)
 		if err := add(at, object, judged.fields, zone); err != nil {
+			return nil, err
+		}
+		judged.mark(at, int(object.Tile))
+		if err := surveyor.addTriggers(area, object, surveyor.world.loose[loose:]); err != nil {
 			return nil, err
 		}
 		area.cells[object.Tile].add(verdict)
@@ -543,7 +556,7 @@ func (surveyor *surveyor) definition(id string) (*definition, error) {
 		all.set(name, value)
 		own.set(name, value)
 	}
-	made := &definition{fields: all, own: own, verdict: surveyor.judge(all)}
+	made := surveyor.define(all, own)
 	surveyor.definitions[id] = made
 	return made, nil
 }
@@ -566,7 +579,7 @@ func (surveyor *surveyor) judgeObject(object *twpack.Object) (*definition, error
 	for name, value := range own {
 		all[name] = value
 	}
-	return &definition{fields: all, own: own, verdict: surveyor.judge(all)}, nil
+	return surveyor.define(all, own), nil
 }
 
 // changes returns the fields that an object has itself.

@@ -17,7 +17,7 @@ import (
 // itemHelp says what can be done with things and items.
 const itemHelp = `With what lies about: things, take THING [COUNT], takeall THING, open THING, close.
 With items: items, get ITEM [COUNT] and put ITEM [COUNT] for what is open, drop ITEM [COUNT], dropmoney COPPER, wear ITEM [SLOT],
-takeoff ITEM, bag ITEM GROUP, useitem ITEM [ON-ITEM], examine ITEM. THING and ITEM are numbers. Slots and groups have the names of the protocol.`
+takeoff ITEM, bag ITEM GROUP, useitem ITEM [ON-ITEM], useitem ITEM on THING or on X Y, examine ITEM. THING and ITEM are numbers. Slots and groups have the names of the protocol.`
 
 // belongings is what the client knows about items. The mutex of the picture
 // protects it.
@@ -271,8 +271,19 @@ func (client *client) handle(words []string) (bool, error) {
 		message.Message, set = &playv1alpha1.ClientMessage_UseBag{UseBag: bag}, func(request uint32) { bag.Request = request }
 	case "useitem":
 		use := &playv1alpha1.UseItem{Item: first}
-		if second != 0 {
+		switch {
+		case second != 0:
 			use.On = &playv1alpha1.UseItem_OnItem{OnItem: second}
+		case word(2) == "on" && len(words) == 4:
+			use.On = &playv1alpha1.UseItem_OnThing{OnThing: number(3)}
+		case word(2) == "on":
+			var x, y int32
+			if _, err := fmt.Sscan(word(3)+" "+word(4), &x, &y); err != nil {
+				return true, errItemUsage
+			}
+			client.mu.Lock()
+			use.On = &playv1alpha1.UseItem_OnTile{OnTile: &playv1alpha1.TilePlace{Arrival: client.arrived.GetArrival(), Level: client.level, X: x, Y: y}}
+			client.mu.Unlock()
 		}
 		message.Message, set = &playv1alpha1.ClientMessage_UseItem{UseItem: use}, func(request uint32) { use.Request = request }
 	case "examine":

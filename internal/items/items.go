@@ -298,6 +298,17 @@ func (item *Item) with(name string, value any) *Item {
 	return item.catalog.Item(item.definition, fields)
 }
 
+// Changed returns the item with other fields. Money never changes.
+func (item *Item) Changed(fields character.Fields) *Item {
+	if item.isUnusable || item.IsMoney() {
+		return item
+	}
+	for _, name := range slices.Sorted(maps.Keys(fields)) {
+		item = item.with(name, fields[name])
+	}
+	return item
+}
+
 // Identified returns the item as one that is identified.
 func (item *Item) Identified() *Item {
 	if item.isIdentified || item.isUnusable {
