@@ -274,7 +274,7 @@ them. [The design](decisions/0007-play-one-area.md#what-others-see) says why, an
 - **Conditions** are weakness after death and poison so far, also those of creatures.
 - **The world** has all of it in one definition of the type `item_looks`. In a world without it the feature is not offered.
 - **Figures of others** change at most once a second, and a player gets at most 8 of these a tick. Newcomers, items on the ground,
-  figures and who sits down or stands up share 32 KiB in an update. For a connection that has fallen behind by 64 KiB only creatures and conditions still come at once.
+  figures and who sits down or stands up share 32 KiB in an update. For a connection that has fallen behind by 64 KiB only creatures, conditions and who sits still come at once.
 - **Dyes** are the fields `dye.1` to `dye.4` of an item, with the names of the world. Nothing makes them yet. A dyed item never pays for a barter.
 
 `ATRINIK_TEST_PACK=world.twpack go test ./internal/world -run FiguresSay -v` checks for every item of a world that its figure gives nothing away.

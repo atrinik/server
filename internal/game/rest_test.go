@@ -287,12 +287,13 @@ func TestBlowsOnWhoeverSits(t *testing.T) {
 	})
 	t.Run("poison", func(t *testing.T) {
 		hero, _ := setup(t)
+		hero.me().fighter.Healing = 0
 		hero.me().fighter.poison.add(2000, nil, "")
-		hero.sitDown()
 		before := hero.me().fighter.health
+		hero.sitDown()
 		hero.until("no poison", 11*ticksPerSecond, func() bool { return hero.me().fighter.poison.left == 0 })
-		if !hero.isDown() || before-hero.me().fighter.health > 2000 {
-			t.Error("poison is a blow")
+		if !hero.isDown() || before-hero.me().fighter.health != 2000 {
+			t.Error("poison is a blow:", before-hero.me().fighter.health)
 		}
 	})
 	t.Run("a deadly one", func(t *testing.T) {
@@ -438,17 +439,15 @@ func TestExitsEndSitting(t *testing.T) {
 		},
 		"by an exit": func(me *character) {
 			spot := &world.Spot{}
-			for _, places := range []string{arena.plane} {
-				hero.game.options.World.Level(places, arena.level).Spots(0, 1600, 100, 1700, func(one *world.Spot) {
-					for _, exit := range one.Exits {
-						if !exit.Hidden && spot.Exits == nil {
-							spot = one
-						}
+			hero.game.options.World.Level(arena.plane, arena.level).Spots(0, 1600, 100, 1700, func(one *world.Spot) {
+				for _, exit := range one.Exits {
+					if !exit.Hidden && spot.Exits == nil {
+						spot = one
 					}
-				})
-			}
+				}
+			})
 			if spot.Exits == nil {
-				t.Skip("this world has no exits")
+				t.Fatal("this world has no exits")
 			}
 			me.at.X, me.at.Y = int64(spot.X)*unit+unit/2, int64(spot.Y)*unit+unit/2
 			hero.visit.UseExit(me.view.arrival, Tile{spot.Level, spot.X, spot.Y})
@@ -503,10 +502,12 @@ func TestOthersSeeWhoSits(t *testing.T) {
 	if err != nil || len(updates) == 0 {
 		t.Fatal(updates, err)
 	}
+	found := 0
 	for _, update := range updates {
 		if update.Sight == nil {
 			continue
 		}
+		found += len(update.Sight.Others)
 		if len(update.Sight.Sitting) > 0 {
 			t.Error("told of sitting")
 		}
@@ -515,6 +516,9 @@ func TestOthersSeeWhoSits(t *testing.T) {
 				t.Error("told of sitting")
 			}
 		}
+	}
+	if found != 3 {
+		t.Error("sees", found)
 	}
 }
 
@@ -534,13 +538,13 @@ func TestNobodyPushesWhoeverSits(t *testing.T) {
 	}
 }
 
-// A whole crowd that sits down at once fits into the messages, and everybody
-// is told of everybody in the end.
+// If more sit down at once than one message may have, the others follow, and
+// everybody is told of everybody in the end.
 func TestCrowdSitsDown(t *testing.T) {
 	t.Parallel()
 	game := newArena(t)
 	watcher := fightWith(t, game, 1, arena, nil)
-	const many = 150
+	const many = 300
 	for id := 2; id <= many; id++ {
 		game.Enter(Entry{ID: session.Character(id), Seat: 1, Name: "Somebody", State: at(archer(), arena), Strength: 100, Fighter: game.options.World.PlayerLook("human_male").Fighter,
 			SeesItems: true, SeesFights: true, SeesResting: true})
@@ -559,6 +563,19 @@ func TestCrowdSitsDown(t *testing.T) {
 		if isDown {
 			want = many - 1
 		}
-		watcher.until("everybody is told of", 5, func() bool { return len(watcher.sits) == want })
+		updates := 0
+		watcher.until("everybody is told of", 5, func() bool {
+			for _, update := range watcher.updates {
+				if update.Sight != nil && len(update.Sight.Sitting) > 0 {
+					if updates++; len(update.Sight.Sitting) > game.mostOthers {
+						t.Fatal("too many at once:", len(update.Sight.Sitting))
+					}
+				}
+			}
+			return len(watcher.sits) == want
+		})
+		if updates < 2 {
+			t.Error("all at once, so this shows nothing")
+		}
 	}
 }

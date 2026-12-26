@@ -489,7 +489,7 @@ func (game *Game) tellOthers(player *character, update *Update, desk *desk) {
 			known.health = one.health
 			update.sight().Health = append(update.sight().Health, Health{known.newest.ID, known.health})
 		}
-		if known.sits != one.sits && player.rest.seesResting && view.takes(SittingBytes) {
+		if known.sits != one.sits && player.rest.seesResting && (update.Sight == nil || len(update.Sight.Sitting) < game.mostOthers) && view.takes(SittingBytes) {
 			known.sits = one.sits
 			update.sight().Sitting = append(update.sight().Sitting, NewSitting{known.newest.ID, known.sits})
 		}

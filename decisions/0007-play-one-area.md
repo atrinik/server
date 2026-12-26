@@ -730,7 +730,7 @@ enchantment but none. And the part of an item that is not identified must be tha
 - **One second between two looks** counts for the character and not for each who sees it. So everybody who comes sees the same look as the others.
   Whoever changes something and back within that second shows nothing.
 - **Conditions of the player's own character** come with the others, beside the full effects.
-- **The limits** of 32 KiB and for slow connections are for pages with `FEATURE_FIGURES`. All others get what they got before, but creatures come before
+- **The limits** of 32 KiB and for slow connections are for pages with `FEATURE_FIGURES`. Who sits down counts for all who are told of it. All others get what they got before, but creatures come before
   players for them, too. The size that the server counts is the largest that somebody or something can have with these names.
 - **The magic** is not in the world. The server works it out by the rule above, for each item as it is.
 - **Three more looks** than counted above belong to special things alone: Yendor's amulet, a wizard's cloak and an ankh shield, which lie at single places.
