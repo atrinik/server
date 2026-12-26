@@ -184,7 +184,10 @@ func serveOnce(t *testing.T, state, pack string, log *bytes.Buffer) (address str
 	if err != nil {
 		t.Fatal(err)
 	}
-	town, err := world.Load(t.Context(), "../../internal/world/testdata/"+pack+".twpack")
+	if !strings.Contains(pack, "/") {
+		pack = "../../internal/world/testdata/" + pack + ".twpack"
+	}
+	town, err := world.Load(t.Context(), pack)
 	if err != nil {
 		t.Fatal(err)
 	}

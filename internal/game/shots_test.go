@@ -485,7 +485,7 @@ func TestASpellHitsARat(t *testing.T) {
 			return true
 		}
 		if game.tick >= hero.me().fighter.ready {
-			hero.me().hero.mana = hero.me().fighter.MaxMana
+			hero.me().hero.mana, hero.me().fighter.health = hero.me().fighter.MaxMana, hero.me().fighter.MaxHealth
 			hero.ask(Request{Act: Cast, Spell: dart, Thing: foe})
 			for _, happened := range hero.fights {
 				for _, hit := range happened.Hits {

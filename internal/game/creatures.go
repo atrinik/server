@@ -28,6 +28,10 @@ const (
 	closeTiles = 1.0
 	reachTiles = 1.5
 
+	// chaseTimes is how much faster a creature is after somebody. In Classic it
+	// is 2. Here nobody shoots it without a risk.
+	chaseTimes = 4
+
 	// A creature gives up when its target was out of sight for so long, or
 	// when it is this far from its place.
 	giveUpTicks = 5 * ticksPerSecond
@@ -204,7 +208,7 @@ func (game *Game) appear(den *den) {
 		}
 	}
 	den.who = &character{plane: den.spawn.At.Plane, level: den.spawn.At.Level, at: den.at, facing: facingSouth, look: kind.Look,
-		idle: 2 * stoppedTicks, creature: &creature{den: den, kind: kind, calm: game.gaitOf(kind.Speed), fast: game.gaitOf(2 * kind.Speed)}}
+		idle: 2 * stoppedTicks, creature: &creature{den: den, kind: kind, calm: game.gaitOf(kind.Speed), fast: game.gaitOf(chaseTimes * kind.Speed)}}
 	game.arm(den.who)
 }
 

@@ -120,8 +120,8 @@ Meanwhile the client says which other players and creatures come into sight, wal
 go, and how far away they are. Start it twice, with two accounts, to see that.
 
 To see rats run after you in Brynknot, type `go 29 1653` and `use`, which leads down into the
-sewers. A new character beats a big rat there most times, but not two at once. Wait there for half a minute, because creatures appear only after a while when the server
-has just started. Then `go 41 1651`, and when the rats have come, `go 34 1652`.
+sewers. A new character has nothing but bare hands and is no match for them. Go to `10 1653` instead, where a ladder leads down to big rats of level 1 that stand alone. Wait there for half a minute, because creatures appear only after a while when the server
+has just started. Then `go 14 1652` and `fight`.
 
 For a quest in Brynknot, ask Melanye in the tavern about her walking stick: `go 30 1626`, `people` and `talk`. Take friends along,
 because the treant that has it is far stronger than a new character. Everybody who strikes it finds a stick of their own.

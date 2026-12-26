@@ -62,6 +62,7 @@ func TestWrongTrades(t *testing.T) {
 		"high percent":     `"buys": {"percent": 101}`,
 		"no group":         `"buys": {"percent": 1, "groups": ["things"]}`,
 		"buys no item":     `"buys_items": [{"item": "axe", "price": 1}]`,
+		"free below 0":     `"offers": [{"id": "a", "item": "sword", "free_up_to_player_level": -1}]`,
 		"negative refill":  `"refills_every_seconds": -1`,
 	} {
 		text := `{"fields": {` + fields + `}}`
@@ -82,7 +83,7 @@ func TestWrongTrades(t *testing.T) {
 
 func TestStock(t *testing.T) {
 	t.Parallel()
-	trade, err := Read([]byte(`{"fields": {"offers": [{"id": "a", "item": "sword", "price": 100, "stock": 2}, {"id": "b", "service": {"kind": "new", "name": "b"}, "price": 5, "price_per_player_level": 2}],
+	trade, err := Read([]byte(`{"fields": {"offers": [{"id": "a", "item": "sword", "price": 100, "stock": 2}, {"id": "b", "service": {"kind": "new", "name": "b"}, "price": 5, "price_per_player_level": 2, "free_up_to_player_level": 4}],
 		"random_offers": [{"id": "r", "list": "all", "level": 1, "times": 3, "is_what_was_made": true}, {"id": "s", "list": "all", "level": 1, "times": 1, "stock_least": 4, "stock_most": 6}, {"id": "u", "list": "all", "times": 1}],
 		"refills_every_seconds": 10, "buys": {"groups": ["food"], "percent": 20}, "buys_items": [{"item": "sword", "price": 3}]}}`))
 	if err != nil {
@@ -110,6 +111,9 @@ func TestStock(t *testing.T) {
 	sword, apple := stock.Goods[0], stock.Goods[2]
 	if apple.Left < 7 || apple.Left > 9 || !apple.IsLimited || stock.Goods[4].IsLimited || apple.Price(1) != 3000 {
 		t.Fatalf("%+v", apple)
+	}
+	if price := stock.Goods[1].Price(4); price != 0 {
+		t.Error("not free:", price)
 	}
 	if price := stock.Goods[1].Price(5); price != 15000 {
 		t.Error(price)

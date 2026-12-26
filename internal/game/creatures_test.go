@@ -101,9 +101,9 @@ func TestARatNoticesFollowsAndGivesUp(t *testing.T) {
 	if away := tilesApart(rat, me); away > closeTiles || away < closeTiles-0.1 {
 		t.Error("stops", away, "tiles away")
 	}
-	// Twice as fast as when calm, and it turns to where it goes.
+	// Four times as fast as when calm, and it turns to where it goes.
 	seconds := float64(player.game.tick-started) / ticksPerSecond
-	if speed := float64(rat.at.X-from.X) / unit / seconds; speed < 1.4 || speed > 1.75 || rat.facing != 64 {
+	if speed := float64(rat.at.X-from.X) / unit / seconds; speed < 2.8 || speed > 3.5 || rat.facing != 64 {
 		t.Error("goes", speed, "tiles a second, facing", rat.facing)
 	}
 	// It stands as long as the player is in reach, and turns with them.
@@ -476,7 +476,7 @@ func TestCreaturesStayWhereTheyMay(t *testing.T) {
 			if spot := game.options.World.Level(one.plane, one.level).Spot(at.X, at.Y); spot != nil && spot.Barred {
 				t.Fatal(one.position(), "is barred")
 			}
-			if last, known := slept[one]; known && !one.jumped && !isWithin(last, one.at, 2*one.creature.kind.Speed/ticksPerSecond+apartStep+0.01) {
+			if last, known := slept[one]; known && !one.jumped && !isWithin(last, one.at, chaseTimes*one.creature.kind.Speed/ticksPerSecond+apartStep+0.01) {
 				t.Fatal(one.position(), "came too fast from", last)
 			}
 			before[one] = one.at
