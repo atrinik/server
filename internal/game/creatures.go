@@ -455,8 +455,11 @@ func (game *Game) hunt(one *character) {
 		}
 		return
 	}
-	before := one.at
-	if game.follow(one, creature.fast, creature.last); one.at != before {
+	gait, before := creature.fast, one.at
+	if isSeen && isWithin(one.at, creature.last, closeTiles+gait.step) {
+		gait = creature.calm // The last bit is short, so that it does not end up too near.
+	}
+	if game.follow(one, gait, creature.last); one.at != before {
 		creature.noWay = 0
 	}
 }

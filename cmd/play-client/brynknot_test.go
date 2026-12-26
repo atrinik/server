@@ -431,11 +431,13 @@ func TestPlayBrynknot(t *testing.T) {
 	new.do("bye")
 	new.must("spells", "magic bullet")
 	note(fmt.Sprintf("has learned magic bullet for %d copper", cost))
-	new.walk(firstLadder[0], firstLadder[1], 0)
-	new.must("use", "level -1")
 	for try := 0; ; try++ {
 		if try == 20 {
 			t.Fatal("no rat for the spell")
+		}
+		if level, _, _ := new.at(); level == 0 {
+			new.walk(firstLadder[0], firstLadder[1], 0)
+			new.must("use", "level -1")
 		}
 		place := firstRats[try%len(firstRats)]
 		new.do("go %d %d", place[0], place[1])
@@ -448,7 +450,10 @@ func TestPlayBrynknot(t *testing.T) {
 	new.do("fight")
 	new.gather()
 
-	// Too many rats, and what comes after.
+	// Too many rats, and what comes after. An earlier death must be over.
+	for strings.Contains(new.do("self"), "effect weakness") {
+		time.Sleep(10 * time.Second)
+	}
 	for try := 0; !strings.Contains(new.do("self"), "effect weakness"); try++ {
 		if try == 20 {
 			t.Fatal("nothing kills the guest")

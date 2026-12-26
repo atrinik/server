@@ -267,7 +267,9 @@ creature carries its loot from the beginning, by the treasure lists.
 **How they walk.** By the same movement rule as players, at the speed that the world gives:
 twice the base number when calm, and eight times when after somebody. That is twice as fast as in
 Classic, so that shooting from afar is a risk. A rat then makes 3.4 tiles
-a second and a player 6.8, so one can always run. Doors open only for those whom the world
+a second and a player 6.8, so one can always run. No creature that attacks by itself makes more
+than 5.1. A few that only fight back make 9.6, and somebody who carries far too much is slower than most. For the last bit they
+slow down, so that they stop about a tile away. Doors open only for those whom the world
 lets open them; for others a closed door is a wall. If the straight way is clear, they take
 it. Otherwise `go/nav` finds one. It is for short ways on one level, so in step 3 no
 creature follows over stairs. That is a way to escape, and it is meant to be one.
@@ -397,7 +399,7 @@ player. Health and mana come back by themselves.
 
 - The chance to hit is that a roll from 1 to 20, or as the world says, plus the attacker's bonus reaches the armor class.
   A shield blocks at most half of what hits. A weapon made against a race does three quarters more to it.
-- Bare hands do 1 point at level 1, as in Classic, but more with the skill. A new character of the usual kind has 32 health; each level adds a quarter of that.
+- Bare hands do a little over 1 point at level 1, nearly as in Classic, but more with the skill. A new character of the usual kind has 32 health; each level adds a quarter of that.
 - Worn items count with their real values, also when they are not identified. Then the own state shows
   what they do: this is trying them out. Those in bad condition help less.
 - All health and mana come back in 2 minutes, sooner with some items. That goes on in a fight.
@@ -532,7 +534,7 @@ Each cell is Classic, then the new server. The time goes from the first strike t
 - Between 4 and 28 fights were watched for each row. Classic shows whole points and loses the rest, so half a point is
   added to each strike of a creature.
 - *What a creature is worth* grows with its level: 1, 1.1, 1.8, 3.2, 5.5, 10, 20, 35, 66 and 137 times what the world says, and from level 11 on
-  400 L / (L + 8) times. A green one gives 30 % of that, blue 40 to 70 %, yellow all, orange 140 %, red and
+  400 L / (L + 8) times. That was watched up to a creature of level 16 and is a guess above. A green one gives 30 % of that, blue 40 to 70 %, yellow all, orange 140 %, red and
   purple 150 % and 10 % more for each level above the first red one. One creature gives at most a quarter of what the next level needs.
 - *Creatures above the level of a player* hit harder: 60 % more for each time that the player's level fits into the difference.
 - *Bare hands* do 1 point at any level in Classic. Here they get better with the skill, and stay at about half of a short sword.
