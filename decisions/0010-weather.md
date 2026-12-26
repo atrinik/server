@@ -47,8 +47,8 @@ What Classic does is written down in the web client's `docs/wire/sky.md`. From t
   sets the computer's clock back while the server is off sets the game back as well.
 - **The moon** takes a month, is new on the first day and full on the 15th, as in Classic. It only matters for the light.
 - **The seasons** are winter in months 12, 1 and 2, then spring, summer and autumn. The sun stands lowest in months 12 and 1, as in Classic, but always rises at 6 and sets at 18.
-- **Names of months and seasons** are texts of the content. The content already speaks of a "Season of the Blizzard", when a cave in Morliana is said to open. That becomes winter. The other names are new,
-  and the owner sees them first.
+- **Names of months and seasons** are texts of the content. The content already speaks of a "Season of the Blizzard", when a cave in Morliana is said to open. That becomes winter. The owner has chosen the others: Season of the Blossom, of the Sun and of the Falling Leaves. The months
+  are Deepfrost, Icebreak, Seedtime, Blossom, Greenleaf, Highsun, Haymonth, Goldfield, Applefall, Redleaf, Mistfall and Longnight.
 - **Night hides nobody** under the open sky, as in Classic. It changes the light.
 - **The hours of creatures begin to count** in a world whose content names a calendar. There are 107 entries for creatures with hours, such as those that appear only between 19 and 7. Until now the server ignores
   them. When its hours are over, a creature stays as long as it fights, talks or trades with somebody, and leaves once no player sees it.
@@ -267,7 +267,7 @@ Three scrolls: of rain, of snow and of a clear sky. They are read like others, a
 | Message | What it says |
 | --- | --- |
 | `Calendar`, on entering a plane | How many ticks a day has and the tick of the last midnight, day, month and year, the names of month and season, the temperature of the months, a fixed hour or month if there is one. The colours of a strange sky follow with row E5, when they are known |
-| `Weather`, for areas | For each area: its name as in the pieces, how much warmer or colder it is, whether its weather also holds under roofs, whether snow slows and fog shortens sight there, the points of its four lines, and snow and wetness with the tick that they belong to. Later only new points. They replace all points of that line from the tick of the first new one on, which is needed when somebody calls weather |
+| `Weather`, for areas | For each area: its name as in the pieces, how much warmer or colder it is, whether its weather also holds under roofs, whether snow slows and fog shortens sight there, the points of its four lines, and snow and wetness with the tick that they belong to. Later only new points, which follow the known ones, so that nothing changes about ticks that have passed. When somebody calls the weather, the area is told anew as a whole |
 | `Lightning` | Tick and area of a flash, and its tile if the page knows the piece |
 | `WeatherCalled` | Who has called what |
 | `Own` | Two new fields: how cold, and the goal that it moves to |
