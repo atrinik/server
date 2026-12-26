@@ -48,7 +48,10 @@ const (
 	spreadTicks = 1200
 	// settling is left out of the measurement, or less if that is shorter.
 	// Everybody has just arrived.
-	settling    = 5 * time.Second
+	settling = 5 * time.Second
+	// patience is how much longer a measurement may take until all that it is
+	// about has happened.
+	patience    = time.Minute
 	mostPlayers = 5000
 	// strongExperience is about level 10.
 	strongExperience = 200_000
@@ -215,6 +218,13 @@ func (measured *measured) turn(on bool) {
 	measured.on = on
 }
 
+// count returns how many ticks were measured.
+func (measured *measured) count() uint64 {
+	measured.mu.Lock()
+	defer measured.mu.Unlock()
+	return uint64(len(measured.whole))
+}
+
 func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (failure error) {
 	beginning, err := config.WorldConfig{Start: settings.start}.StartTile()
 	if err != nil {
@@ -326,15 +336,13 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 		return err
 	}
 
+	// Each returns how many there were since now.
+	told := func(kinds ...string) func() uint64 { return since(metrics, "atrinik_messages_sent_total", kinds) }
+	asked := func(kinds ...string) func() uint64 { return since(metrics, "atrinik_messages_received_total", kinds) }
+	done, refused := told("done", "dyed"), told("refused")
+	speeches, journals, windows, trades := told("speech"), told("journal"), told("trade"), asked("accept", "sell")
+	shots, casts := asked("shoot"), asked("cast")
 	const sent = `atrinik_packet_bytes_total{direction="out"}`
-	const done, dyed, refused = `atrinik_messages_sent_total{kind="done"}`, `atrinik_messages_sent_total{kind="dyed"}`, `atrinik_messages_sent_total{kind="refused"}`
-	const speeches, journals = `atrinik_messages_sent_total{kind="speech"}`, `atrinik_messages_sent_total{kind="journal"}`
-	const shot, cast = `atrinik_messages_received_total{kind="shoot"}`, `atrinik_messages_received_total{kind="cast"}`
-	shotBefore, castBefore := count(metrics, shot), count(metrics, cast)
-	const bought, sold, windows = `atrinik_messages_received_total{kind="accept"}`, `atrinik_messages_received_total{kind="sell"}`, `atrinik_messages_sent_total{kind="trade"}`
-	tradesBefore, windowsBefore := count(metrics, bought)+count(metrics, sold), count(metrics, windows)
-	speechesBefore, journalsBefore := count(metrics, speeches), count(metrics, journals)
-	doneBefore, refusedBefore := count(metrics, done)+count(metrics, dyed), count(metrics, refused)
 	before, start := count(metrics, sent), time.Now()
 	if settings.profile != "" {
 		file, err := os.Create(settings.profile)
@@ -361,6 +369,26 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 		runtime.ReadMemStats(&memory)
 		heap = append(heap, memory.HeapInuse)
 	}
+	// A second can be too short for a busy computer, and creatures that have been
+	// shot take a while to come back.
+	needed := map[string]func() uint64{
+		"play for a tick":  ticks.count,
+		"be told anything": func() uint64 { return count(metrics, sent) - before },
+	}
+	if settings.items || settings.shots || settings.dress || settings.dyes || settings.rests {
+		needed["get anything done"] = done
+	}
+	switch {
+	case settings.trades:
+		needed["trade"], needed["open a trade window"] = trades, windows
+	case settings.talks:
+		needed["talk"] = speeches
+	case settings.shots:
+		needed["shoot"], needed["cast a spell"] = shots, casts
+	}
+	if err := waitForAll(needed, patience, wait); err != nil {
+		return err
+	}
 	ticks.turn(false)
 	took, bytes := time.Since(start), count(metrics, sent)-before
 
@@ -371,16 +399,16 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 	fmt.Fprintf(stdout, "creatures awake: %s; after somebody: %s\n", between(ticks.awake), between(ticks.hunting))
 	fmt.Fprintf(stdout, "searches for a way: %d, which looked at %d places; %d times one had to wait for the next tick\n", ticks.searches, ticks.places, ticks.waited)
 	if settings.talks {
-		fmt.Fprintf(stdout, "talks: %d speeches and %d changes of a journal\n", count(metrics, speeches)-speechesBefore, count(metrics, journals)-journalsBefore)
+		fmt.Fprintf(stdout, "talks: %d speeches and %d changes of a journal\n", speeches(), journals())
 	}
 	if settings.trades {
-		fmt.Fprintf(stdout, "trades: %d requests to buy or sell, %d messages about a trade window\n", count(metrics, bought)+count(metrics, sold)-tradesBefore, count(metrics, windows)-windowsBefore)
+		fmt.Fprintf(stdout, "trades: %d requests to buy or sell, %d messages about a trade window\n", trades(), windows())
 	}
 	if settings.shots {
-		fmt.Fprintf(stdout, "shots: %d with bows, %d spells\n", count(metrics, shot)-shotBefore, count(metrics, cast)-castBefore)
+		fmt.Fprintf(stdout, "shots: %d with bows, %d spells\n", shots(), casts())
 	}
 	if settings.items || settings.talks || settings.shots || settings.dress || settings.dyes || settings.rests {
-		fmt.Fprintf(stdout, "requests: %d done, %d refused\n", count(metrics, done)+count(metrics, dyed)-doneBefore, count(metrics, refused)-refusedBefore)
+		fmt.Fprintf(stdout, "requests: %d done, %d refused\n", done(), refused())
 	}
 	if settings.fights {
 		fmt.Fprintf(stdout, "fights: %d creatures and %d players have died\n", won.Load()-wonBefore, lost.Load()-lostBefore)
@@ -587,6 +615,35 @@ func megabytes(all []uint64) string {
 		fmt.Fprintf(&text, "%d ", one>>20)
 	}
 	return strings.TrimSpace(text.String())
+}
+
+// waitForAll waits until all of this has happened, but not for longer than most.
+// Without that, a measurement says nothing.
+func waitForAll(needed map[string]func() uint64, most time.Duration, wait func(time.Duration) error) error {
+	begun := time.Now()
+	for _, what := range slices.Sorted(maps.Keys(needed)) {
+		for needed[what]() == 0 {
+			if time.Since(begun) >= most {
+				return errors.New("nothing was measured: nobody could " + what)
+			}
+			if err := wait(50 * time.Millisecond); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// since returns how to ask how many messages of these kinds there were since now.
+func since(metrics *observability.Registry, name string, kinds []string) func() uint64 {
+	sum := func() (all uint64) {
+		for _, kind := range kinds {
+			all += count(metrics, fmt.Sprintf("%s{kind=%q}", name, kind))
+		}
+		return all
+	}
+	before := sum()
+	return func() uint64 { return sum() - before }
 }
 
 // count reads one line of the metrics.

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	playv1alpha1 "github.com/atrinik/protocol/gen/go/atrinik/play/v1alpha1"
@@ -39,35 +40,20 @@ func TestMeasure(t *testing.T) {
 			if err != nil {
 				t.Fatal(err, problems.String())
 			}
-			for _, wanted := range []string{"5 players for 1s", "tick:      half within", "connections lost: 0, mistakes: 0", "; 0 failed"} {
+			// That something of each kind has happened is what the tool waits for.
+			wanted := []string{"5 players for ", "tick:      half within", "connections lost: 0, mistakes: 0", "; 0 failed"}
+			switch name {
+			case "items", "dyes":
+				wanted = append(wanted, "requests: ")
+			case "dress", "rests":
+				wanted = append(wanted, "requests: ", " done, 0 refused")
+			case "talks", "trades", "shots":
+				wanted = append(wanted, name+": ")
+			}
+			for _, wanted := range wanted {
 				if !strings.Contains(output.String(), wanted) {
 					t.Errorf("no %q in %s", wanted, output.String())
 				}
-			}
-			if strings.Contains(output.String(), " 0.0 kB/s") {
-				t.Error("nobody was told anything:", output.String())
-			}
-			if name == "items" && (!strings.Contains(output.String(), "requests: ") || strings.Contains(output.String(), ": 0 done")) {
-				t.Error("nobody has taken or dropped anything:", output.String())
-			}
-			if name == "trades" && (!strings.Contains(output.String(), "trades: ") || strings.Contains(output.String(), " 0 messages about a trade")) {
-				t.Error("nobody has traded:", output.String())
-			}
-			if name == "shots" && (!strings.Contains(output.String(), "shots: ") || strings.Contains(output.String(), "shots: 0 ") || strings.Contains(output.String(), " 0 spells") ||
-				strings.Contains(output.String(), "requests: 0 done")) {
-				t.Error("nobody has shot or cast anything:", output.String())
-			}
-			if name == "rests" && (!strings.Contains(output.String(), "requests: ") || strings.Contains(output.String(), "requests: 0 done") || !strings.Contains(output.String(), " done, 0 refused")) {
-				t.Error("nobody has sat down:", output.String())
-			}
-			if name == "dress" && (!strings.Contains(output.String(), "requests: ") || strings.Contains(output.String(), "requests: 0 done") || !strings.Contains(output.String(), " done, 0 refused")) {
-				t.Error("not everybody has changed clothes:", output.String())
-			}
-			if name == "dyes" && (!strings.Contains(output.String(), "requests: ") || strings.Contains(output.String(), "requests: 0 done")) {
-				t.Error("nobody has dyed anything:", output.String())
-			}
-			if name == "talks" && (!strings.Contains(output.String(), "talks: ") || strings.Contains(output.String(), "talks: 0 ")) {
-				t.Error("nobody has said anything:", output.String())
 			}
 		})
 	}
@@ -80,6 +66,24 @@ func TestMeasure(t *testing.T) {
 	if err := run(t.Context(), []string{"-players", "5"}, os.Stdout, os.Stderr); err == nil {
 		t.Error("measures without a world")
 	}
+}
+
+func TestWaitsUntilSomethingHappened(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		begun := time.Now()
+		after := func(moment time.Duration) func() uint64 {
+			return func() uint64 { return uint64(time.Since(begun) / moment) }
+		}
+		wait := func(duration time.Duration) error { time.Sleep(duration); return t.Context().Err() }
+		if err := waitForAll(map[string]func() uint64{"shoot": after(20 * time.Second), "walk": after(time.Second)}, time.Minute, wait); err != nil || time.Since(begun) != 20*time.Second {
+			t.Error(err, time.Since(begun))
+		}
+		err := waitForAll(map[string]func() uint64{"shoot": after(time.Hour), "walk": after(time.Second)}, time.Minute, wait)
+		if err == nil || !strings.Contains(err.Error(), "nobody could shoot") || time.Since(begun) != 80*time.Second {
+			t.Error(err, time.Since(begun))
+		}
+	})
 }
 
 func TestSummary(t *testing.T) {
