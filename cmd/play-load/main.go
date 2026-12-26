@@ -127,8 +127,8 @@ func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) erro
 			kinds++
 		}
 	}
-	if kinds > 1 {
-		return errors.New("nobody does two of these: -fights or -shots, -talks or -trades, -dress, -dyes, -rests")
+	if kinds > 1 || kinds == 1 && settings.items && !settings.talks {
+		return errors.New("nobody does two of these: -items, -fights or -shots, -talks or -trades, -dress, -dyes, -rests; only -items goes with -talks and -trades, for those who do not talk")
 	}
 	if settings.shots && settings.players < 2 || settings.talks && settings.players < 5 {
 		return errors.New("too few players: -shots needs 2, one with a bow and one with a spell, and -talks and -trades need 5, of whom one talks")

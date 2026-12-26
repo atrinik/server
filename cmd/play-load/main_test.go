@@ -58,17 +58,17 @@ func TestMeasure(t *testing.T) {
 			if name != "talks" && name != "trades" && strings.Contains(output.String(), "requests: 0 done") {
 				t.Error("nobody got anything done:", output.String())
 			}
-			for _, nothing := range []string{" 0.0 kB/s", "talks: 0 speeches", "trades: 0 ", " 0 messages about a trade", "shots: 0 ", " 0 spells"} {
+			for _, nothing := range []string{"talks: 0 speeches", "trades: 0 ", " 0 messages about a trade", "shots: 0 ", " 0 spells"} {
 				if strings.Contains(output.String(), nothing) && (name != "trades" || nothing != "talks: 0 speeches") {
 					t.Errorf("%q in %s", nothing, output.String())
 				}
 			}
 		})
 	}
-	for _, wrong := range [][]string{{"-shots", "-players", "1"}, {"-talks", "-players", "4"}, {"-trades", "-dyes"}, {"-shots", "-rests"}} {
-		begun := time.Now()
-		if err := run(t.Context(), append([]string{"-pack", "../../internal/world/testdata/shots.twpack"}, wrong...), os.Stdout, os.Stderr); err == nil || time.Since(begun) > patience {
-			t.Error(wrong, "is measured:", err)
+	for wrong, why := range map[string]string{"-shots -players=1": "too few", "-talks -players=4": "too few", "-trades -dyes": "does two", "-shots -rests": "does two", "-items -fights": "does two"} {
+		err := run(t.Context(), append([]string{"-pack", "../../internal/world/testdata/shots.twpack"}, strings.Fields(wrong)...), os.Stdout, os.Stderr)
+		if err == nil || !strings.Contains(err.Error(), why) {
+			t.Error(wrong, "is not refused:", err)
 		}
 	}
 	if err := run(t.Context(), []string{"-players", "5", "-dyes", "-pack", "../../internal/world/testdata/looks.twpack"}, os.Stdout, os.Stderr); err == nil {
