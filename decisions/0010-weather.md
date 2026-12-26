@@ -118,8 +118,8 @@ nothing has to be sent while it snows or melts. The steps are applied in this or
 | --- | --- | --- |
 | Snow falls with strength *s* | snow + 4 × *s* | Heavy snow is at its deepest after 24 minutes, light snow of strength 30 reaches a quarter after 18 |
 | Rain falls with strength *s* | wet + 8 × *s*, snow - 4 × *s* | The ground is wettest after 10 minutes of heavy rain |
-| Neither falls | wet - 250, above 15 °C - 500, at 0 °C and below - 50 | Puddles dry in about half an hour. Ice stays longer |
-| No snow falls, at *t* degrees above 0 | snow - 40 × *t*, and half of what has melted is added to wet | At 5 °C the deepest snow is gone after 35 minutes |
+| Neither falls, and no snow is melting | wet - 250, above 15 °C - 500, at 0 °C and below - 50 | Puddles dry in about half an hour. Ice stays longer |
+| No snow falls, at *t* degrees above 0 | snow - 40 × *t*, and half of what has melted is added to wet. So a thaw leaves puddles | At 5 °C the deepest snow is gone after 35 minutes |
 | Snow above 12,000 | snow - 1 - a thousandth of what is above | It settles to a thin layer, which stays in frost. What is above is half as much after an hour |
 
 **How deep snow looks.** Thin snow may stay as long as it likes, because it grows from the walls, trees and stones, and looks right at every depth. Where walking gets slower, the ground is closed.
@@ -137,14 +137,14 @@ A year by these numbers, worked out with a small script. Bare is less than 3,000
 
 | | Rain or snow falls | Bare | Thin or closing | Closed, slower | from 60 % | from 85 % | Puddles |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| mild, winter | 21 % | 37 % | 39 % | 24 % | 6 % | 2 % | 15 % |
-| mild, spring | 21 % | 98 % | 2 % | 1 % | 0 % | 0 % | 29 % |
+| mild, winter | 21 % | 37 % | 39 % | 24 % | 6 % | 2 % | 26 % |
+| mild, spring | 21 % | 98 % | 2 % | 1 % | 0 % | 0 % | 30 % |
 | mild, summer | 19 % | 100 % | 0 % | 0 % | 0 % | 0 % | 18 % |
 | mild, autumn | 21 % | 97 % | 2 % | 1 % | 0 % | 0 % | 25 % |
 | foothills, winter | 19 % | 7 % | 26 % | 67 % | 22 % | 5 % | 0 % |
-| foothills, spring | 20 % | 46 % | 19 % | 35 % | 13 % | 2 % | 15 % |
+| foothills, spring | 20 % | 46 % | 19 % | 35 % | 13 % | 2 % | 17 % |
 | foothills, summer | 22 % | 100 % | 0 % | 0 % | 0 % | 0 % | 32 % |
-| foothills, autumn | 20 % | 40 % | 27 % | 33 % | 7 % | 2 % | 12 % |
+| foothills, autumn | 20 % | 40 % | 27 % | 33 % | 7 % | 2 % | 16 % |
 | cold, winter | 33 % | 1 % | 6 % | 93 % | 58 % | 19 % | 0 % |
 | cold, summer | 33 % | 0 % | 6 % | 94 % | 59 % | 19 % | 0 % |
 
