@@ -40,7 +40,7 @@ func TestMeasure(t *testing.T) {
 			if err != nil {
 				t.Fatal(err, problems.String())
 			}
-			// That something of each kind has happened is what the tool waits for.
+			// The tool waits until something of each kind has happened.
 			wanted := []string{"5 players for ", "tick:      half within", "connections lost: 0, mistakes: 0", "; 0 failed"}
 			switch name {
 			case "items", "dyes":
@@ -55,7 +55,21 @@ func TestMeasure(t *testing.T) {
 					t.Errorf("no %q in %s", wanted, output.String())
 				}
 			}
+			if name != "talks" && name != "trades" && strings.Contains(output.String(), "requests: 0 done") {
+				t.Error("nobody got anything done:", output.String())
+			}
+			for _, nothing := range []string{" 0.0 kB/s", "talks: 0 speeches", "trades: 0 ", " 0 messages about a trade", "shots: 0 ", " 0 spells"} {
+				if strings.Contains(output.String(), nothing) && (name != "trades" || nothing != "talks: 0 speeches") {
+					t.Errorf("%q in %s", nothing, output.String())
+				}
+			}
 		})
+	}
+	for _, wrong := range [][]string{{"-shots", "-players", "1"}, {"-talks", "-players", "4"}, {"-trades", "-dyes"}, {"-shots", "-rests"}} {
+		begun := time.Now()
+		if err := run(t.Context(), append([]string{"-pack", "../../internal/world/testdata/shots.twpack"}, wrong...), os.Stdout, os.Stderr); err == nil || time.Since(begun) > patience {
+			t.Error(wrong, "is measured:", err)
+		}
 	}
 	if err := run(t.Context(), []string{"-players", "5", "-dyes", "-pack", "../../internal/world/testdata/looks.twpack"}, os.Stdout, os.Stderr); err == nil {
 		t.Error("dyes without a dye")

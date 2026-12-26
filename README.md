@@ -394,7 +394,7 @@ what the others wear, with `-dress` everybody also puts something on or takes it
 result, and `-state` names a folder on the disk that should be measured. Nothing else heavy should run meanwhile.
 
 A measurement that would show nothing goes on for up to a minute longer, for example until creatures that have been shot are back. If there
-is still not one shot, talk or whatever it is about, it fails and says so.
+is still nothing that got done, no talk, trade, shot or spell, whichever it is about, it fails and says so. How many died with `-fights` can be none.
 
 `ATRINIK_TEST_PACK=world.twpack go test ./internal/game -run '^$' -bench Tick -benchtime 300x`
 measures the ticks alone, also for people among creatures, and for those who stand, stop or come back together. The same with

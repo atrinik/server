@@ -121,6 +121,18 @@ func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) erro
 	settings.talks = settings.talks || settings.trades
 	settings.fights = settings.fights || settings.shots
 	settings.gear = settings.gear || settings.dress || settings.dyes
+	kinds := 0
+	for _, is := range []bool{settings.fights, settings.talks, settings.dress, settings.dyes, settings.rests} {
+		if is {
+			kinds++
+		}
+	}
+	if kinds > 1 {
+		return errors.New("nobody does two of these: -fights or -shots, -talks or -trades, -dress, -dyes, -rests")
+	}
+	if settings.shots && settings.players < 2 || settings.talks && settings.players < 5 {
+		return errors.New("too few players: -shots needs 2, one with a bow and one with a spell, and -talks and -trades need 5, of whom one talks")
+	}
 	if settings.connect != "" {
 		return playAll(ctx, settings)
 	}
