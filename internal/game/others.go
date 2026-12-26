@@ -54,6 +54,7 @@ type Newcomer struct {
 	// Figure is nil for creatures, and if the page does not know about it.
 	Figure     *items.Figure
 	Conditions Conditions
+	Sitting    Sitting
 }
 
 // Point is a position on the plane that the player is on.
@@ -73,6 +74,7 @@ type other struct {
 	// conditions and print are as they were told, and waits is the tick since
 	// which a new figure waits.
 	conditions Conditions
+	sits       Sitting
 	waits      uint32
 	print      uint64
 }
@@ -219,7 +221,7 @@ func (game *Game) standApart(character *character) {
 	x, y := character.pushX, character.pushY
 	character.pushX, character.pushY = 0, 0
 	most := max(math.Abs(x), math.Abs(y))
-	if most < apartStep*walk.UnitsPerTile || character.apart >= apartTicks {
+	if character.isSitting() || most < apartStep*walk.UnitsPerTile || character.apart >= apartTicks {
 		return
 	}
 	character.apart++
@@ -432,6 +434,9 @@ func (game *Game) tellOthers(player *character, update *Update, desk *desk) {
 			known.health, known.danger = one.health, game.dangerOf(player, one)
 			told.Health, told.Danger, told.CanBeAttacked = known.health, known.danger, one.isPrey()
 		}
+		if player.rest.seesResting {
+			known.sits, told.Sitting = one.sits, one.sits
+		}
 		if player.seesFigures {
 			told.Figure, told.Conditions = one.figure, one.conditions
 			known.print, known.conditions, known.waits = one.print, one.conditions, 0
@@ -483,6 +488,10 @@ func (game *Game) tellOthers(player *character, update *Update, desk *desk) {
 		if player.seesFights && known.health != one.health && (update.Sight == nil || len(update.Sight.Health) < game.mostOthers) {
 			known.health = one.health
 			update.sight().Health = append(update.sight().Health, Health{known.newest.ID, known.health})
+		}
+		if known.sits != one.sits && player.rest.seesResting && (update.Sight == nil || len(update.Sight.Sitting) < game.mostOthers) && view.takes(SittingBytes) {
+			known.sits = one.sits
+			update.sight().Sitting = append(update.sight().Sitting, NewSitting{known.newest.ID, known.sits})
 		}
 		if !player.seesFigures {
 			continue

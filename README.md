@@ -107,8 +107,9 @@ In the world it says where you are, and fetches the pieces of the world around y
 - `things` and `items` to see what lies about and what you carry, each with its number, and `help` for
   what to do with them, such as `take 8`, `wear 4`, `open 3`, `put 4` and `drop 4`;
 - `foes` to see whom you could fight, `fight` to go for the nearest until one of you is dead, or `attack 12` and
-  `target 0` to do it by hand. `self` says how you are, and `rest` waits until you are well;
-- `seen` to see what the people in sight wear, and who is weak or poisoned;
+  `target 0` to do it by hand. `self` says how you are, and `rest` sits down and waits until you are well.
+  `sit` and `stand` do only that;
+- `seen` to see what the people in sight wear, who is weak or poisoned, and who sits;
 - `people` to see who can be talked to, `talk 12` to begin, `answer 1` to give an answer, `bye` to end it, and `journal` for
   your quests;
 - `offers` to see what a trader has once a talk has opened the window, `buy 3 2` for two of offer 3, `sell 14 5` for five of your item 14, and
@@ -272,8 +273,8 @@ them. [The design](decisions/0007-play-one-area.md#what-others-see) says why, an
   of its magic never show. The magic shows on items that are not identified, too.
 - **Conditions** are weakness after death and poison so far, also those of creatures.
 - **The world** has all of it in one definition of the type `item_looks`. In a world without it the feature is not offered.
-- **Figures of others** change at most once a second, and a player gets at most 8 of these a tick. Newcomers, items on the ground and
-  figures share 32 KiB in an update. For a connection that has fallen behind by 64 KiB only creatures and conditions still come at once.
+- **Figures of others** change at most once a second, and a player gets at most 8 of these a tick. Newcomers, items on the ground,
+  figures and who sits down or stands up share 32 KiB in an update. For a connection that has fallen behind by 64 KiB only creatures, conditions and who sits still come at once.
 - **Dyes** are the fields `dye.1` to `dye.4` of an item, with the names of the world. Nothing makes them yet. A dyed item never pays for a barter.
 
 `ATRINIK_TEST_PACK=world.twpack go test ./internal/world -run FiguresSay -v` checks for every item of a world that its figure gives nothing away.
@@ -294,7 +295,9 @@ design](decisions/0007-play-one-area.md#fighting) says why they are so.
   lose neither items nor experience.
 - **Leaving** takes 30 seconds for whoever was in a fight in the last 10. If the connection breaks, the character stays as
   long as always, and can be hurt.
-- **Health and mana** come back within 2 minutes.
+- **Health and mana** come back within 2 minutes, and within 40 seconds for whoever sits.
+- **Sitting down** takes 1.5 seconds and is possible at any time. A blow at somebody who sits, or is sitting down, does half as much harm again and
+  makes them stand up. So do walking, attacking, shooting and casting. [`internal/game/rest.go`](internal/game/rest.go) has the rules.
 - **Bows, thrown weapons, wands and rods** need a request for each shot. It hits the first enemy on its way, and walls stop it. A request that comes early
   waits for its turn, and a newer one replaces it. What was shot lies on the ground afterwards, if it is not broken.
 - **Spells** cost mana. Those work that fly in a line and hurt the first enemy, and those that heal or cure poison: in the
@@ -361,6 +364,7 @@ go run ./cmd/play-load -pack world.twpack -trades
 go run ./cmd/play-load -pack world.twpack -shots
 go run ./cmd/play-load -pack world.twpack -crowd -gear
 go run ./cmd/play-load -pack world.twpack -crowd -dress
+go run ./cmd/play-load -pack world.twpack -crowd -gear -rests
 ```
 
 The first runs a server on this computer with 500 simulated players, who connect like browsers
@@ -368,7 +372,7 @@ and walk for a minute. It prints how long the ticks and the saves took, what eac
 memory was in use, and how many connections were lost. With `-crowd` all of them walk on a single
 spot, where everybody sees everybody. With `-items` everybody also takes or drops something twice a second, and with `-fights` everybody
 stands where creatures appear around the start, and attacks the nearest one. With `-talks` one in five stands beside somebody and talks without a pause, while the others walk. `-trades` does the same with traders, where they also buy and sell. With `-shots` everybody stands where creatures appear, and half of them shoot with bows and half cast magic bullet. With `-gear` everybody wears something everywhere and sees
-what the others wear, and with `-dress` everybody also puts something on or takes it off twice a second. Both need a world that says what items look like. `-players`, `-time` and `-cpuprofile` change or explain the
+what the others wear, and with `-dress` everybody also puts something on or takes it off twice a second. Both need a world that says what items look like. With `-rests` everybody stands still, and sits down or stands up twice a second. `-players`, `-time` and `-cpuprofile` change or explain the
 result, and `-state` names a folder on the disk that should be measured. Nothing else heavy should run meanwhile.
 
 `ATRINIK_TEST_PACK=world.twpack go test ./internal/game -run '^$' -bench Tick -benchtime 300x`

@@ -75,6 +75,7 @@ type settings struct {
 	shots   bool
 	gear    bool
 	dress   bool
+	rests   bool
 	profile string
 	connect string
 	state   string
@@ -99,6 +100,7 @@ func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) erro
 	flags.BoolVar(&settings.shots, "shots", false, "like -fights, but they shoot arrows or cast spells twice a second instead")
 	flags.BoolVar(&settings.gear, "gear", false, "everybody wears something everywhere, and sees what others wear")
 	flags.BoolVar(&settings.dress, "dress", false, "like -gear, and everybody puts something on or takes it off twice a second")
+	flags.BoolVar(&settings.rests, "rests", false, "everybody stands still, and sits down or stands up twice a second")
 	flags.StringVar(&settings.profile, "cpuprofile", "", "write what the server spends its time on to a `file` for go tool pprof")
 	flags.StringVar(&settings.state, "state", "", "`folder` on the disk to save to, for a while (default: that for temporary files)")
 	flags.StringVar(&settings.connect, "connect", "", "only for play-load itself: be the players of this server")
@@ -106,7 +108,7 @@ func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) erro
 		return err
 	}
 	if flags.NArg() != 0 || settings.players < 1 || settings.players > mostPlayers || settings.time <= 0 || (settings.pack == "") == (settings.connect == "") {
-		return errors.New("usage: play-load -pack FILE [-players NUMBER] [-time DURATION] [-crowd] [-items] [-fights] [-talks] [-trades] [-shots] [-gear] [-dress] [-state FOLDER] [-cpuprofile FILE]")
+		return errors.New("usage: play-load -pack FILE [-players NUMBER] [-time DURATION] [-crowd] [-items] [-fights] [-talks] [-trades] [-shots] [-gear] [-dress] [-rests] [-state FOLDER] [-cpuprofile FILE]")
 	}
 	settings.talks = settings.talks || settings.trades
 	settings.fights = settings.fights || settings.shots
@@ -286,7 +288,7 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 	}
 	others, stopPlayers := context.WithCancel(ctx)
 	defer stopPlayers()
-	command := exec.CommandContext(others, self, "-connect", listener.Addr().String(), "-players", fmt.Sprint(settings.players), fmt.Sprintf("-crowd=%t", settings.crowd), fmt.Sprintf("-items=%t", settings.items), fmt.Sprintf("-fights=%t", settings.fights), fmt.Sprintf("-talks=%t", settings.talks), fmt.Sprintf("-trades=%t", settings.trades), fmt.Sprintf("-shots=%t", settings.shots), fmt.Sprintf("-gear=%t", settings.gear), fmt.Sprintf("-dress=%t", settings.dress))
+	command := exec.CommandContext(others, self, "-connect", listener.Addr().String(), "-players", fmt.Sprint(settings.players), fmt.Sprintf("-crowd=%t", settings.crowd), fmt.Sprintf("-items=%t", settings.items), fmt.Sprintf("-fights=%t", settings.fights), fmt.Sprintf("-talks=%t", settings.talks), fmt.Sprintf("-trades=%t", settings.trades), fmt.Sprintf("-shots=%t", settings.shots), fmt.Sprintf("-gear=%t", settings.gear), fmt.Sprintf("-dress=%t", settings.dress), fmt.Sprintf("-rests=%t", settings.rests))
 	command.Stdout, command.Stderr = stderr, stderr
 	if err := command.Start(); err != nil {
 		return err
@@ -368,7 +370,7 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 	if settings.shots {
 		fmt.Fprintf(stdout, "shots: %d with bows, %d spells\n", count(metrics, shot)-shotBefore, count(metrics, cast)-castBefore)
 	}
-	if settings.items || settings.talks || settings.shots || settings.dress {
+	if settings.items || settings.talks || settings.shots || settings.dress || settings.rests {
 		fmt.Fprintf(stdout, "requests: %d done, %d refused\n", count(metrics, done)-doneBefore, count(metrics, refused)-refusedBefore)
 	}
 	if settings.fights {
@@ -512,11 +514,15 @@ func nearest(places *world.World, isOne func(world.Creature) bool) []world.Posit
 // walker decides where somebody goes.
 type walker struct {
 	crowd bool
+	still bool
 	steps int
 	way   game.Direction
 }
 
 func (walker *walker) next(random *rand.Rand) game.Direction {
+	if walker.still {
+		return game.Direction{}
+	}
 	switch number := walker.steps; {
 	case walker.crowd && number%4 == 2:
 		// Back again, so that all stay on the spot.

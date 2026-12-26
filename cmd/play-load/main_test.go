@@ -29,7 +29,8 @@ func TestMeasure(t *testing.T) {
 		"talks":  {"-talks", "-pack", "../../internal/world/testdata/talks.twpack"},
 		"trades": {"-trades", "-pack", "../../internal/world/testdata/talks.twpack"},
 		"shots":  {"-shots", "-pack", "../../internal/world/testdata/shots.twpack"},
-		"dress":  {"-crowd", "-dress", "-pack", "../../internal/world/testdata/looks.twpack"}} {
+		"dress":  {"-crowd", "-dress", "-pack", "../../internal/world/testdata/looks.twpack"},
+		"rests":  {"-crowd", "-rests"}} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			var output, problems strings.Builder
@@ -54,6 +55,9 @@ func TestMeasure(t *testing.T) {
 			if name == "shots" && (!strings.Contains(output.String(), "shots: ") || strings.Contains(output.String(), "shots: 0 ") || strings.Contains(output.String(), " 0 spells") ||
 				strings.Contains(output.String(), "requests: 0 done")) {
 				t.Error("nobody has shot or cast anything:", output.String())
+			}
+			if name == "rests" && (!strings.Contains(output.String(), "requests: ") || strings.Contains(output.String(), "requests: 0 done") || !strings.Contains(output.String(), " done, 0 refused")) {
+				t.Error("nobody has sat down:", output.String())
 			}
 			if name == "dress" && (!strings.Contains(output.String(), "requests: ") || strings.Contains(output.String(), "requests: 0 done") || !strings.Contains(output.String(), " done, 0 refused")) {
 				t.Error("not everybody has changed clothes:", output.String())

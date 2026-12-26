@@ -86,6 +86,7 @@ func (flight *flight) shot() Shot {
 
 // acts begins the time until somebody can act again.
 func (one *character) acts(game *Game, act ActKind, delay uint32) {
+	one.standUp()
 	one.fighter.ready = game.tick + delay
 	game.shows(one, act)
 	if one.hero != nil {
@@ -125,6 +126,7 @@ func (game *Game) wish(one *character, request *Request) (isWaiting bool, refusa
 	if refusal != items.None {
 		return false, refusal
 	}
+	one.standUp()
 	if game.tick < one.fighter.ready || one.view.arrives { // The page does not know yet where it is.
 		one.interrupt()
 		one.hero.waiting = &want

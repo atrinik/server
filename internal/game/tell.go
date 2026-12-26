@@ -98,6 +98,8 @@ type Sight struct {
 	// player's character included.
 	Figures    []NewFigure
 	Conditions []NewConditions
+	// Sitting is for whoever has only sat down or stood up, the same.
+	Sitting []NewSitting
 }
 
 // NewFigure is what somebody looks like now.
@@ -130,6 +132,7 @@ type Own struct {
 	// Figure is nil if the page does not know about it.
 	Figure     *items.Figure
 	Conditions Conditions
+	Sitting    Sitting
 }
 
 // TileState is how a tile differs from its piece.
@@ -176,7 +179,7 @@ func (update *Update) size() int {
 		for index := range sight.Figures {
 			bytes += FigureBytes(sight.Figures[index].Figure)
 		}
-		bytes += 16 * len(sight.Conditions)
+		bytes += 16*len(sight.Conditions) + SittingBytes*len(sight.Sitting)
 	}
 	if update.Fight != nil {
 		bytes += 24*len(update.Fight.Hits) + 12*len(update.Fight.Acts) + 64*len(update.Fight.Shots)
@@ -224,6 +227,7 @@ type view struct {
 	// figure and conditions are the player's own, as they were told.
 	figure     uint64
 	conditions Conditions
+	sits       Sitting // the same
 	// room is how many bytes this update may still have for what is new or looks
 	// different in sight. isBehind: only creatures come now.
 	room     int
@@ -280,6 +284,9 @@ func (game *Game) tellPlace(character *character) Update {
 		if character.seesFigures {
 			own.Figure, own.Conditions = character.ownFigure, character.conditions
 			view.figure, view.conditions = own.Figure.Print, own.Conditions
+		}
+		if character.rest.seesResting {
+			own.Sitting, view.sits = character.sits, character.sits
 		}
 		update.sight().Own = own
 	}

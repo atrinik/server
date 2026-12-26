@@ -201,6 +201,7 @@ func TestSizesInSight(t *testing.T) {
 	}
 	count := 200
 	figures, changed := make([]game.NewFigure, 9), make([]game.NewConditions, count+1)
+	sits := game.Sitting{From: math.MaxUint32 - 30, Seated: math.MaxUint32}
 	for index := range figures {
 		figures[index] = game.NewFigure{ID: math.MaxUint32, Figure: largest}
 	}
@@ -220,8 +221,12 @@ func TestSizesInSight(t *testing.T) {
 	if got := size(sight(1, &game.Sight{Figures: figures[:1]}, places)) - empty; got > game.FigureBytes(largest) {
 		t.Error("a figure has", got)
 	}
+	rests := []game.NewSitting{{ID: math.MaxUint32, Sitting: sits}, {ID: math.MaxUint32, Sitting: sits}}
+	if got := size(sight(1, &game.Sight{Sitting: rests}, places)) - size(sight(1, &game.Sight{Sitting: rests[:1]}, places)); got > game.SittingBytes {
+		t.Error("whoever sits has", got)
+	}
 	look := places.Look(0)
-	one := game.Newcomer{Other: far, Name: strings.Repeat("n", 40), Health: 100, Danger: 5, CanBeAttacked: true, CanTalk: true, Conditions: 0xffff &^ 1}
+	one := game.Newcomer{Other: far, Name: strings.Repeat("n", 40), Health: 100, Danger: 5, CanBeAttacked: true, CanTalk: true, Conditions: 0xffff &^ 1, Sitting: sits}
 	if got := size(sight(1, &game.Sight{Others: []game.Newcomer{one}}, places)) - empty; got > game.ThingBytes(&look)+len(one.Name) {
 		t.Error("somebody has", got)
 	}
@@ -236,7 +241,7 @@ func TestSizesInSight(t *testing.T) {
 		t.Error("something on the ground has", got)
 	}
 	// With all else that can be new at once, one message is enough.
-	full := sight(math.MaxUint32, &game.Sight{Own: &game.Own{ID: 1, New: true, Figure: largest}, Figures: figures[:1], Conditions: changed, Health: make([]game.Health, 0),
+	full := sight(math.MaxUint32, &game.Sight{Own: &game.Own{ID: 1, New: true, Figure: largest}, Figures: figures[:1], Conditions: changed, Sitting: rests[:1], Health: make([]game.Health, 0),
 		Moved: slices.Repeat([]game.Other{far}, count), Gone: slices.Repeat([]uint32{math.MaxUint32}, 4*count), Tiles: make([]game.TileState, 512)}, places)
 	for _, tile := range full.Tiles {
 		tile.Level, tile.X, tile.Y, tile.Blocked, tile.TakesAlong, tile.Door = math.MinInt32, -1<<21, -1<<21, true, true, playv1alpha1.Tile_DOOR_OPEN

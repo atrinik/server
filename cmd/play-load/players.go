@@ -54,11 +54,14 @@ func playOne(ctx context.Context, settings settings, number int) error {
 	socket.SetReadLimit(play.MaximumServerMessageBytes)
 	group, ctx := errgroup.WithContext(ctx)
 	features := []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING, playv1alpha1.Feature_FEATURE_CHARACTERS}
-	if settings.items || settings.fights || settings.talks || settings.gear {
+	if settings.items || settings.fights || settings.talks || settings.gear || settings.rests {
 		features = append(features, playv1alpha1.Feature_FEATURE_ITEMS, playv1alpha1.Feature_FEATURE_SPEED)
 	}
-	if settings.fights {
+	if settings.fights || settings.rests {
 		features = append(features, playv1alpha1.Feature_FEATURE_FIGHTING)
+	}
+	if settings.rests {
+		features = append(features, playv1alpha1.Feature_FEATURE_RESTING)
 	}
 	if settings.talks {
 		features = append(features, playv1alpha1.Feature_FEATURE_TALKING)
@@ -69,7 +72,7 @@ func playOne(ctx context.Context, settings settings, number int) error {
 	if settings.gear {
 		features = append(features, playv1alpha1.Feature_FEATURE_FIGURES)
 	}
-	hands := &hands{offers: make(map[uint32]*playv1alpha1.Offer), prices: make(map[uint32]uint64), isFighting: settings.fights, isDressing: settings.dress, worn: make(map[uint32]*playv1alpha1.Item), isShooting: settings.shots, casts: number%2 == 0, isTalking: settings.talksTo(number), people: make(map[uint32]bool), foes: make(map[uint32]*playv1alpha1.Position), random: rand.New(rand.NewPCG(4, uint64(number))), carried: make(map[uint32]bool), lying: make(map[uint32]bool), inside: make(map[uint32]bool)}
+	hands := &hands{offers: make(map[uint32]*playv1alpha1.Offer), prices: make(map[uint32]uint64), isFighting: settings.fights, isDressing: settings.dress, isResting: settings.rests, worn: make(map[uint32]*playv1alpha1.Item), isShooting: settings.shots, casts: number%2 == 0, isTalking: settings.talksTo(number), people: make(map[uint32]bool), foes: make(map[uint32]*playv1alpha1.Position), random: rand.New(rand.NewPCG(4, uint64(number))), carried: make(map[uint32]bool), lying: make(map[uint32]bool), inside: make(map[uint32]bool)}
 	group.Go(func() error {
 		if err := send(ctx, socket, &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Hello{Hello: &playv1alpha1.ClientHello{
 			Features: features}}}); err != nil {
@@ -103,7 +106,7 @@ func playOne(ctx context.Context, settings settings, number int) error {
 				if !hasArrived {
 					hasArrived = true
 					group.Go(func() error { return walk(ctx, socket, settings, number) })
-					if settings.items || settings.fights || hands.isTalking || settings.dress {
+					if settings.items || settings.fights || hands.isTalking || settings.dress || settings.rests {
 						group.Go(func() error { return takeAndDrop(ctx, socket, hands) })
 					}
 				}
@@ -123,7 +126,7 @@ func playOne(ctx context.Context, settings settings, number int) error {
 // walk makes a step 20 times a second, and sends the last five each time.
 func walk(ctx context.Context, socket *websocket.Conn, settings settings, number int) error {
 	random := rand.New(rand.NewPCG(3, uint64(number)))
-	walker := walker{crowd: settings.crowd || settings.fights || settings.talksTo(number)}
+	walker := walker{crowd: settings.crowd || settings.fights || settings.talksTo(number), still: settings.rests}
 	ticker := time.NewTicker(game.TickTime)
 	defer ticker.Stop()
 	var steps []*playv1alpha1.Step
@@ -162,6 +165,7 @@ type hands struct {
 	isWaiting      bool
 	isFighting     bool
 	isDressing     bool
+	isResting      bool
 	worn           map[uint32]*playv1alpha1.Item // what can be, by its number
 	isShooting     bool
 	casts          bool // spells instead of arrows
@@ -315,6 +319,9 @@ func (hands *hands) next() *playv1alpha1.ClientMessage {
 	hands.isWaiting = true
 	hands.request++
 	request := hands.request + 1 // 1 was for entering.
+	if hands.isResting {
+		return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Sit{Sit: &playv1alpha1.Sit{Request: request, Down: request%2 == 0}}}
+	}
 	if hands.isDressing {
 		all := slices.Sorted(maps.Keys(hands.worn))
 		if len(all) == 0 {

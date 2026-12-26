@@ -346,7 +346,7 @@ func (client *client) enter(way *playv1alpha1.ClientMessage) error {
 	client.carried, client.money, client.load, client.isWhole = make(map[uint32]*playv1alpha1.Item), nil, nil, false
 	features := []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING, playv1alpha1.Feature_FEATURE_CHARACTERS,
 		playv1alpha1.Feature_FEATURE_ITEMS, playv1alpha1.Feature_FEATURE_FIGHTING, playv1alpha1.Feature_FEATURE_SPEED, playv1alpha1.Feature_FEATURE_TALKING,
-		playv1alpha1.Feature_FEATURE_TRADE, playv1alpha1.Feature_FEATURE_FIGURES}
+		playv1alpha1.Feature_FEATURE_TRADE, playv1alpha1.Feature_FEATURE_FIGURES, playv1alpha1.Feature_FEATURE_RESTING}
 	defer func() {
 		if !entered {
 			line.cut()
@@ -365,6 +365,7 @@ func (client *client) enter(way *playv1alpha1.ClientMessage) error {
 		case *playv1alpha1.ServerMessage_Hello:
 			hasWorld = slices.Contains(kind.Hello.GetFeatures(), playv1alpha1.Feature_FEATURE_WORLD)
 			client.serverHasItems = slices.Contains(kind.Hello.GetFeatures(), playv1alpha1.Feature_FEATURE_ITEMS)
+			client.serverHasResting = slices.Contains(kind.Hello.GetFeatures(), playv1alpha1.Feature_FEATURE_RESTING)
 			client.serverHasFights = slices.Contains(kind.Hello.GetFeatures(), playv1alpha1.Feature_FEATURE_FIGHTING)
 			client.serverHasTalks = slices.Contains(kind.Hello.GetFeatures(), playv1alpha1.Feature_FEATURE_TALKING)
 			client.done = 0

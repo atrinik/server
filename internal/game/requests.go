@@ -42,6 +42,7 @@ const (
 	Accept   // Count of Offer for Price each, for Item if it is a service for one
 	Sell     // Count of Item to Thing for Price each
 	EndTrade // whatever is open
+	Rest     // sit Down after LastStep, or stand up
 )
 
 // Request is something that a player wants to do. All numbers are those of the
@@ -74,6 +75,9 @@ type Request struct {
 	// copper coin, as the player has seen it.
 	Offer uint32
 	Price int64
+	Down  bool
+	// LastStep is the last one that was made before the request.
+	LastStep uint32
 }
 
 // Answer is what came of a request.
@@ -265,6 +269,8 @@ func (game *Game) do(character *character, request *Request, answer *Answer) ite
 	switch request.Act {
 	case Aim:
 		return game.aim(character, request)
+	case Rest:
+		return game.sit(character, request)
 	case SetQuickSlot:
 		return game.setQuickSlot(character, request, key)
 	case Talk:

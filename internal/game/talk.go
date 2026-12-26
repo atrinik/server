@@ -261,6 +261,7 @@ func (one *character) race() string {
 // moveTo puts a player's character elsewhere, where it can stand.
 func (game *Game) moveTo(one *character, to world.Position) {
 	x, y := to.Tile()
+	one.standUp()
 	if one.plane != to.Plane {
 		one.arrive()
 	}

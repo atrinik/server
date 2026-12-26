@@ -77,6 +77,7 @@ type warrior struct {
 	facts    map[string]int32
 	others   map[uint32]Newcomer
 	target   Target
+	sits     map[uint32]Sitting // of whoever sits, the character included
 	fights   []Fight
 	died     []Died
 	me_      uint32
@@ -102,7 +103,7 @@ func (warrior *warrior) enter(state *saved.State) {
 	warrior.own, warrior.target, warrior.open = OwnState{}, Target{}, 0
 	places := warrior.game.options.World
 	warrior.visit = warrior.game.Enter(Entry{ID: warrior.id, Seat: warrior.seat, Name: fmt.Sprint("Hero ", warrior.id), State: state, Strength: 100,
-		Fighter: places.PlayerLook("human_male").Fighter, SeesItems: true, KnowsSpeed: true, SeesFights: true})
+		Fighter: places.PlayerLook("human_male").Fighter, SeesItems: true, KnowsSpeed: true, SeesFights: true, SeesResting: true})
 	warrior.game.Tick()
 	warrior.hear()
 	if !warrior.own.IsStart || warrior.own.Vitals == nil || warrior.own.Progress == nil {
@@ -141,20 +142,37 @@ func (warrior *warrior) hear() {
 		}
 		if update.Arrived != nil {
 			clear(warrior.others)
+			warrior.sits = map[uint32]Sitting{}
 			warrior.me_, warrior.target, warrior.position = update.Arrived.Own, Target{}, update.Arrived.Self.Position
 		}
 		if sight := update.Sight; sight != nil {
 			if sight.Own != nil {
 				warrior.position = sight.Own.Position
+				if sight.Own.New && sight.Own.Sitting != (Sitting{}) {
+					warrior.sits[sight.Own.ID] = sight.Own.Sitting
+				}
 			}
 			for _, one := range sight.Others {
 				warrior.others[one.ID] = one
+				if delete(warrior.sits, one.ID); one.Sitting != (Sitting{}) {
+					warrior.sits[one.ID] = one.Sitting
+				}
 				if one.IsPlayer && (one.CanBeAttacked || one.Danger != 0) || one.CanBeAttacked != (one.Danger != 0 || one.CanBeAttacked) {
 					warrior.Fatalf("%+v", one)
 				}
 			}
 			for _, id := range sight.Gone {
 				delete(warrior.others, id)
+				delete(warrior.sits, id)
+			}
+			for _, one := range sight.Sitting {
+				knows(one.ID, "sitting of")
+				if warrior.sits[one.ID] == one.Sitting {
+					warrior.Fatalf("told twice: %+v", one)
+				}
+				if delete(warrior.sits, one.ID); one.Sitting != (Sitting{}) {
+					warrior.sits[one.ID] = one.Sitting
+				}
 			}
 			for _, one := range sight.Health {
 				knows(one.ID, "health of")
