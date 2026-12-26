@@ -279,7 +279,7 @@ Ticks begin at 0 with each start of the server. The last midnight and the beginn
 
 - Only areas in pieces that it has been told of. The area of a tile comes from its zone in the piece, so nothing is said about tiles that the page does not know. An area that exists only in a hidden room is told with that room.
 - A change is told **2 minutes before it begins**. Not how long a spell lasts, nor the next one. A page that is changed learns nothing that others cannot see.
-- Whoever comes later gets for each line the last point before now and those after it, and snow and wetness as they are. It takes about 100 bytes for each area.
+- Whoever comes later gets for each line the same points as everybody else, from the last one before now on, and snow and wetness as they are. It takes about 100 bytes for each area.
 
 **Older pages** see no weather. Everything else works for them: speed is told as always, and whoever is out of sight in fog is not told. They do not learn why. **Older servers** send no calendar, and the page stays at noon as today.
 **An older world** has no areas, and then the server has neither weather nor effects. So the effects cannot come before the content that says where they belong.
