@@ -481,6 +481,33 @@ func TestUsingAnItemWithoutAnotherUse(t *testing.T) {
 	hero.tells("It rings.")
 }
 
+// What the usual way refuses is still said, and whatever comes to nothing looks
+// like an item that is of no use.
+func TestUsingAnItemWithAnotherUse(t *testing.T) {
+	t.Parallel()
+	hero := talkWith(t, newYard(t), 1, spot(39.5, 1651.5), choring("", saved.Item{Definition: "oil", Count: 5}, saved.Item{Definition: "lamp"}, saved.Item{Definition: "stone_block"}))
+	fill := func(on string) items.Refusal {
+		refusal := hero.ask(Request{Act: UseItem, Item: carriedOne(hero.carried, "oil").ID, OnItem: carriedOne(hero.carried, on).ID})
+		hero.tells("It drips.")
+		return refusal
+	}
+	if first := fill("lamp"); first != items.None {
+		t.Error(first)
+	}
+	for range 2 {
+		fill("lamp")
+	}
+	if full, block := fill("lamp"), fill("block of stone"); full != items.CannotUse || block != items.CannotUse {
+		t.Error(full, block)
+	}
+	for _, request := range []Request{{Act: UseItem}, {Act: UseItem, OnThing: hero.me_}} {
+		request.Item = carriedOne(hero.carried, "block of stone").ID
+		if refusal := hero.ask(request); refusal != items.CannotUse {
+			t.Error(refusal)
+		}
+	}
+}
+
 func TestTakingAllWithTriggers(t *testing.T) {
 	t.Parallel()
 	// What prevented one thing does not hide why another one stays.
@@ -491,8 +518,23 @@ func TestTakingAllWithTriggers(t *testing.T) {
 		t.Error(refusal)
 	}
 	hero.tells("You do not need any cress.")
-	// Whoever is sent away takes nothing more from there.
+	// So it is if the other one has a trigger, too.
 	game := newYard(t)
+	for _, pile := range game.piles.heaps {
+		for index := range pile.stacks {
+			if stack := &pile.stacks[index]; pile.tile.X == 36 && stack.trigger == nil {
+				stack.trigger = &story.Trigger{When: story.PickUp}
+			}
+		}
+	}
+	hero = talkWith(t, game, 1, spot(36.5, 1652.5), choring("", saved.Item{Definition: "stone_block", Count: 5000}))
+	heap = hero.at(36, 1653).ID
+	hero.must(Request{Act: Open, Thing: heap})
+	if refusal := hero.ask(Request{Act: TakeAll, Thing: heap}); refusal != items.TooHeavy {
+		t.Error("with another trigger:", refusal)
+	}
+	// Whoever is sent away takes nothing more from there.
+	game = newYard(t)
 	for _, pile := range game.piles.heaps {
 		for index := range pile.stacks {
 			if stack := &pile.stacks[index]; pile.tile.X == 36 && stack.trigger != nil {

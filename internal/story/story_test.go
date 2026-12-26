@@ -439,7 +439,7 @@ func TestMistakesInTriggers(t *testing.T) {
 		`{"when": "pick_up", "stays_for_others": true, "cases": [{"steps": []}]}`,
 		`{"when": "pick_up", "stays_for_others": true, "cases": [{"prevents": true, "steps": [{"do": "give", "item": "apple"}]}]}`,
 		`{"when": "pick_up", "stays_for_others": true, "cases": [{"steps": [{"do": "change_item", "fields": {"is_quest_item": true}}, {"do": "change_item", "fields": {"is_quest_item": false}}]}]}`,
-		reach(`"if": [{"check": "carries"}]`), reach(`"if": [{"check": "gender", "gender": "mael"}]`), reach(`"if": [{"check": "knows_spell"}]`),
+		reach(`"if": [{"check": "carries"}]`), reach(`"if": [{"check": "carries", "named": "lamp"}]`), reach(`"if": [{"check": "gender", "gender": "mael"}]`), reach(`"if": [{"check": "knows_spell"}]`),
 		`{"when": "pick_up", "stays_for_others": true, "cases": [{"if": [{"check": "quest_begun", "quest": "q"}], "prevents": true, "steps": []}]}`,
 	} {
 		if _, _, err := aTrigger(t, trigger); err == nil {

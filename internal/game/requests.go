@@ -360,14 +360,16 @@ func (game *Game) do(character *character, request *Request, answer *Answer) ite
 	case UseBag:
 		after, refusal = carried.UseBag(keys, key, request.Group)
 	case UseItem:
-		hasHappened := false
+		// If something has come of the trigger, an item without a usual way is not
+		// refused, nor is one that is gone by it.
+		hasHappened, hasUse := false, false
 		if stack := carried.Find(key); stack != nil {
 			if trigger := game.options.World.Stories().ForUse(stack.Definition()); trigger != nil {
 				said, came := game.useFor(character, request, trigger)
 				if came == isOver {
 					return said
 				}
-				hasHappened = came == goesOn
+				hasHappened, hasUse = came == goesOn, request.OnThing == 0 && !request.OnTile && stack.HasUse(request.OnItem != 0)
 				carried = character.carried
 				after = carried
 			}
@@ -391,8 +393,8 @@ func (game *Game) do(character *character, request *Request, answer *Answer) ite
 		default:
 			refusal = items.CannotUse
 		}
-		if hasHappened {
-			refusal = items.None // It was of use, whatever its usual way is.
+		if hasHappened && (refusal == items.Gone || refusal == items.CannotUse && !hasUse) {
+			refusal = items.None
 		}
 	}
 	character.carried = after
@@ -446,19 +448,22 @@ func (game *Game) takeAll(character *character, pile *pile) items.Refusal {
 			started = append(started, one.Key)
 		}
 	}
-	// If a trigger prevents it, the player is told so.
-	isTold, refused, at := false, items.Gone, character.position()
+	// Refused is why the first of them stayed. If a trigger prevented it, there is
+	// a text instead.
+	refused, at := items.None, character.position()
 	for _, key := range started {
 		before := character.carried
-		refused = game.take(character, pile, key, 0)
+		refusal := game.take(character, pile, key, 0)
 		if character.position() != at {
 			return items.None // That has sent the player elsewhere.
 		}
 		hasFound = hasFound || character.carried != before
-		isTold = isTold || refused == items.None
+		if refused == items.None {
+			refused = refusal
+		}
 	}
 	if len(started) > 0 && !slices.ContainsFunc(pile.stacks, func(one lying) bool { return one.trigger == nil && !one.isFixed }) {
-		if hasFound || isTold {
+		if hasFound {
 			return items.None
 		}
 		return refused

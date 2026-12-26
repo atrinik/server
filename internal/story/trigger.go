@@ -52,8 +52,8 @@ type Event struct {
 	Reply
 	// Prevents: what usually happens does not.
 	Prevents bool
-	// Holds: one of the cases did.
-	Holds bool
+	// Happens: something comes of it that the player may notice.
+	Happens bool
 }
 
 // Happen works out what a trigger does. Without a case that holds that is
@@ -75,7 +75,8 @@ func (book *Book) Happen(scene *Scene, trigger *Trigger) (*Event, error) {
 				return nil, err
 			}
 		}
-		return &Event{Reply: run.reply, Prevents: one.Prevents, Holds: true}, nil
+		happens := len(run.reply.Lines) > 0 || run.reply.Move != nil || run.reply.Own != scene.Own
+		return &Event{Reply: run.reply, Prevents: one.Prevents, Happens: happens}, nil
 	}
 	return &Event{Reply: run.reply}, nil
 }
@@ -197,7 +198,7 @@ func (book *Book) checkCondition(condition *Condition, when When) error {
 		return fmt.Errorf("%q is no direction", condition.Direction)
 	case need == aUse && (!slices.Contains(Layers, condition.Layer) || condition.Named == "" || condition.Tiles < 1 || condition.Tiles > MostTiles):
 		return fmt.Errorf("an item cannot be used on a thing %d tiles away in the layer %q", condition.Tiles, condition.Layer)
-	case condition.Check == "carries" && condition.Item == "" && condition.Named == "" || condition.Check == "knows_spell" && condition.Spell == "" ||
+	case condition.Check == "carries" && condition.Item == "" || condition.Check == "knows_spell" && condition.Spell == "" ||
 		condition.Check == "gender" && condition.Gender != "male" && condition.Gender != "female":
 		return fmt.Errorf("the condition %q does not say of what", condition.Check)
 	case strings.HasPrefix(condition.Check, "part_") && condition.Part == "" || strings.HasPrefix(condition.Check, "quest_") && condition.Quest == "":

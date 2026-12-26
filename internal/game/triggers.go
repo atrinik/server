@@ -108,7 +108,7 @@ func (game *Game) useFor(one *character, request *Request, trigger *story.Trigge
 	switch refusal := game.happen(one, event); {
 	case refusal != items.None || event.Prevents:
 		return refusal, isOver
-	case event.Holds:
+	case event.Happens:
 		return items.None, goesOn
 	}
 	return items.None, notStarted

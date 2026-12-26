@@ -619,6 +619,8 @@ TRIGGERS = {
         {"if": [{"check": "carries", "item": "token"}], "steps": [
             {"do": "send_to", "plane": "overworld", "layer": 0, "x": CX * SIZE + 20, "y": CY * SIZE + 19}, tell("You slip.")]}]},
     "secret_echo": {"when": "reach", "cases": [{"steps": [tell("It echoes.")]}]},
+    "secret_oil": {"when": "use_item", "item": "oil", "cases": [{"steps": [tell("It drips.")]}]},
+    "secret_block": {"when": "use_item", "item": "stone_block", "cases": [{"steps": []}]},
     "secret_ring": {"when": "use_item", "item": "bond", "cases": [
         {"if": [{"check": "used_on", "layer": "wall", "named": "old well", "tiles": 3}], "steps": [tell("It hums.")]}, {"steps": [tell("It rings.")]}]},
     "secret_fill": {"when": "use_item", "item": "bucket", "cases": [
