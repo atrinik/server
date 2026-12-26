@@ -520,7 +520,7 @@ func TestPlayBrynknot(t *testing.T) {
 	before := new.copper()
 	new.talk("Melanye", "Here it is")
 	new.do("bye")
-	if after := new.copper(); after != before+100 {
+	if after := new.copper(); after != before+1000 { // ten silver coins
 		t.Fatal("thanks:", after-before, "copper")
 	}
 	new.do("journal")
