@@ -290,7 +290,7 @@ func TestAPlayerBeatsARat(t *testing.T) {
 	hero := fightWith(t, game, 1, arena, nil)
 	game.options.Save = kept.take
 	if *hero.own.Vitals != (Vitals{32, 32, 16, 16}) || *hero.own.Progress != (Progress{1, 0, 0, 2000}) || len(hero.skills)+len(hero.effects) != 0 ||
-		hero.facts["strength"] != 13_000 || hero.facts["damage"] != 3000 || hero.facts["armor_class"] != 1000 || hero.facts["attack.impact"] != 100_000 {
+		hero.facts["strength"] != 13_000 || hero.facts["damage"] != 1375 || hero.facts["armor_class"] != 1000 || hero.facts["attack.impact"] != 100_000 {
 		t.Fatalf("%+v %+v %v", hero.own.Vitals, hero.own.Progress, hero.facts)
 	}
 	hero.tick()
@@ -332,7 +332,7 @@ func TestAPlayerBeatsARat(t *testing.T) {
 			t.Fatal("not after a minute")
 		}
 	}
-	if hits == 0 || misses == 0 || got == 0 || harm < 11 || harm > 15 {
+	if hits == 0 || misses == 0 || got == 0 || harm < 11 || harm > 20 {
 		t.Error(hits, "hits,", misses, "misses,", got, "got; harm", harm)
 	}
 	if hero.target.ID != 0 || len(won) != 1 || won[0] != 1 || hero.own.Progress.Experience != 102 || hero.skills["unarmed"].Experience != 102 || hero.skills["unarmed"].Level != 1 {
@@ -389,7 +389,7 @@ func TestARatBeatsAPlayer(t *testing.T) {
 	if update.Died == nil || update.Fight == nil || update.Sight == nil || update.Sight.Own == nil || update.Own == nil || update.Targeted == nil || update.Targeted.ID != 0 {
 		t.Fatalf("%+v", update)
 	}
-	if hero.position != game.options.World.Start() || *hero.own.Vitals != (Vitals{26, 26, 16, 16}) || hero.effects[Weakness].Seconds != 300 || hero.facts["damage"] != 2400 {
+	if hero.position != game.options.World.Start() || *hero.own.Vitals != (Vitals{26, 26, 16, 16}) || hero.effects[Weakness].Seconds != 300 || hero.facts["damage"] != 1100 {
 		t.Errorf("%+v %+v %+v", hero.position, hero.own.Vitals, hero.effects)
 	}
 	if rat.creature.mood != returning || rat.fighter.health != rat.fighter.MaxHealth {
@@ -408,7 +408,7 @@ func TestARatBeatsAPlayer(t *testing.T) {
 		t.Error(seconds, "seconds left")
 	}
 	hero.until("is strong again", 295*ticksPerSecond+2, func() bool { return len(hero.effects) == 0 })
-	if hero.own.Vitals.MaxHealth != 32 || hero.facts["damage"] != 3000 {
+	if hero.own.Vitals.MaxHealth != 32 || hero.facts["damage"] != 1375 {
 		t.Errorf("%+v", hero.own.Vitals)
 	}
 }

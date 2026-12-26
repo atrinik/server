@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	fightHelp = `In a fight: foes, target THING (0 for nobody), attack THING, self, fight [THING] until one of you is dead (without a number, the nearest),
+	fightHelp = `In a fight: foes, target THING (0 for nobody), attack THING, self, fight [THING [PERCENT]] until one of you is dead (without a number, the nearest) or less than PERCENT of your health is left,
 and rest until you are well. spells, shoot [THING] or shoot to DIRECTION from 0 to 255 with 0 to the north, cast SPELL [THING] or cast SPELL to DIRECTION,
 and slot NUMBER item ITEM, slot NUMBER spell SPELL or slot NUMBER for nothing.`
 	// longestFight is after how long the client gives up, or stops resting.
@@ -300,7 +300,14 @@ func (client *client) handleFight(words []string) (bool, error) {
 		}
 		fmt.Fprintln(client.output, "You are well.")
 	case "fight":
-		return true, client.fight(thing)
+		least := uint64(0)
+		if len(words) > 2 {
+			var err error
+			if least, err = strconv.ParseUint(words[2], 10, 7); err != nil {
+				return true, errItemUsage
+			}
+		}
+		return true, client.fight(thing, uint32(least))
 	default:
 		if err := client.aim(thing, words[0] == "attack"); err != nil {
 			return true, err
@@ -343,8 +350,9 @@ func (client *client) nearest() uint32 {
 	return found
 }
 
-// fight attacks somebody, and goes after them until one is dead.
-func (client *client) fight(thing uint32) error {
+// fight attacks somebody, and goes after them until one is dead or less than so
+// many percent of the health are left.
+func (client *client) fight(thing, least uint32) error {
 	client.mu.Lock()
 	if thing == 0 {
 		thing = client.nearest()
@@ -364,6 +372,11 @@ func (client *client) fight(thing uint32) error {
 		client.mu.Lock()
 		foe, isThere := client.others[thing]
 		hasDied := client.deaths != deaths
+		if vitals := client.vitals; !hasDied && isThere && vitals.GetHealth()*100 < vitals.GetMaxHealth()*least {
+			client.mu.Unlock()
+			fmt.Fprintf(client.output, "You give up. Health %d of %d.\n", vitals.GetHealth(), vitals.GetMaxHealth())
+			return errors.Join(client.aim(0, false), client.stop(ticker))
+		}
 		if hasDied || !isThere {
 			if !hasDied {
 				fmt.Fprintf(client.output, "%s is gone. ", strings.ToUpper(name[:1])+name[1:])

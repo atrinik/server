@@ -28,6 +28,10 @@ const (
 	closeTiles = 1.0
 	reachTiles = 1.5
 
+	// chaseTimes is how much faster a creature is after somebody. In Classic it
+	// is 2. Here nobody shoots it without a risk.
+	chaseTimes = 4
+
 	// A creature gives up when its target was out of sight for so long, or
 	// when it is this far from its place.
 	giveUpTicks = 5 * ticksPerSecond
@@ -86,8 +90,9 @@ const (
 type creature struct {
 	den  *den
 	kind *world.Creature
-	// calm and fast move it when it is calm and when it is after somebody.
-	calm, fast *gait
+	// calm and fast move it when it is calm and when it is after somebody,
+	// near for the last bit to them.
+	calm, fast, near *gait
 
 	mood   mood
 	target *character
@@ -203,8 +208,11 @@ func (game *Game) appear(den *den) {
 			break
 		}
 	}
+	calm, fast := game.gaitOf(kind.Speed), game.gaitOf(chaseTimes*kind.Speed)
 	den.who = &character{plane: den.spawn.At.Plane, level: den.spawn.At.Level, at: den.at, facing: facingSouth, look: kind.Look,
-		idle: 2 * stoppedTicks, creature: &creature{den: den, kind: kind, calm: game.gaitOf(kind.Speed), fast: game.gaitOf(2 * kind.Speed)}}
+		idle: 2 * stoppedTicks, creature: &creature{den: den, kind: kind, calm: calm, fast: fast,
+			// With the finder of the fast one, a way that it has begun goes on without a step back.
+			near: &gait{walker: calm.walker, finder: fast.finder, step: calm.step}}}
 	game.arm(den.who)
 }
 
@@ -451,8 +459,11 @@ func (game *Game) hunt(one *character) {
 		}
 		return
 	}
-	before := one.at
-	if game.follow(one, creature.fast, creature.last); one.at != before {
+	gait, before := creature.fast, one.at
+	if isSeen && isWithin(one.at, creature.last, closeTiles+gait.step) {
+		gait = creature.near // so that it does not end up too near
+	}
+	if game.follow(one, gait, creature.last); one.at != before {
 		creature.noWay = 0
 	}
 }

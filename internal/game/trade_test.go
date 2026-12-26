@@ -527,6 +527,32 @@ func TestThePriest(t *testing.T) {
 	}
 }
 
+// Up to some level a service can cost nothing. Whoever gets above it while the
+// window is open hears the new price.
+func TestFreeForBeginners(t *testing.T) {
+	t.Parallel()
+	game, _ := newTown(t)
+	player := customer(t, game, 1, 1000)
+	player.goTo(39.5, 1648.5)
+	player.visitShop("priest")
+	me := player.me()
+	for _, at := range []struct{ level, price int64 }{{2, 0}, {3, 11}} {
+		me.fighter.level = at.level
+		player.tick()
+		if price := player.offered("first aid").Price; price != at.price*1000 {
+			t.Fatal("level", at.level, "pays", price)
+		}
+		if refusal := player.buy("first aid", 1); refusal != items.NotPossible {
+			t.Fatal("not poisoned:", refusal)
+		}
+		me.fighter.poison.add(100, nil, "")
+		money := me.carried.Money
+		if refusal := player.buy("first aid", 1); refusal != items.None || me.fighter.poison.left != 0 || me.carried.Money != money-at.price {
+			t.Fatal("level", at.level, refusal, me.fighter.poison, me.carried.Money)
+		}
+	}
+}
+
 func TestIdentifying(t *testing.T) {
 	t.Parallel()
 	game, _ := newTown(t)

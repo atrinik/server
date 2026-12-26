@@ -66,6 +66,9 @@ const (
 	leastDamage = 800
 	// Whoever a weapon is made against is hit this much harder, in percent.
 	slaying = 175
+	// A creature of twice the level of its target hits this much harder, in
+	// percent, one of three times the level twice as much, and so on.
+	overpowering = 60
 
 	mostBlock      = 50
 	mostAbsorb     = 90
@@ -94,6 +97,10 @@ type Body struct {
 	Race, Slays   string
 	// Delay is the time from a strike to the next action.
 	Delay time.Duration
+	// Level counts for creatures that fight players: the further one is above
+	// its target, the harder it hits. Players do not get stronger that way.
+	Level      int64
+	IsCreature bool
 }
 
 // Blow is what came of a strike.
@@ -127,6 +134,10 @@ func Strike(attacker, target *Body, random *rand.Rand) Blow {
 	damage := attacker.Damage
 	if attacker.Slays != "" && attacker.Slays == target.Race {
 		damage = damage * slaying / 100
+	}
+	if attacker.IsCreature && attacker.Level > target.Level && !target.IsCreature {
+		least := max(target.Level, 1)
+		damage += damage * (attacker.Level - least) * overpowering / 100 / least
 	}
 	return Hurt(damage, &attacker.Attack, target, random)
 }
@@ -166,8 +177,19 @@ func (percents *Percents) main() Kind {
 	return main
 }
 
-// Grown is what damage becomes with the level.
+// Grown is what the damage of a spell or trap becomes with the level.
 func Grown(damage, level int64) int64 { return damage * (3 + level) / 4 }
+
+// struck is what the damage of a weapon becomes with the level of the skill.
+// Those below level 4 get a start.
+func struck(damage, level int64) int64 { return max(Grown(damage, level), damage*(10+level)/8) }
+
+// A creature does this much of its damage, in thousandths, and so much more for
+// each level.
+const (
+	creatureDamage      = 440
+	creatureDamageGrows = 308
+)
 
 // Creature is what the world says about how a creature fights.
 type Creature struct {
@@ -186,14 +208,13 @@ type Creature struct {
 
 // Body is how the creature fights at a level.
 func (creature *Creature) Body(level int64) Body {
-	health := creature.Health * (level + 3 + level/2)
-	if level <= 5 {
-		health = health * (level + 4) / 10 // The first ones are weak.
-	}
+	early := min(level, 6) // The first ones are weak.
 	return Body{
-		MaxHealth: max(health, Whole), Healing: creature.Healing,
+		MaxHealth: max(creature.Health*(level+3+level/2)*(8+early)/14, Whole), Healing: creature.Healing,
 		Hit: creature.Hit + level + level/3, Range: creature.Range, Armor: creature.Armor + level,
-		Damage: Grown(creature.Damage, level), Attack: creature.Attack, Protection: creature.Protection, Race: creature.Race, Delay: creature.Delay,
+		Damage: creature.Damage * (creatureDamage + creatureDamageGrows*level) / Whole * (14 + early) / 20,
+		Attack: creature.Attack, Protection: creature.Protection, Race: creature.Race, Delay: creature.Delay,
+		Level: level, IsCreature: true,
 	}
 }
 
@@ -287,9 +308,9 @@ func (player *Player) Body(gear *Gear, weapon *Weapon, skills Skills, isWeak boo
 		MaxMana:   Whole*player.Mana*(skills.Wizardry+3)*percent(has.Power)/100 + gear.Mana,
 		Hit:       player.Hit + skills.Weapon + weapon.Hit + gear.Hit + (has.Dexterity-ordinary)/2, Range: player.Range,
 		Armor:  player.Armor + skills.Level + gear.Armor + (has.Dexterity-ordinary)/2,
-		Damage: Grown(weapon.Damage+gear.Damage, skills.Weapon) * percent(has.Strength) / 100,
+		Damage: struck(weapon.Damage+gear.Damage, skills.Weapon) * percent(has.Strength) / 100,
 		Attack: weapon.Attack, Protection: gear.Protection, Block: min(max(gear.Block, 0), mostBlock), Absorb: min(max(gear.Absorb, 0), mostAbsorb),
-		Race: player.Race, Slays: weapon.Slays, Delay: weapon.Delay,
+		Race: player.Race, Slays: weapon.Slays, Delay: weapon.Delay, Level: skills.Level,
 	}
 	if weapon.Range > 0 {
 		body.Range = weapon.Range

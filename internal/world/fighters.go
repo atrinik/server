@@ -63,7 +63,7 @@ func (world *World) PoisonLook() Look { return world.poison }
 const (
 	// unarmedDamage is not in the world: the strike of bare hands, in
 	// thousandths.
-	unarmedDamage = 3000
+	unarmedDamage = 1000
 
 	usualCorpse = "corpse_default"
 

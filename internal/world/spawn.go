@@ -32,8 +32,7 @@ type Creature struct {
 	Look uint16
 	// Level is the lowest that it can have, and MostLevel the highest.
 	Level, MostLevel int
-	// Speed is in tiles a second while it is calm. After somebody it is twice
-	// as fast.
+	// Speed is in tiles a second while it is calm. After somebody it is faster.
 	Speed float64
 	// Notices is how many tiles away it notices a player, or 0 if it leaves
 	// players alone.

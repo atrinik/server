@@ -73,6 +73,41 @@ func (player *player) until(what string, ticks int, done func() bool) {
 	player.Fatal("not in", ticks, "ticks:", what)
 }
 
+// However fast it is and wherever it comes from, it ends up about one tile away.
+func TestWhereItStops(t *testing.T) {
+	t.Parallel()
+	for number := range 12 {
+		kind := rat()
+		kind.Speed = 0.5 + 0.26*float64(number%4) // up to 5.1 tiles a second after somebody
+		player := enterWild(t, place{"overworld", 0, 43 - 0.07*float64(number), 1652.5 + 0.1*float64(number%5)}, spawnAt(place{"overworld", 0, 40.5, 1652.5}, kind))
+		one := player.game.creature(0)
+		player.until("comes", 300, func() bool { return one.creature.inReach })
+		if away := tilesApart(one, player.me()); away > closeTiles || away < closeTiles-0.2 {
+			t.Error(number, "stops", away, "tiles away")
+		}
+	}
+}
+
+// Behind somebody who walks slowly it changes its pace, but never turns round.
+func TestBehindASlowWalker(t *testing.T) {
+	t.Parallel()
+	for _, speed := range []float64{0.8, 1.6, 2, 2.4} { // tiles a second
+		player := enterWild(t, place{"overworld", 0, 42.5, 1652.5}, spawnAt(place{"overworld", 0, 40.5, 1652.5}, rat()))
+		one, me := player.game.creature(0), player.me()
+		player.until("notices", noticeTicks+2, func() bool { return one.creature.mood == hunting })
+		for range 100 {
+			me.at.X += int64(speed / ticksPerSecond * unit)
+			before := one.at
+			if player.tick(); one.at.X < before.X || one.facing != 64 {
+				t.Fatal(speed, "tiles a second: goes from", before, "to", one.at, "facing", one.facing)
+			}
+		}
+		if away := tilesApart(one, me); away > reachTiles+0.1 {
+			t.Error(speed, "tiles a second:", away, "tiles behind")
+		}
+	}
+}
+
 func TestARatNoticesFollowsAndGivesUp(t *testing.T) {
 	t.Parallel()
 	home := place{"overworld", 0, 40.5, 1652.5}
@@ -97,14 +132,15 @@ func TestARatNoticesFollowsAndGivesUp(t *testing.T) {
 	me.at.X = 43 * unit
 	player.until("notices", noticeTicks+1, func() bool { return rat.creature.mood == hunting })
 	from, started := rat.at, player.game.tick
-	player.until("comes", 40, func() bool { return rat.creature.inReach })
+	player.until("comes near", 40, func() bool { return tilesApart(rat, me) < closeTiles+0.35 })
+	// Four times as fast as when calm, and it turns to where it goes.
+	seconds := float64(player.game.tick-started) / ticksPerSecond
+	if speed := float64(rat.at.X-from.X) / unit / seconds; speed < 2.8 || speed > 3.5 || rat.facing != 64 {
+		t.Error("goes", speed, "tiles a second, facing", rat.facing)
+	}
+	player.until("comes", 10, func() bool { return rat.creature.inReach })
 	if away := tilesApart(rat, me); away > closeTiles || away < closeTiles-0.1 {
 		t.Error("stops", away, "tiles away")
-	}
-	// Twice as fast as when calm, and it turns to where it goes.
-	seconds := float64(player.game.tick-started) / ticksPerSecond
-	if speed := float64(rat.at.X-from.X) / unit / seconds; speed < 1.4 || speed > 1.75 || rat.facing != 64 {
-		t.Error("goes", speed, "tiles a second, facing", rat.facing)
 	}
 	// It stands as long as the player is in reach, and turns with them.
 	stands := rat.at
@@ -476,7 +512,7 @@ func TestCreaturesStayWhereTheyMay(t *testing.T) {
 			if spot := game.options.World.Level(one.plane, one.level).Spot(at.X, at.Y); spot != nil && spot.Barred {
 				t.Fatal(one.position(), "is barred")
 			}
-			if last, known := slept[one]; known && !one.jumped && !isWithin(last, one.at, 2*one.creature.kind.Speed/ticksPerSecond+apartStep+0.01) {
+			if last, known := slept[one]; known && !one.jumped && !isWithin(last, one.at, chaseTimes*one.creature.kind.Speed/ticksPerSecond+apartStep+0.01) {
 				t.Fatal(one.position(), "came too fast from", last)
 			}
 			before[one] = one.at

@@ -25,7 +25,7 @@ func rat() *Creature {
 
 func human() (*Player, *Weapon) {
 	return &Player{Attributes: Attributes{13, 13, 13, 13, 13}, Health: 8, Mana: 4, Hit: 2, Range: 20, Race: "human"},
-		&Weapon{Damage: 3000, Attack: Percents{Impact: 100}, Delay: time.Second}
+		&Weapon{Damage: 1000, Attack: Percents{Impact: 100}, Delay: time.Second}
 }
 
 func chance() *rand.Rand { return rand.New(rand.NewPCG(1, 2)) }
@@ -119,7 +119,7 @@ func TestReplay(t *testing.T) {
 func TestBodies(t *testing.T) {
 	t.Parallel()
 	first := rat().Body(1)
-	if first.MaxHealth != 11_000 || first.Damage != 4500 || first.Hit != 2 || first.Armor != 11 {
+	if first.MaxHealth != 14_142 || first.Damage != 2524 || first.Hit != 2 || first.Armor != 11 {
 		t.Errorf("%+v", first)
 	}
 	for level, last := int64(2), first; level < 116; level++ {
@@ -131,17 +131,17 @@ func TestBodies(t *testing.T) {
 	}
 	player, weapon := human()
 	me, has := player.Body(&Gear{}, weapon, Skills{1, 1, 1}, false)
-	if me.MaxHealth != 32_000 || me.MaxMana != 16_000 || me.Damage != 3000 || me.Hit != 3 || me.Armor != 1 || has != player.Attributes {
+	if me.MaxHealth != 32_000 || me.MaxMana != 16_000 || me.Damage != 1375 || me.Hit != 3 || me.Armor != 1 || has != player.Attributes {
 		t.Errorf("%+v", me)
 	}
 	weak, _ := player.Body(&Gear{}, weapon, Skills{1, 1, 1}, true)
-	if weak.MaxHealth != 25_600 || weak.Damage != 2400 || weak.MaxMana != me.MaxMana {
+	if weak.MaxHealth != 25_600 || weak.Damage != 1100 || weak.MaxMana != me.MaxMana {
 		t.Errorf("%+v", weak)
 	}
 	gear := &Gear{Attributes: Attributes{Strength: 5, Dexterity: 4, Constitution: 5}, Health: 1000, Hit: 2, Armor: 3, Block: 200, Absorb: 200, Healing: 10,
 		Attack: Percents{Fire: 5}, Protection: Percents{Slash: 7}}
 	strong, has := player.Body(gear, weapon, Skills{1, 1, 1}, false)
-	if strong.MaxHealth != 36_200 || strong.Damage != 3300 || strong.Hit != 7 || strong.Armor != 6 || strong.Block != 50 || strong.Absorb != 90 ||
+	if strong.MaxHealth != 36_200 || strong.Damage != 1512 || strong.Hit != 7 || strong.Armor != 6 || strong.Block != 50 || strong.Absorb != 90 ||
 		strong.Healing != 603 || strong.Attack != (Percents{Impact: 100, Fire: 5}) || strong.Protection[Slash] != 7 || has.Strength != 18 {
 		t.Errorf("%+v", strong)
 	}
@@ -195,11 +195,15 @@ func TestReward(t *testing.T) {
 	if far := levels.Reward(100, 19, 1); far != levels.Reward(100, 4, 1) || far >= 2000 {
 		t.Error(far)
 	}
-	// It never takes far fewer of one's own level later on.
-	for level := int64(2); level < 20; level++ {
-		from, next := levels.Bounds(level)
-		if count := (next - from) / levels.Reward(100, level, level); count < 15 || count > 25 {
-			t.Error("level", level, "takes", count)
+	// What it is worth as in Classic: green, blue, yellow, orange, red, purple.
+	for creature, want := range map[int64]int64{9: 1983, 10: 9590, 11: 23157, 12: 33600, 13: 37141, 14: 40726} {
+		if got := levels.Reward(100, creature, 11); got != want {
+			t.Error("level", creature, "gives", got)
+		}
+	}
+	for level := int64(1); level < 19; level++ {
+		if levels.Reward(100, level, level) <= 0 || levels.Reward(100, level+1, level+1) <= levels.Reward(100, level, level) {
+			t.Error("level", level)
 		}
 	}
 	var none Levels

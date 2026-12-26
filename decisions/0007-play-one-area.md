@@ -68,8 +68,9 @@ to purple (deadly), which means a random level that has this colour for the diff
 the place. The table of colours is not in the content, so C3 adds it.
 
 **Dangers.** Three oty of level 50 stand on the first level of the sewers, and the rest of
-the second level, with its ghouls, has difficulty 60. A new player can walk into both, so
-the tuning row moves them or closes their way.
+the second level, with its ghouls, has difficulty 60. Both are behind a gate at 48,1639, whose key
+comes only late in the quest "Portal of Llwyfen". This text first said that a new player can
+walk into both. A search over every way in the world, done for S8, found none without the key, so nothing is moved or closed.
 
 **Why Melanye's stick.** One quest, one part, and yet every piece of a quest: talking with
 choices, a creature to beat, an item that only those on the quest find, bringing it back, a
@@ -264,8 +265,11 @@ creature carries its loot from the beginning, by the treasure lists.
    meanwhile, and heal; the shares of damage start anew.
 
 **How they walk.** By the same movement rule as players, at the speed that the world gives:
-twice the base number when calm, four times when after somebody. A rat then makes 1.7 tiles
-a second and a player 6.8, so one can always run. Doors open only for those whom the world
+twice the base number when calm, and eight times when after somebody. That is twice as fast as in
+Classic, so that shooting from afar is a risk. A rat then makes 3.4 tiles
+a second and a player 6.8, so one can always run. No creature that attacks by itself makes more
+than 5.1. A few that only fight back make 9.6, and somebody who carries far too much is slower than most. For the last bit they
+slow down, so that they stop about a tile away. Doors open only for those whom the world
 lets open them; for others a closed door is a wall. If the straight way is clear, they take
 it. Otherwise `go/nav` finds one. It is for short ways on one level, so in step 3 no
 creature follows over stairs. That is a way to escape, and it is meant to be one.
@@ -395,7 +399,7 @@ player. Health and mana come back by themselves.
 
 - The chance to hit is that a roll from 1 to 20, or as the world says, plus the attacker's bonus reaches the armor class.
   A shield blocks at most half of what hits. A weapon made against a race does three quarters more to it.
-- Bare hands do 3 points. A new character of the usual kind has 32 health; each level adds a quarter of that.
+- Bare hands do a little over 1 point at level 1, nearly as in Classic, but more with the skill. A new character of the usual kind has 32 health; each level adds a quarter of that.
 - Worn items count with their real values, also when they are not identified. Then the own state shows
   what they do: this is trying them out. Those in bad condition help less.
 - All health and mana come back in 2 minutes, sooner with some items. That goes on in a fight.
@@ -404,8 +408,7 @@ player. Health and mana come back by themselves.
 
 *Experience*
 
-- What a creature is worth grows with its level as the table of levels does. Grey ones are worth
-  nothing, and those far above the player only as much as the weakest purple one.
+- What a creature is worth is [as in Classic](#as-in-classic). Grey ones are worth nothing.
 - It goes to the skill of the weapon. All skills together make the character's level, by the
   parts that the world gives them. So finding and removing traps count a fifth.
 - Whoever has left the world before the end gets none, but may open the corpse on coming back.
@@ -503,6 +506,61 @@ less than 4 cores. The range is over the three runs.
   46 creatures and 13 players died.
 - Three runs were left out and repeated, none for its result. In two, other programs used more than 4 cores. The third
   stayed below that, but a check of the maps ran on the computer meanwhile.
+
+### As in Classic
+
+**As built in S8.** Fights on a local Classic server 5.151.0 were watched from outside, by a player who used nothing
+but the messages of the game. No Classic code was read. The character is a human with the clothes of a new one and a short sword.
+Each cell is Classic, then the new server. The time goes from the first strike to the last.
+
+| Creature | Player | Seconds | Health lost | Experience |
+| --- | --- | --- | --- | --- |
+| Rat, level 1 | Level 1 | 11.3, 9.8 | 5.0, 4.7 | 102, 102 |
+| Rat, level 1 | Level 3 | 6.2, 6.5 | 2.6, 3.0 | 30, 30 |
+| Rat, level 1 | Level 5 | 5.4, 5.8 | 2.2, 2.6 | 0, 0 |
+| Rat, level 3 | Level 1 | 25.7, 24.8 | 54.6, 48.9 | 267, 267 |
+| Rat, level 3 | Level 3 | 17.3, 18.5 | 16.3, 17.2 | 178, 178 |
+| Rat, level 3 | Level 5 | 14.3, 12.7 | 13.1, 12.1 | 53, 53 |
+| Slime, level 3 | Level 1 | 22.5, 22.3 | 39.2, 44.0 | 246, 246 |
+| Slime, level 3 | Level 3 | 15.5, 16.8 | 17.5, 15.6 | 164, 164 |
+| Slime, level 3 | Level 5 | 10.7, 11.5 | 13.3, 10.9 | 49, 49 |
+| Slime, level 5 | Level 1 | 50.2, 44.6 | 221.5, 211.4 | 500, 500 |
+| Slime, level 5 | Level 3 | 35.1, 32.8 | 66.2, 64.6 | 775, 775 |
+| Treant, level 5 | Level 1 | 69.3, 63.6 | 341.0, 355.3 | 500, 500 |
+| Treant, level 5 | Level 3 | 43.4, 46.2 | 93.4, 107.9 | 825, 825 |
+| Treant, level 5 | Level 5 | 32.4, 33.2 | 58.1, 55.6 | 550, 550 |
+
+- All are within a fifth. `TestAgainstClassic` checks that they stay so.
+- Between 4 and 28 fights were watched for each row. Classic shows whole points and loses the rest, so half a point is
+  added to each strike of a creature.
+- *What a creature is worth* grows with its level: 1, 1.1, 1.8, 3.2, 5.5, 10, 20, 35, 66 and 137 times what the world says, and from level 11 on
+  400 L / (L + 8) times. That was watched up to a creature of level 16 and is a guess above. A green one gives 30 % of that, blue 40 to 70 %, yellow all, orange 140 %, red and
+  purple 150 % and 10 % more for each level above the first red one. One creature gives at most a quarter of what the next level needs.
+- *Creatures above the level of a player* hit harder: 60 % more for each time that the player's level fits into the difference.
+- *Bare hands* do 1 point at any level in Classic. Here they get better with the skill, and stay at about half of a short sword.
+- *The speed of creatures* after somebody is not Classic's, but twice that. A bow needs 6 to 20 arrows for one creature of the sewers, and
+  mana is enough for 4 magic bullets.
+
+**Measured** on 2026-12-25 with 500 players who wear gear, `main` and this in turns, on 7 threads and with other programs below half a core.
+99 of 100 ticks, over three runs each:
+
+| | Before | S8 |
+| --- | --- | --- |
+| Fighting with weapons | 4.5 to 4.7 ms | 4.5 to 5.1 ms |
+| Shooting and casting | 4.7 to 5.3 ms | 4.8 to 5.5 ms |
+| All on one spot | 5.8 to 6.5 ms | 6.2 to 6.4 ms |
+
+The goal is 10 ms. Four times as many of these players die as before. They fight whatever comes, with no care at all.
+
+What else was decided by the owner on 2026-12-25:
+
+- Weakness stays a fifth less health and damage.
+- A priest ends it for nothing up to level 5. The world says so with `free_up_to_player_level` for an offer.
+- Feldain's three spells cost a tenth of what they do in Classic: 400 to 600 copper. The prices are in the world.
+  A very careful guest who only fights easy rats that stand alone beats about 30 an hour and earns 150 to 200 copper with them, without
+  dying, and reaches level 2 after 50 minutes. For them the first spell takes three to four hours; a braver player should be faster.
+- Sitting down is to make health and mana come back faster. In Classic both come back about four times as fast some time after a fight. That needs a message
+  of its own and comes later. Until then it stays at 2 minutes.
 
 ## What others see
 
@@ -1077,11 +1135,11 @@ Each has a default, so none stops the work.
 | --- | --- |
 | Do creatures block the way? | No. Judged in W1 by walking through the sewers |
 | Do creatures in the dark stay unseen? (from 0006) | No. The server does not count light, so whatever is in line of sight is told, and the browser draws it dark |
-| Are creatures too slow, so that everyone shoots them from afar? | Classic's speed. Judged in S8 |
+| Are creatures too slow, so that everyone shoots them from afar? | Yes. Twice Classic's speed since S8 |
 | May one account play two characters at once, as in Classic? | No, one |
-| How weak is weakened? | A fifth less health and damage. Judged in S8 |
+| How weak is weakened? | A fifth less health and damage. Kept in S8 |
 | Do rings and other things without a picture show their magic? | It is told, and the browser may show it at the hand. Judged in G4 |
-| What does the priest cost? | What the world says: 525 copper and 65 more for each level, from level 1. Free up to level 5 was the idea. Judged in S8 |
-| How long a new player saves up for the first spell, which costs 40 to 60 silver | About an hour. Judged in S8 |
+| What does the priest cost? | Nothing up to level 5, then what the world says: 525 copper and 65 more for each level |
+| How long a new player saves up for the first spell | About an hour. So it costs 4 to 6 silver in the new world since S8, and not 40 to 60 |
 | Who gets a walk-in shop without a merchant? | The list in C4, shown to the owner |
 | What the island says about Incuna while the boat goes to Brynknot | One changed sentence, shown to the owner in C5 |

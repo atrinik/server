@@ -84,15 +84,39 @@ func (levels Levels) Range(color Danger, difficulty, least int64) (low, high int
 	return low, max(min(high, most), low)
 }
 
-// Reward is the experience for beating a creature, which many share. It grows
-// as fast as what the levels need, so that it always takes about as many
-// creatures of one's own level. One far above counts only as much as the least
-// that is purple.
+// worth is how much more a creature is worth than one of level 1, in hundredths.
+// From level 11 on it follows a rule.
+var worth = [...]int64{100, 111, 175, 320, 550, 1000, 2000, 3525, 6610, 13700}
+
+func worthOf(level int64) int64 {
+	if level = max(level, 1); level <= int64(len(worth)) {
+		return worth[level-1]
+	}
+	return 40_000 * level / (level + 8)
+}
+
+// mostOfLevel: nobody learns more from one creature than one part in so many of
+// what the next level needs.
+const mostOfLevel = 4
+
+// Reward is the experience for beating a creature, which many share. Easy ones
+// teach less, and dangerous ones more.
 func (levels Levels) Reward(base, creature, player int64) int64 {
-	if len(levels) < 2 || levels.Danger(player, creature) == Grey {
+	danger := levels.Danger(player, creature)
+	if len(levels) < 2 || danger == Grey {
 		return 0
 	}
-	counts := min(creature, max(levels.row(player).Colors[Purple], 1), int64(len(levels))-1)
-	from, next := levels.Bounds(counts)
-	return base * (next - from) / max(levels[1].Experience, 1)
+	colors, percent := levels.row(player).Colors, int64(100)
+	switch {
+	case danger == Green:
+		percent = 30
+	case danger == Blue:
+		percent = 40 + 30*(creature-colors[Blue]+1)/(colors[Yellow]-colors[Blue])
+	case danger == Orange:
+		percent = 140
+	case danger >= Red:
+		percent = 150 + 10*(creature-colors[Red])
+	}
+	from, next := levels.Bounds(min(max(player, 1), int64(len(levels))-1))
+	return min(base*worthOf(creature)/100*percent/100, (next-from)/mostOfLevel)
 }

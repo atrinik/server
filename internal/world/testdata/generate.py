@@ -445,7 +445,7 @@ DIALOGUES["secret_priest"] = {"openings": [{"talk": "all"}], "topics": [
 
 
 def service(name, kind, price, **more):
-    per_level = {"price_per_player_level": more.pop("per_level")} if "per_level" in more else {}
+    per_level = {long: more.pop(short) for short, long in (("per_level", "price_per_player_level"), ("free_up_to", "free_up_to_player_level")) if short in more}
     return {"id": f"secret_{name}", "service": {"kind": kind, "name": name.replace("_", " "), "text": f"About {name}.", **more}, "price": price, **per_level}
 
 
@@ -470,6 +470,7 @@ TRADES = {
         service("rest", "end_weakness", 100, per_level=10), service("cleansing", "cure_poison", 20), service("blessing", "remove_curse", 30),
         service("exorcism", "remove_damnation", 50), service("medicine", "cure_disease", 10), service("meal", "feed", 0, feeds_up_to=500),
         service("look", "identify", 7, items="one"), service("all_looks", "identify", 40, items="all"), service("future", "something new", 1),
+        service("first_aid", "cure_poison", 5, per_level=2, free_up_to=2),
     ]},
 }
 TALKS |= {

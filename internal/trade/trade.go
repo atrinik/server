@@ -32,13 +32,15 @@ type Trade struct {
 
 // Offer is something that is always offered.
 type Offer struct {
-	ID       string            `json:"id"`
-	Item     string            `json:"item"`
-	Fields   map[string]any    `json:"fields"`
-	Spell    string            `json:"spell"`
-	Service  *Service          `json:"service"`
-	Price    int64             `json:"price"`
-	PerLevel int64             `json:"price_per_player_level"`
+	ID       string         `json:"id"`
+	Item     string         `json:"item"`
+	Fields   map[string]any `json:"fields"`
+	Spell    string         `json:"spell"`
+	Service  *Service       `json:"service"`
+	Price    int64          `json:"price"`
+	PerLevel int64          `json:"price_per_player_level"`
+	// FreeUpTo is the last level that pays nothing.
+	FreeUpTo int64             `json:"free_up_to_player_level"`
 	Costs    []Cost            `json:"costs"`
 	If       []story.Condition `json:"if"`
 	amount
@@ -159,8 +161,8 @@ func (trade *Trade) Prepare(book *story.Book) error {
 			return fmt.Errorf("the offer %q is there twice, or has no name", offer.ID)
 		}
 		seen[offer.ID] = true
-		good := &Good{ID: offer.ID, If: offer.If, price: offer.Price, perLevel: offer.PerLevel}
-		if min(offer.Price, offer.PerLevel) < 0 || max(offer.Price, offer.PerLevel) > mostPerOne || !offer.isRight() || len(offer.Costs) > mostCosts {
+		good := &Good{ID: offer.ID, If: offer.If, price: offer.Price, perLevel: offer.PerLevel, freeUpTo: offer.FreeUpTo}
+		if min(offer.Price, offer.PerLevel, offer.FreeUpTo) < 0 || max(offer.Price, offer.PerLevel, offer.FreeUpTo) > mostPerOne || !offer.isRight() || len(offer.Costs) > mostCosts {
 			return fmt.Errorf("the offer %q has a number out of range", offer.ID)
 		}
 		if err := book.CheckConditions(offer.If); err != nil {
@@ -274,11 +276,15 @@ type Good struct {
 	IsLimited       bool
 	Left            int64
 	price, perLevel int64 // in copper
+	freeUpTo        int64
 }
 
 // Price is what one costs somebody of a level, in thousandths of a copper coin.
 // A service for an item costs so much for each of a stack.
 func (good *Good) Price(level int64) int64 {
+	if level <= good.freeUpTo {
+		return 0
+	}
 	return min((good.price+good.perLevel*max(min(level, inCoin), 0))*inCoin, items.MostPrice)
 }
 
