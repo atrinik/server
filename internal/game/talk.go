@@ -159,13 +159,17 @@ func (game *Game) answerTalk(one *character, request *Request) items.Refusal {
 	return game.say(one, talk, choice.Topic, true)
 }
 
+// ownScene is what conditions look at when nobody speaks.
+func (game *Game) ownScene(one *character) story.Scene {
+	return story.Scene{Own: one.ownStory(), Player: one.name, IsMale: one.isMale, IsFemale: one.isFemale,
+		Now: game.options.Now(), Keys: &game.piles.keys, Random: game.random()}
+}
+
 // scene is what conditions look at when somebody speaks with a player.
 func (game *Game) scene(one, speaker *character) story.Scene {
 	kind := speaker.creature.kind
-	scene := story.Scene{
-		Own: one.ownStory(), Player: one.name, Speaker: speaker.nameToAll(game), Option: kind.Option, UsesBow: kind.UsesBow,
-		IsMale: one.isMale, IsFemale: one.isFemale, Now: game.options.Now(), Keys: &game.piles.keys, Random: game.random(),
-	}
+	scene := game.ownScene(one)
+	scene.Speaker, scene.Option, scene.UsesBow = speaker.nameToAll(game), kind.Option, kind.UsesBow
 	if target := speaker.creature.target; speaker.creature.mood == hunting && target != nil {
 		scene.Fights, scene.FightsPlayer, scene.EnemyRace = true, target == one, target.race()
 	}
@@ -190,14 +194,9 @@ func (game *Game) say(one *character, next talk, topic string, isAnswer bool) it
 	case err != nil:
 		return items.NotPossible
 	}
-	if move := reply.Move; move != nil {
-		to := world.At(move.Plane, move.Level, move.X, move.Y)
-		if !game.makeWay(to) {
+	if reply.Move != nil {
+		if !game.send(one, reply.Move) {
 			return items.NotPossible
-		}
-		game.moveTo(one, to)
-		if move.IsNewSafe {
-			game.setSafe(one, to)
 		}
 		next.beside = nil
 	}
@@ -258,6 +257,20 @@ func (one *character) race() string {
 	return one.hero.base.Race
 }
 
+// send moves a player's character as a story says. It fails if nobody can stand
+// there now.
+func (game *Game) send(one *character, move *story.Move) bool {
+	to := world.At(move.Plane, move.Level, move.X, move.Y)
+	if !game.makeWay(to) {
+		return false
+	}
+	game.moveTo(one, to)
+	if move.IsNewSafe {
+		game.setSafe(one, to)
+	}
+	return true
+}
+
 // moveTo puts a player's character elsewhere, where it can stand.
 func (game *Game) moveTo(one *character, to world.Position) {
 	x, y := to.Tile()
@@ -316,9 +329,12 @@ func (game *Game) findsFor(one *character, pile *pile) []find {
 
 // seesIn lists all that a player sees in a pile.
 func (game *Game) seesIn(one *character, pile *pile) []items.Stack {
-	all := make([]items.Stack, len(pile.stacks), len(pile.stacks)+len(pile.finds))
-	for index := range all {
-		all[index] = pile.stacks[index].Stack
+	all := make([]items.Stack, 0, len(pile.stacks)+len(pile.finds))
+	for index := range pile.stacks {
+		stack := pile.stacks[index].Stack
+		if stack.Count = one.leftOf(&pile.stacks[index]); stack.Count > 0 {
+			all = append(all, stack)
+		}
 	}
 	for _, find := range game.findsFor(one, pile) {
 		all = append(all, items.Stack{Key: find.key, Item: find.Items[0].Item, Count: find.Items[0].Count})

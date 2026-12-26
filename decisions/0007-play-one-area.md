@@ -219,7 +219,7 @@ read, light), and look at the details. Reach is 1.5 tiles, with nothing in betwe
 - What the world marks as impossible to pick up is shown in a chest and can be looked at, but not
   taken. In the converted world that is most of what chests hold, above all the books in libraries.
   Reading them there needs a change of the protocol, because only what one carries can be used.
-- A chest whose content depends on an event is locked until S9. A key opens a chest
+- A chest whose content depends on a script is locked until there are [scripts](0008-starlark-scripts.md). A key opens a chest
   while it is carried, and is kept. A trap goes off once.
 - Quest items, and those that the world lets vanish, are gone when dropped. Nothing can be dropped in a
   secret passage, because it would show where that is, and what the world has there is not shown.
@@ -918,6 +918,33 @@ one with it, mostly in turns:
 - Three of the runs before S6 are from about an hour earlier, with the same program. A trading run from then, with an earlier build of
   this change, had 9.4 ms.
 - In 20 seconds the 100 players asked about 1,635 times to buy or sell, and the server sent about 2,140 messages about trade windows.
+
+### Triggers
+
+**As built in S9.** `docs/WORLD_TRIGGERS.md` in `atrinik/content` says what the data means. What it leaves open:
+
+- `internal/story` has the triggers beside the talks, and both use the same conditions and effects. All conditions of a case are looked at before its
+  first step, and if one step is not possible, none is done.
+- A world with a trigger, a condition or an effect that the server does not know does not load. The same goes for a name that no thing has, for two triggers for
+  one item, and for what makes no sense, such as a condition about a speaker where nobody speaks.
+- **Reaching a place** is looked up in each step that leads to another tile, and after an exit has taken a player there. Logging in, waking
+  up, being pushed aside, or being sent there by a talk or another trigger does not count.
+- **Using an item** goes by its definition, wherever it comes from. Used on a tile, this has to be one of the next ones or within reach,
+  with nothing in between. Used by itself, everything counts that is as close as the trigger says and in line of sight. The
+  player's own tile never counts, and neither does a thing in a hidden room that the player has not found.
+- An item can only be used on things of the ground and on walls, because these never go away.
+- **Picking up** starts something only where the world has put the thing. Dropped again, it is like any other.
+- **What stays for others** is counted for each player and pile, and is there again when the player comes back to the plane or logs in. So
+  the count is not saved, a restart loses nothing, and no quest gets stuck. To keep anybody from collecting without end, the world has to let such
+  things vanish when they are dropped, or it does not load. Such a trigger also
+  gives nothing besides, and no trigger for picking up can be on money. What the loading does not see: such a thing must be no lamp that burns out, and
+  no quest item that players may keep at the end. What somebody else drops there never joins them.
+- **Nobody is told** where places are that start something, nor the name of a trigger. If nothing comes of using an item, the answer is the same for every reason.
+- **Where new characters begin** is a setting, `-start`, and stays Brynknot until W8. It is known while the world loads, because whatever nobody can get to
+  counts as a hidden room, and until then that is the whole island. A new character also wakes up there until a talk or a priest
+  sets another place. Characters who have been somewhere are not touched.
+- People who can be talked to are there as soon as the server runs. Before, it took them up to 40 seconds.
+- Not built: the voices on the ship, which are signs that speak by themselves, and the chests with scripts.
 
 ## Saving
 

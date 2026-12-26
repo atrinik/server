@@ -104,6 +104,8 @@ type Reply struct {
 	Cast *items.Spell
 	// OpensTrade: the window with what the speaker offers opens.
 	OpensTrade bool
+	// Change is what is different about an item that is picked up.
+	Change character.Fields
 }
 
 // The most that a browser can be told at once.
@@ -389,6 +391,11 @@ func (run *run) act(step *Step) error {
 		run.line(Line{Kind: Aloud, Text: run.fill(step.Texts[run.scene.Random.IntN(len(step.Texts))], step)})
 	case "hint":
 		run.line(Line{Kind: Hint, Text: run.fill(step.Text, step), Help: step.Help, Seconds: min(max(step.Seconds, 0), mostSeconds)})
+	case "change_item":
+		if run.reply.Change == nil {
+			run.reply.Change = character.Fields{}
+		}
+		flatten(run.reply.Change, "", step.Fields)
 	case "close":
 		run.isClosed = true
 	case "open_trade":
@@ -502,12 +509,13 @@ func (book *Book) CheckConditions(all []Condition) error {
 	return nil
 }
 
-// CheckSpells finds spells that are not there. The Catalog has to be there.
+// CheckSpells finds spells that are not there. The Catalog has to be there. Those
+// of triggers are among them.
 func (book *Book) CheckSpells() error {
 	var missing error
 	look := func(spell string) {
 		if spell != "" && book.Catalog.Spell(spell) == nil && missing == nil {
-			missing = fmt.Errorf("the spell %q, which a talk needs, is missing", spell)
+			missing = fmt.Errorf("the spell %q, which a talk or a trigger needs, is missing", spell)
 		}
 	}
 	conditions := func(all []Condition) {
@@ -524,6 +532,11 @@ func (book *Book) CheckSpells() error {
 	for _, talk := range book.Talks {
 		for index := range talk.Openings {
 			conditions(talk.Openings[index].If)
+		}
+	}
+	for _, trigger := range book.Triggers {
+		for index := range trigger.Cases {
+			conditions(trigger.Cases[index].If)
 		}
 	}
 	return missing
@@ -569,5 +582,5 @@ func (book *Book) Check() error {
 			}
 		}
 	}
-	return nil
+	return book.checkTriggers()
 }

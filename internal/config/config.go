@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/seraphinastudios/tilewright-world/go/twpiece"
 )
 
 const (
@@ -40,6 +42,28 @@ type WorldConfig struct {
 	// ArtRelease is the release of atrinik/content that the pack was made
 	// from. Pages compare it with that of their pictures.
 	ArtRelease string `json:"art_release"`
+	// Start is the tile where new characters begin, or empty for the usual one:
+	// the plane, the level, x and y, with commas between them.
+	Start string `json:"start"`
+}
+
+// StartTile reads Start. Without one it returns nil.
+func (configuration WorldConfig) StartTile() (*twpiece.Tile, error) {
+	if configuration.Start == "" {
+		return nil, nil
+	}
+	parts := strings.Split(configuration.Start, ",")
+	var numbers [3]int64
+	isGood := len(parts) == 1+len(numbers) && parts[0] != ""
+	for index := 0; isGood && index < len(numbers); index++ {
+		var err error
+		numbers[index], err = strconv.ParseInt(parts[index+1], 10, 32)
+		isGood = err == nil
+	}
+	if !isGood {
+		return nil, errors.New("the start must be a plane, a level and a tile, such as overworld,0,36,1651")
+	}
+	return &twpiece.Tile{Plane: parts[0], Layer: int32(numbers[0]), X: numbers[1], Y: numbers[2]}, nil
 }
 
 // RedactedConfig is safe for logs and operator output.
@@ -105,6 +129,9 @@ func (configuration Config) Validate() error {
 	}
 	if !artRelease.MatchString(world.ArtRelease) {
 		return errors.New("the art release must look like v1.2.3")
+	}
+	if _, err := world.StartTile(); err != nil {
+		return err
 	}
 	return configuration.Play.validate()
 }

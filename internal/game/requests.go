@@ -61,6 +61,7 @@ type Request struct {
 	OnThing uint32
 	OnTile  bool
 	Arrival uint32
+	Tile    Tile
 	Attack  bool
 	// Spell is the number of one that the character knows. Direction counts like a
 	// facing, if HasDirection.
@@ -359,6 +360,20 @@ func (game *Game) do(character *character, request *Request, answer *Answer) ite
 	case UseBag:
 		after, refusal = carried.UseBag(keys, key, request.Group)
 	case UseItem:
+		// If something has come of the trigger, an item without a usual way is not
+		// refused, nor is one that is gone by it.
+		hasHappened, hasUse := false, false
+		if stack := carried.Find(key); stack != nil {
+			if trigger := game.options.World.Stories().ForUse(stack.Definition()); trigger != nil {
+				said, came := game.useFor(character, request, trigger)
+				if came == isOver {
+					return said
+				}
+				hasHappened, hasUse = came == goesOn, request.OnThing == 0 && !request.OnTile && stack.HasUse(request.OnItem != 0)
+				carried = character.carried
+				after = carried
+			}
+		}
 		switch {
 		case request.OnItem != 0:
 			after, refusal = carried.Refill(keys, key, itemOf(character.holding.stacks, request.OnItem))
@@ -377,6 +392,9 @@ func (game *Game) do(character *character, request *Request, answer *Answer) ite
 			refusal = items.Gone
 		default:
 			refusal = items.CannotUse
+		}
+		if hasHappened && (refusal == items.Gone || refusal == items.CannotUse && !hasUse) {
+			refusal = items.None
 		}
 	}
 	character.carried = after
@@ -400,8 +418,15 @@ func (game *Game) take(character *character, pile *pile, key uint64, count int64
 	if stack.isFixed {
 		return items.NotPossible
 	}
-	if count <= 0 || count > stack.Count || stack.IsMoney() {
-		count = stack.Count
+	left := character.leftOf(stack)
+	if left <= 0 {
+		return items.Gone
+	}
+	if count <= 0 || count > left || stack.IsMoney() {
+		count = left
+	}
+	if stack.trigger != nil {
+		return game.pickUp(character, pile, index, count)
 	}
 	after, refusal := character.carried.Take(&game.piles.keys, stack.Item, count)
 	if refusal != items.None {
@@ -417,6 +442,32 @@ func (game *Game) takeAll(character *character, pile *pile) items.Refusal {
 	for _, find := range game.findsFor(character, pile) {
 		hasFound = game.takeFind(character, pile, find) == items.None || hasFound
 	}
+	var started []uint64
+	for index := range pile.stacks {
+		if one := &pile.stacks[index]; one.trigger != nil && character.leftOf(one) > 0 {
+			started = append(started, one.Key)
+		}
+	}
+	// Refused is why the first of them stayed. If a trigger prevented it, there is
+	// a text instead.
+	refused, at := items.None, character.position()
+	for _, key := range started {
+		before := character.carried
+		refusal := game.take(character, pile, key, 0)
+		if character.position() != at {
+			return items.None // That has sent the player elsewhere.
+		}
+		hasFound = hasFound || character.carried != before
+		if refused == items.None {
+			refused = refusal
+		}
+	}
+	if len(started) > 0 && !slices.ContainsFunc(pile.stacks, func(one lying) bool { return one.trigger == nil && !one.isFixed }) {
+		if hasFound {
+			return items.None
+		}
+		return refused
+	}
 	if refusal := game.takeRest(character, pile); !hasFound {
 		return refusal
 	}
@@ -426,7 +477,7 @@ func (game *Game) takeAll(character *character, pile *pile) items.Refusal {
 func (game *Game) takeRest(character *character, pile *pile) items.Refusal {
 	all := make([]items.Stack, 0, len(pile.stacks))
 	for index := range pile.stacks {
-		if !pile.stacks[index].isFixed {
+		if one := &pile.stacks[index]; !one.isFixed && one.trigger == nil {
 			all = append(all, pile.stacks[index].Stack)
 		}
 	}
@@ -597,7 +648,7 @@ func (game *Game) tellItems(character *character, update *Update) {
 		}
 	}
 	update.Closed, view.closed = view.closed, 0
-	if open := view.open; open != nil && (!open.isTold || open.version != open.pile.version || len(open.pile.finds) > 0) {
+	if open := view.open; open != nil && (!open.isTold || open.version != open.pile.version || len(open.pile.finds) > 0 || open.pile.stays) {
 		now := game.seesIn(character, open.pile)
 		contents := &Contents{Thing: open.thing, IsStart: !open.isTold}
 		open.stacks, contents.Items, contents.Gone = holding.compare(open.stacks, now)

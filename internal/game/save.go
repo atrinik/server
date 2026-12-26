@@ -82,7 +82,8 @@ func (game *Game) rescue(character *character) {
 }
 
 // bring makes a character of what was saved. If nobody can stand any more where
-// it was, or if it never was anywhere, it begins at the start.
+// it was, it is at the start. One that never was anywhere begins at the beginning,
+// and wakes up there until it has another safe place.
 func (game *Game) bring(entry *Entry) *character {
 	made := &character{id: entry.ID, name: entry.Name, look: entry.Look, facing: facingSouth, state: *entry.State, saved: *entry.State}
 	at := game.options.World.Start()
@@ -96,6 +97,10 @@ func (game *Game) bring(entry *Entry) *character {
 				made.found = append(made.found, room)
 			}
 		}
+	} else if beginning := game.options.World.Beginning(); beginning != at {
+		at = beginning
+		safe := saved.Place(at)
+		made.state.Self = &saved.Self{At: safe, Facing: made.facing, Safe: &safe}
 	}
 	x, y := at.Tile()
 	made.plane, made.level = at.Plane, at.Level

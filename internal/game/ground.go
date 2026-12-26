@@ -7,6 +7,7 @@ import (
 
 	"github.com/atrinik/server/internal/items"
 	"github.com/atrinik/server/internal/session"
+	"github.com/atrinik/server/internal/story"
 	"github.com/atrinik/server/internal/world"
 	"github.com/seraphinastudios/tilewright-world/go/walk"
 )
@@ -63,6 +64,9 @@ type pile struct {
 	finds    []find
 	finders  []session.Character
 	findings []finding
+
+	// stays: something in it is there for each player anew.
+	stays bool
 }
 
 // isGone says whether there is nothing any more.
@@ -77,6 +81,8 @@ type lying struct {
 	loose int
 	// isFixed: the world only shows it there, such as a book in a library.
 	isFixed bool
+	// trigger is what picking it up starts, or nil.
+	trigger *story.Trigger
 }
 
 // heapPlace is where a heap is.
@@ -157,7 +163,8 @@ func (pile *pile) area() area { return area{pile.plane, pile.tile.X >> 5, pile.t
 func (game *Game) layLoose(number int) {
 	loose := &game.options.World.Loose()[number-1]
 	heap := game.heapAt(loose.At)
-	heap.stacks = append(heap.stacks, lying{Stack: game.piles.keys.Stack(loose.Item, loose.Count), loose: number})
+	heap.stacks = append(heap.stacks, lying{Stack: game.piles.keys.Stack(loose.Item, loose.Count), loose: number, trigger: loose.Trigger})
+	heap.stays = heap.stays || loose.Trigger != nil && loose.Trigger.StaysForOthers
 	game.note(heap)
 }
 
@@ -325,27 +332,33 @@ func (pile *pile) grams() int64 {
 // canReach says whether a pile is close enough to a character, with nothing
 // between them.
 func (game *Game) canReach(character *character, pile *pile) bool {
-	x, y := pile.at.X-character.at.X, pile.at.Y-character.at.Y
+	return pile.plane == character.plane && game.isAtHand(character, pile.level, pile.at) && game.isInView(game.gridOf(character.plane), character, pile)
+}
+
+// isAtHand says whether a place on the character's plane is close enough, with
+// nothing solid on the way. It says nothing about sight.
+func (game *Game) isAtHand(character *character, level int32, to walk.Position) bool {
+	x, y := to.X-character.at.X, to.Y-character.at.Y
 	const reach = reachTiles * walk.UnitsPerTile
-	if pile.plane != character.plane || pile.level != character.level || float64(x*x+y*y) > reach*reach {
+	if level != character.level || float64(x)*float64(x)+float64(y)*float64(y) > reach*reach {
 		return false
 	}
-	ground := ground{game: game, level: game.options.World.Level(pile.plane, pile.level)}
-	from := character.at.Tile()
+	ground := ground{game: game, level: game.options.World.Level(character.plane, level)}
+	from, target := character.at.Tile(), to.Tile()
 	const parts = 16
 	for part := int64(1); part < parts; part++ {
 		at := walk.Position{X: character.at.X + x*part/parts, Y: character.at.Y + y*part/parts}.Tile()
-		if at != from && at != pile.tile && ground.WalkTile(at.X, at.Y).Solid {
+		if at != from && at != target && ground.WalkTile(at.X, at.Y).Solid {
 			return false
 		}
 	}
-	return game.isInView(game.gridOf(character.plane), character, pile)
+	return true
 }
 
 // isInView says whether a character sees a pile. It only reads.
 func (game *Game) isInView(grid *sightGrid, character *character, pile *pile) bool {
 	x, y := pile.at.X-character.at.X, pile.at.Y-character.at.Y
-	return !character.inWall && !pile.inWall && abs(pile.level-character.level) <= sightLevels &&
+	return !character.inWall && !pile.inWall && pile.isThereFor(character) && abs(pile.level-character.level) <= sightLevels &&
 		x*x+y*y <= (sightTiles*walk.UnitsPerTile)*(sightTiles*walk.UnitsPerTile) &&
 		game.options.World.IsKnown(pile.plane, pile.level, pile.tile.X, pile.tile.Y, character.found) &&
 		grid.isFree(character.level, character.at, pile.level, pile.at)
@@ -478,7 +491,7 @@ func (game *Game) tellPiles(character *character, update *Update) {
 		for _, pile := range game.piles.changed {
 			index, isKnown := view.findPile(pile)
 			switch isSeen := slices.Contains(character.piles, pile); {
-			case isKnown && pile.isGone():
+			case isKnown && (pile.isGone() || !pile.isThereFor(character)):
 				if !hasRoom() {
 					view.morePiles = true
 					continue
@@ -531,6 +544,16 @@ func (one *shownPile) look(character *character) {
 	if one.pile.chest != nil || len(one.pile.stacks) == 0 {
 		return
 	}
+	if one.pile.stays {
+		one.others = -1
+		for index := range one.pile.stacks {
+			stack := &one.pile.stacks[index]
+			if left := character.leftOf(stack); left > 0 {
+				one.key, one.count, one.others = stack.Key, left, one.others+1
+			}
+		}
+		return
+	}
 	top := &one.pile.stacks[len(one.pile.stacks)-1]
 	one.key, one.count, one.others = top.Key, top.Count, len(one.pile.stacks)-1
 }
@@ -545,7 +568,12 @@ func (one *shownPile) thing() Thing {
 		}
 		return thing
 	}
-	view := pile.stacks[len(pile.stacks)-1].View()
+	top := pile.stacks[len(pile.stacks)-1].Stack
+	if pile.stays {
+		top = pile.stacks[pile.find(one.key)].Stack
+		top.Count = one.count
+	}
+	view := top.View()
 	thing.Name, thing.Image, thing.Animation = view.Name, view.Image, view.Animation
 	thing.Count, thing.Others = uint32(view.Count), uint32(one.others)
 	return thing

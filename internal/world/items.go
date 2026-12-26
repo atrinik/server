@@ -25,6 +25,8 @@ type Held struct {
 type Loose struct {
 	At Position
 	Held
+	// Trigger is for picking it up, or nil.
+	Trigger *story.Trigger
 }
 
 // Chest is something that can be opened and stays where it is: a chest, a
@@ -226,7 +228,7 @@ func (surveyor *surveyor) addItem(at twpiece.Position, object *twpack.Object, ow
 	if own.text("kind") != "container" || !own.flag("cannot_be_picked_up") {
 		found, err := surveyor.held(object, own)
 		if found != nil && !found.IsFixed {
-			surveyor.world.loose = append(surveyor.world.loose, Loose{place, *found})
+			surveyor.world.loose = append(surveyor.world.loose, Loose{At: place, Held: *found})
 		}
 		return err
 	}
@@ -257,8 +259,8 @@ func (surveyor *surveyor) addItem(at twpiece.Position, object *twpack.Object, ow
 			}
 			chest.Finds = append(chest.Finds, finds...)
 		case "event":
-			// What happens there is not built yet, so nobody gets in.
-			chest.IsShut = true
+			// What a script does there is not built yet, so nobody gets in.
+			chest.IsShut = chest.IsShut || judged.fields.text("event.does") == ""
 		case "treasure":
 			level := own.whole("treasure.chest_level", 0)
 			if level == 0 {

@@ -486,6 +486,14 @@ func (carried *Carried) Use(keys *NewKeys, key uint64, level int64) (after *Carr
 	return carried, Used{}, CannotUse
 }
 
+// HasUse says whether an item can be of use by itself, or on another item.
+func (item *Item) HasUse(onItem bool) bool {
+	if onItem {
+		return item.refills != ""
+	}
+	return item.use != NoUse && (item.spell != nil || item.kind != "potion" && item.kind != "scroll")
+}
+
 // Refill uses fuel on a lamp.
 func (carried *Carried) Refill(keys *NewKeys, key, lampKey uint64) (*Carried, Refusal) {
 	index, lampIndex := carried.index(key), carried.index(lampKey)

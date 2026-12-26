@@ -280,3 +280,193 @@ func TestUnknownQuestsAreKept(t *testing.T) {
 		t.Errorf("%+v", journal)
 	}
 }
+
+// aTrigger is a book with a trigger that a test writes itself.
+func aTrigger(t *testing.T, trigger string) (*story.Book, *story.Trigger, error) {
+	t.Helper()
+	book := newBook(t, twoParts, steps(`{"say": "Fine."}`))
+	made, err := story.ReadTrigger([]byte(`{"fields": ` + trigger + `}`))
+	if err != nil {
+		return nil, nil, err
+	}
+	book.Triggers = map[string]*story.Trigger{"x": made}
+	if err := errors.Join(book.Check(), book.CheckSpells(), book.CheckGifts()); err != nil {
+		return nil, nil, err
+	}
+	return book, made, nil
+}
+
+// Every effect that goes with a trigger, and what it does.
+func TestEffectsOfTriggers(t *testing.T) {
+	t.Parallel()
+	begun := `[{"Name": "q", "State": "begun", "Parts": [{"Name": "a", "State": "begun"}]}]`
+	for _, test := range []struct {
+		when, step, quests string
+		isRight            func(*story.Event) bool
+	}{
+		{when: "reach", step: `{"tell": "Hello, {player}.", "color": "red"}`, isRight: func(event *story.Event) bool {
+			return reflect.DeepEqual(event.Lines, []story.Line{{Kind: story.Told, Text: "Hello, Mira.", Color: "red"}})
+		}},
+		{when: "reach", step: `{"do": "hint", "text": "Look.", "help": "h", "seconds": 9}`, isRight: func(event *story.Event) bool {
+			return reflect.DeepEqual(event.Lines, []story.Line{{Kind: story.Hint, Text: "Look.", Help: "h", Seconds: 9}})
+		}},
+		{when: "reach", step: `{"do": "start_part", "quest": "q", "part": "a"}`, isRight: func(event *story.Event) bool {
+			return event.Own.Quests.List[0].Parts[0].State == story.Begun
+		}},
+		{when: "reach", step: `{"do": "complete_part", "quest": "q", "part": "a"}`, quests: begun, isRight: func(event *story.Event) bool {
+			return event.Own.Quests.List[0].Parts[0].State == story.Completed
+		}},
+		{when: "pick_up", step: `{"do": "fail_part", "quest": "q", "part": "a"}`, quests: begun, isRight: func(event *story.Event) bool {
+			return event.Own.Quests.List[0].Parts[0].State == story.Failed
+		}},
+		{when: "reach", step: `{"do": "give", "item": "sword", "count": 1}`, isRight: func(event *story.Event) bool {
+			return len(event.Own.Carried.Stacks) == 2
+		}},
+		{when: "reach", step: `{"do": "take", "item": "apple", "count": 2}`, isRight: func(event *story.Event) bool {
+			return len(event.Own.Carried.Stacks) == 0
+		}},
+		{when: "reach", step: `{"do": "send_to", "plane": "p", "layer": 1, "x": 2, "y": 3, "sets_safe_place": true}`, isRight: func(event *story.Event) bool {
+			return reflect.DeepEqual(event.Move, &story.Move{Plane: "p", Level: 1, X: 2, Y: 3, IsNewSafe: true})
+		}},
+		{when: "pick_up", step: `{"do": "change_item", "fields": {"is_quest_item": true, "bonus": {"strength": 2}}}`, isRight: func(event *story.Event) bool {
+			return len(event.Change) == 2 && event.Change["is_quest_item"] == true && event.Change["bonus.strength"] != nil
+		}},
+	} {
+		book, trigger, err := aTrigger(t, `{"when": "`+test.when+`", "cases": [{"steps": [`+test.step+`]}]}`)
+		if err != nil {
+			t.Error(test.step, err)
+			continue
+		}
+		scene := sceneWith(book, test.quests, character.Item{Definition: "apple", Count: 2})
+		if event, err := book.Happen(scene, trigger); err != nil || event.Prevents || !test.isRight(event) {
+			t.Errorf("%s: %+v, %v", test.step, event, err)
+		}
+	}
+}
+
+// The first case that holds counts, by what is so before anything happens, and
+// what is not possible changes nothing.
+func TestCasesOfTriggers(t *testing.T) {
+	t.Parallel()
+	book, trigger, err := aTrigger(t, `{"when": "use_item", "item": "apple", "cases": [
+		{"if": [{"check": "used_on", "layer": "wall", "named": "tree", "tiles": 1}, {"check": "carries", "item": "apple"}], "prevents": true,
+			"steps": [{"do": "take", "item": "apple", "count": 1}, {"tell": "one"}]},
+		{"if": [{"check": "used_on", "layer": "wall", "named": "tree", "tiles": 3}], "steps": [{"tell": "two"}, {"do": "take", "item": "sword", "count": 1}]},
+		{"if": [{"check": "carries", "item": "sword"}], "steps": [{"tell": "three"}]}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if book.ForUse("apple") != trigger || book.ForUse("sword") != nil {
+		t.Error("the wrong trigger")
+	}
+	for _, test := range []struct {
+		away     int64
+		list     []character.Item
+		said     string
+		prevents bool
+		fails    bool
+	}{
+		{away: 1, list: []character.Item{{Definition: "apple", Count: 1}}, said: "one", prevents: true},
+		{away: 1, list: []character.Item{{Definition: "sword", Count: 1}}, said: "two"},
+		{away: 2, list: []character.Item{{Definition: "apple", Count: 1}}, fails: true},
+		{away: 4, list: []character.Item{{Definition: "apple", Count: 1}, {Definition: "sword", Count: 1}}, said: "three"},
+		{away: 4},
+	} {
+		scene := sceneWith(book, "", test.list...)
+		scene.IsNear = func(layer, named string, tiles int64) bool {
+			return layer == "wall" && named == "tree" && test.away <= tiles
+		}
+		event, err := book.Happen(scene, trigger)
+		if test.fails {
+			if !errors.Is(err, story.ErrNotPossible) || event != nil {
+				t.Errorf("%+v: %+v, %v", test, event, err)
+			}
+			continue
+		}
+		said := ""
+		if err == nil && len(event.Lines) > 0 {
+			said = event.Lines[0].Text
+		}
+		if err != nil || said != test.said || event.Prevents != test.prevents {
+			t.Errorf("%+v: %+v, %v", test, event, err)
+		}
+	}
+}
+
+func TestStepsWithADirection(t *testing.T) {
+	t.Parallel()
+	book, trigger, err := aTrigger(t, `{"when": "reach", "cases": [{"if": [{"check": "faces", "direction": "west"}], "steps": [{"tell": "west"}]}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for faces, lines := range map[string]int{"west": 1, "southwest": 0, "east": 0} {
+		scene := sceneWith(book, "")
+		scene.Faces = faces
+		if event, err := book.Happen(scene, trigger); err != nil || len(event.Lines) != lines {
+			t.Errorf("%s: %+v, %v", faces, event, err)
+		}
+	}
+	if _, err := book.Happen(sceneWith(book, ""), trigger); !errors.Is(err, story.ErrNotPossible) {
+		t.Error(err)
+	}
+}
+
+// Whatever the server cannot do is found when the world loads.
+func TestMistakesInTriggers(t *testing.T) {
+	t.Parallel()
+	reach := func(inside string) string { return `{"when": "reach", "cases": [{` + inside + `, "steps": []}]}` }
+	does := func(when, step string) string {
+		return `{"when": "` + when + `", "cases": [{"steps": [` + step + `]}]}`
+	}
+	for _, trigger := range []string{
+		`{"when": "say", "cases": [{"steps": []}]}`, `{"when": "reach", "cases": []}`, `{"when": "reach", "item": "apple", "cases": [{"steps": []}]}`,
+		`{"when": "use_item", "cases": [{"steps": []}]}`, `{"when": "reach", "new": 1, "cases": [{"steps": []}]}`,
+		`{"when": "reach", "stays_for_others": true, "cases": [{"steps": []}]}`, reach(`"prevents": true`), reach(`"new": true`),
+		reach(`"if": [{"check": "new"}]`), reach(`"if": [{"check": "friend_of", "faction": "f"}]`), reach(`"if": [{"check": "has_region_map"}]`),
+		reach(`"if": [{"check": "speaker_fights"}]`), reach(`"if": [{"check": "has_offers", "not": true}]`), reach(`"if": [{"check": "faces", "direction": "up"}]`),
+		reach(`"if": [{"check": "used_on", "layer": "wall", "named": "tree", "tiles": 1}]`), reach(`"if": [{"check": "quest_begun"}]`),
+		reach(`"if": [{"check": "part_begun", "quest": "q", "part": "c"}]`), reach(`"if": [{"check": "part_begun", "quest": "q"}]`),
+		reach(`"if": [{"check": "knows_spell", "spell": "none"}]`),
+		`{"when": "use_item", "item": "apple", "cases": [{"if": [{"check": "used_on", "layer": "living", "named": "rat", "tiles": 1}], "steps": []}]}`,
+		`{"when": "use_item", "item": "apple", "cases": [{"if": [{"check": "used_on", "layer": "wall", "named": "tree", "tiles": 9}], "steps": []}]}`,
+		`{"when": "use_item", "item": "apple", "cases": [{"if": [{"check": "used_on", "layer": "wall", "tiles": 1}], "steps": []}]}`,
+		does("reach", `{"do": "new"}`), does("reach", `{"do": "cast", "spell": "s"}`), does("reach", `{"do": "say_aloud", "text": "x"}`), does("reach", `{"do": "close"}`),
+		does("reach", `{"do": "open_trade"}`), does("reach", `{"do": "attack_player"}`), does("reach", `{"say": "x"}`), does("reach", `{"answer": "x"}`),
+		does("reach", `{"tell": "I am {speaker}."}`), does("reach", `{"tell": "x", "do": "hint"}`), does("reach", `{}`),
+		does("reach", `{"do": "change_item", "fields": {"a": 1}}`), does("pick_up", `{"do": "change_item"}`), does("reach", `{"do": "give"}`),
+		does("reach", `{"do": "start_part", "quest": "q", "part": "c"}`), does("reach", `{"do": "start_part", "quest": "q"}`), does("reach", `{"do": "teach", "spell": "none"}`),
+		does("reach", `{"do": "give", "item": "alarm"}`),
+		`{"when": "pick_up", "stays_for_others": true, "cases": [{"steps": []}]}`,
+		`{"when": "pick_up", "stays_for_others": true, "cases": [{"prevents": true, "steps": [{"do": "give", "item": "apple"}]}]}`,
+		`{"when": "pick_up", "stays_for_others": true, "cases": [{"steps": [{"do": "change_item", "fields": {"is_quest_item": true}}, {"do": "change_item", "fields": {"is_quest_item": false}}]}]}`,
+		reach(`"if": [{"check": "carries"}]`), reach(`"if": [{"check": "carries", "named": "lamp"}]`), reach(`"if": [{"check": "gender", "gender": "mael"}]`), reach(`"if": [{"check": "knows_spell"}]`),
+		`{"when": "pick_up", "stays_for_others": true, "cases": [{"if": [{"check": "quest_begun", "quest": "q"}], "prevents": true, "steps": []}]}`,
+	} {
+		if _, _, err := aTrigger(t, trigger); err == nil {
+			t.Error("no mistake is found in", trigger)
+		}
+	}
+	book, trigger, err := aTrigger(t, `{"when": "use_item", "item": "apple", "cases": [{"steps": []}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	book.Triggers["y"] = trigger
+	if err := book.Check(); err == nil {
+		t.Error("two triggers for one item")
+	}
+}
+
+// Items in conditions of triggers are looked up as well, so that a misspelled one
+// is found.
+func TestItemsOfTriggers(t *testing.T) {
+	t.Parallel()
+	book, _, err := aTrigger(t, `{"when": "use_item", "item": "sword", "cases": [{"if": [{"check": "carries", "item": "lamp"}], "steps": [{"do": "give", "item": "letter"}]}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]bool{}
+	book.Items(func(definition string, _ bool) { found[definition] = true })
+	if !found["sword"] || !found["lamp"] || !found["letter"] {
+		t.Error(found)
+	}
+}

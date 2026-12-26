@@ -349,6 +349,9 @@ keeps their stock. [`internal/items`](internal/items) says what an item is worth
 the speed of players: rats, trade, a spell, a death and its cure, and Melanye's quest. It takes about 5 minutes, because the hours of saving up are left out.
 With `ATRINIK_SAVE_UP=2h -timeout 4h` the guest earns money that long first.
 
+`-run PlayIsland` does the same with the quest of the Deserted Island, from waking up on the ship to Melanye's thanks: once alone, with a restart of the server
+after each step, and once with two players at the same time. It takes about 3 minutes.
+
 `ATRINIK_TEST_PACK=world.twpack go test ./internal/world -run RealTrades -v` opens the window of every trader in a world, lists those that stay closed, and
 looks for goods that somebody buys for more than they cost.
 
@@ -372,7 +375,7 @@ and walk for a minute. It prints how long the ticks and the saves took, what eac
 memory was in use, and how many connections were lost. With `-crowd` all of them walk on a single
 spot, where everybody sees everybody. With `-items` everybody also takes or drops something twice a second, and with `-fights` everybody
 stands where creatures appear around the start, and attacks the nearest one. With `-talks` one in five stands beside somebody and talks without a pause, while the others walk. `-trades` does the same with traders, where they also buy and sell. With `-shots` everybody stands where creatures appear, and half of them shoot with bows and half cast magic bullet. With `-gear` everybody wears something everywhere and sees
-what the others wear, and with `-dress` everybody also puts something on or takes it off twice a second. Both need a world that says what items look like. With `-rests` everybody stands still, and sits down or stands up twice a second. `-players`, `-time` and `-cpuprofile` change or explain the
+what the others wear, and with `-dress` everybody also puts something on or takes it off twice a second. Both need a world that says what items look like. With `-rests` everybody stands still, and sits down or stands up twice a second. `-start` names another tile where everybody begins, such as `overworld,0,-114,1843` at a lake with triggers around it. `-players`, `-time` and `-cpuprofile` change or explain the
 result, and `-state` names a folder on the disk that should be measured. Nothing else heavy should run meanwhile.
 
 `ATRINIK_TEST_PACK=world.twpack go test ./internal/game -run '^$' -bench Tick -benchtime 300x`
@@ -398,6 +401,11 @@ misspelled name could give a secret away.
 - **`atrinik-server secrets PACK`** lists the hidden rooms, and what looks like a mistake in the
   world. The server never writes this to its log.
 - **A new pack** needs a restart.
+- **`-start=PLANE,LEVEL,X,Y`** lets new characters begin on another tile. Without it they begin in Brynknot. The Deserted Island begins at
+  `-start=deserted_tutorial_island.ship_lower_deck,0,1,2`. `atrinik-server secrets` takes it as well, because whatever nobody can get to from there
+  counts as a hidden room.
+- **Triggers** let something happen to whoever reaches a place, uses an item or picks one up. A world with one that the server does not
+  understand does not load. In the command line client, `useitem ITEM on X Y` uses an item on something in the world.
 
 Run the complete repository contract with `tools/validate.sh`. Create local
 release artifacts without overwriting an existing directory with

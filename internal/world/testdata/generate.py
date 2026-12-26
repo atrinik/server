@@ -10,7 +10,9 @@ treasure lists, for `items.twpack`. With `creatures items fights` it has both, a
 all that a fight needs, for `fights.twpack`. With `talks` after these three there
 are people to talk to, and quests, for `talks.twpack`. With `shots` after these four
 there are bows, wands and spells, for `shots.twpack`. With `looks` after these five
-others see what somebody wears, for `looks.twpack`.
+others see what somebody wears, for `looks.twpack`. With `triggers` after the first
+four something happens to whoever gets to a place, uses an item or picks one up, for
+`triggers.twpack`.
 
 `tilewright` is the command of a tilewright-world release; 0.41.0 wrote the
 pack. Players start at tile 36,1651 of `overworld`, as rules.json says.
@@ -590,6 +592,73 @@ HERBS["inventory"] = [{"proto": "apple", "fields": {}}, quest("herbs", quest("se
                       quest("secret_keepsake", {"proto": "keepsake", "fields": {}}, kind="item_drop")]
 
 
+# What happens to whoever does something.
+def starts(when, name):
+    """What a thing has in it to start a trigger."""
+    return ("alarm", {"event": {"trigger": when, "does": name}})
+
+
+def tell(text):
+    return {"tell": text, "color": "yellow"}
+
+
+CHORES = {"name": "Chores", "parts": [
+    {"id": "secret_find", "name": "Find", "text": "Find the well."},
+    {"id": "secret_fill", "name": "Fill", "text": "Fill the bucket.", "needs_item": {"item": "full_bucket", "count": 1}},
+    {"id": "secret_pick", "name": "Pick", "text": "Pick some cress.", "needs_item": {"item": "cress", "count": 5}}]}
+TRIGGERS = {
+    "secret_well": {"when": "reach", "cases": [
+        {"if": [check("part_begun", "chores", "secret_find"), check("part_completed", "chores", "secret_find", **{"not": True})], "steps": [
+            tell("There is the well, {player}."), {"do": "complete_part", "quest": "chores", "part": "secret_find"}]}]},
+    "secret_draught": {"when": "reach", "cases": [
+        {"if": [{"check": "faces", "direction": "west"}], "steps": [tell("You feel a draught.")]},
+        {"if": [{"check": "faces", "direction": "north"}], "steps": [tell("It is colder here.")]}]},
+    "secret_pit": {"when": "reach", "cases": [
+        {"if": [{"check": "carries", "item": "idol"}], "steps": [
+            {"do": "send_to", "plane": "hall", "layer": 0, "x": CX * SIZE + 4, "y": CY * SIZE + 4, "sets_safe_place": True}, tell("You fall.")]},
+        {"if": [{"check": "carries", "item": "token"}], "steps": [
+            {"do": "send_to", "plane": "overworld", "layer": 0, "x": CX * SIZE + 20, "y": CY * SIZE + 19}, tell("You slip.")]}]},
+    "secret_echo": {"when": "reach", "cases": [{"steps": [tell("It echoes.")]}]},
+    "secret_oil": {"when": "use_item", "item": "oil", "cases": [{"steps": [tell("It drips.")]}]},
+    "secret_block": {"when": "use_item", "item": "stone_block", "cases": [{"steps": []}]},
+    "secret_ring": {"when": "use_item", "item": "bond", "cases": [
+        {"if": [{"check": "used_on", "layer": "wall", "named": "old well", "tiles": 3}], "steps": [tell("It hums.")]}, {"steps": [tell("It rings.")]}]},
+    "secret_fill": {"when": "use_item", "item": "bucket", "cases": [
+        {"if": [{"check": "used_on", "layer": "wall", "named": "old well", "tiles": 1}], "prevents": True, "steps": [
+            {"do": "take", "item": "bucket", "count": 1}, {"do": "give", "item": "full_bucket", "count": 1}, tell("You fill the bucket.")]},
+        {"prevents": True, "steps": [tell("There is no water here.")]}]},
+    "secret_smell": {"when": "use_item", "item": "herb", "cases": [{"steps": [tell("It smells good.")]}]},
+    "secret_cress": {"when": "pick_up", "stays_for_others": True, "cases": [
+        {"if": [check("part_begun", "chores", "secret_pick"), check("part_has_all", "chores", "secret_pick", **{"not": True})], "steps": [
+            {"do": "change_item", "fields": {"is_quest_item": True, "vanishes_when_dropped": True}}]},
+        {"prevents": True, "steps": [tell("You do not need any cress.")]}]},
+    "secret_idol": {"when": "pick_up", "cases": [
+        {"if": [{"check": "carries", "item": "apple"}], "prevents": True, "steps": [tell("Your hands are full.")]},
+        {"steps": [{"do": "change_item", "fields": {"name": "cold idol"}}, {"do": "start_part", "quest": "chores", "part": "secret_find"},
+                   tell("It is cold.")]}]},
+}
+TRIGGERED = {
+    "well": {"layer": "wall", "kind": "misc", "name": "old well", "image": "well.111", "blocks_movement": True, **FIXED},
+    "secret_place": {"layer": "sys", "kind": "misc", "image": "secret_place.111", "is_hidden_from_players": True, **FIXED},
+    "bucket": ITEMS["stone_block"] | {"name": "bucket", "plural_name": "buckets", "image": "bucket.111", "weight_kg": 1.0},
+    "full_bucket": ITEMS["stone_block"] | {"name": "full bucket", "plural_name": "full buckets", "image": "bucket.111", "weight_kg": 5.0},
+    "cress": ITEMS["apple"] | {"name": "cress", "plural_name": "cress", "image": "cress.111"},
+    "idol": ITEMS["token"] | {"name": "idol", "image": "idol.111", "is_quest_item": False},
+}
+STARTING = [
+    lies(33, 1650, "well"),
+    *(lies(33, y, "secret_place", [starts("trigger", "secret_well")]) for y in (1652, 1653)),
+    lies(38, 1652, "secret_place", [starts("trigger", "secret_draught")]),
+    lies(40, 1652, "secret_place", [starts("trigger", "secret_pit")]),
+    lies(52, 1651, "secret_place", [starts("trigger", "secret_echo")]),  # where the pad of the hall leads
+    lies(48, 1641, "well"), lies(47, 1641, "wall"), lies(48, 1640, "wall"),  # behind a corner
+    lies(35, 1653, "cress", [starts("pickup", "secret_cress")], count=3),
+    lies(36, 1653, "cress", [starts("pickup", "secret_cress")], count=3),
+    lies(36, 1653, "apple"),
+    lies(37, 1653, "idol", [starts("pickup", "secret_idol")]),
+]
+
+
 def shape_of(value):
     """The schema of a value. A list may hold different ones."""
     if isinstance(value, dict):
@@ -663,6 +732,12 @@ def main():
     if talking:
         SPAWNS[0] = PEOPLE
         LYING[0] = [HERBS]
+    starting = "triggers" in sys.argv[2:]
+    if starting:
+        TALKS.update({name: ITEM | {"is_invisible": False} | values for name, values in TRIGGERED.items()})
+        QUESTS["chores"] = CHORES
+        LYING[0] += STARTING
+        LYING[-1].append(lies(63, 1657, "well"))  # in the hidden room, and in sight from beside the tree
     shooting = "shots" in sys.argv[2:]
     if shooting:
         TALKS.update({name: ITEM | {"is_invisible": False} | values for name, values in SHOTS.items()})
@@ -701,7 +776,8 @@ def main():
         | ({name: {"schema": f"schema/{name}.jsonc"} for name in ("material", "treasure_list")} if lying else {})
         | ({"level_table": {"schema": "schema/level_table.jsonc"}} if fighting else {})
         | ({"item_looks": {"schema": "schema/item_looks.jsonc"}} if looking else {})
-        | ({name: {"schema": f"schema/{name}.jsonc"} for name in ("quest", "dialogue", "trade")} if talking else {}),
+        | ({name: {"schema": f"schema/{name}.jsonc"} for name in ("quest", "dialogue", "trade")} if talking else {})
+        | ({"trigger": {"schema": "schema/trigger.jsonc"}} if starting else {}),
         "object_fields": "schema/object.jsonc", "zone_properties": "schema/zone.jsonc", "layer_height": 50,
     })
     boolean, integer, number, text = ({"type": name} for name in ("boolean", "integer", "number", "string"))
@@ -769,7 +845,10 @@ def main():
             fields["drops_once_per_player"] = boolean
             if not shooting:
                 fields["spell"] = shape({"mana": 0, "aim": "", "tiles": 0})
-            for kind, all_of_them in (("quest", QUESTS), ("dialogue", DIALOGUES), ("trade", TRADES)):
+            if starting:
+                fields["event"]["fields"]["does"] = text
+                fields["name"] = text
+            for kind, all_of_them in (("quest", QUESTS), ("dialogue", DIALOGUES), ("trade", TRADES), *((("trigger", TRIGGERS),) if starting else ())):
                 write(root / f"profile/schema/{kind}.jsonc", {
                     "format": "tilewright.schema/1", "fields": shape_of(list(all_of_them.values()))["items"]["fields"]})
                 for name, values in all_of_them.items():

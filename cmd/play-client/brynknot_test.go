@@ -154,8 +154,8 @@ func (guest *guest) level() int { return guest.must1(guest.do("self"), `, level 
 // at says where the guest is.
 func (guest *guest) at() (level, x, y int) {
 	said := guest.do("look")
-	guest.must1(said, `^You are in ".*": overworld, level (-?\d+)`)
-	all := find(said, `^You are in ".*": overworld, level (-?\d+), tile (-?\d+),(-?\d+)`)
+	guest.must1(said, `^You are in ".*": \S+, level (-?\d+)`)
+	all := find(said, `^You are in ".*": \S+, level (-?\d+), tile (-?\d+),(-?\d+)`)
 	return all[0], all[1], all[2]
 }
 

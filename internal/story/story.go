@@ -15,13 +15,16 @@ import (
 	"github.com/atrinik/server/internal/items"
 )
 
-// Book has all quests and talks of the world, by the names that the world gives
-// them. Nobody changes it. No player may learn these names, nor anything that
-// is not in a Reply or a Journal.
+// Book has all quests, talks and triggers of the world, by the names that the
+// world gives them. Nobody changes it. No player may learn these names, nor
+// anything that is not in a Reply or a Journal.
 type Book struct {
-	Quests  map[string]*Quest
-	Talks   map[string]*Talk
-	Catalog *items.Catalog
+	Quests   map[string]*Quest
+	Talks    map[string]*Talk
+	Triggers map[string]*Trigger
+	Catalog  *items.Catalog
+	// uses has the triggers for using an item, by its definition.
+	uses map[string]*Trigger
 }
 
 // Quest is what the world says about a quest.
@@ -94,6 +97,11 @@ type Condition struct {
 	Race   string `json:"race"`
 	Option string `json:"option"`
 	Spell  string `json:"spell"`
+	// Direction is for a step, and the rest is what an item is used on: a thing
+	// with the name Named in this Layer, at most so many Tiles away.
+	Direction string `json:"direction"`
+	Layer     string `json:"layer"`
+	Tiles     int64  `json:"tiles"`
 }
 
 // Step is one step of a topic. Exactly one of the first ones is there.
@@ -135,6 +143,8 @@ type Step struct {
 type Case struct {
 	If    []Condition `json:"if"`
 	Steps []Step      `json:"steps"`
+	// Prevents is only for a Trigger: what usually happens does not.
+	Prevents bool `json:"prevents"`
 }
 
 // Holds is something inside an item that is given.
@@ -177,7 +187,7 @@ func read[Value any](data []byte) (*Value, error) {
 	return document.Fields, nil
 }
 
-// steps calls visit for each step of all talks.
+// steps calls visit for each step of all talks and triggers.
 func (book *Book) steps(visit func(step *Step)) {
 	var look func(steps []Step)
 	look = func(steps []Step) {
@@ -193,16 +203,33 @@ func (book *Book) steps(visit func(step *Step)) {
 			look(talk.Topics[index].Steps)
 		}
 	}
+	for _, trigger := range book.Triggers {
+		for index := range trigger.Cases {
+			look(trigger.Cases[index].Steps)
+		}
+	}
 }
 
-// Items calls visit for each item that a talk gives, takes, shows or asks for,
-// or that a quest needs. What is only inside of another one can be something
+// Items calls visit for each item that a talk or a trigger gives, takes, shows or
+// asks for, or that a quest needs. What is only inside of another one can be something
 // that is no item.
 func (book *Book) Items(visit func(definition string, isInside bool)) {
 	for _, quest := range book.Quests {
 		for index := range quest.Parts {
 			if need := quest.Parts[index].Item; need != nil {
 				visit(need.Item, false)
+			}
+		}
+	}
+	for _, trigger := range book.Triggers {
+		if trigger.Item != "" {
+			visit(trigger.Item, false)
+		}
+		for _, one := range trigger.Cases {
+			for _, condition := range one.If {
+				if condition.Item != "" {
+					visit(condition.Item, false)
+				}
 			}
 		}
 	}
@@ -224,8 +251,8 @@ func (book *Book) Items(visit func(definition string, isInside bool)) {
 	})
 }
 
-// Moves calls visit for each place to which a talk sends somebody, until one
-// fails.
+// Moves calls visit for each place to which a talk or a trigger sends somebody,
+// until one fails.
 func (book *Book) Moves(visit func(plane string, level int32, x, y int64) error) error {
 	var failed error
 	book.steps(func(step *Step) {
@@ -236,7 +263,7 @@ func (book *Book) Moves(visit func(plane string, level int32, x, y int64) error)
 	return failed
 }
 
-// CheckGifts finds mistakes in what talks give. The catalog has to be there.
+// CheckGifts finds mistakes in what talks and triggers give. The catalog has to be there.
 func (book *Book) CheckGifts() error {
 	var failed error
 	book.steps(func(step *Step) {
@@ -282,6 +309,10 @@ type Scene struct {
 	// HasTrade: the speaker trades. HasOffers: there is something for this player
 	// now.
 	HasTrade, HasOffers bool
+	// Faces is the direction of a step, in words. IsNear says whether an item is
+	// used on a thing in this layer, with this name and so close.
+	Faces  string
+	IsNear func(layer, named string, tiles int64) bool
 
 	Now    time.Time
 	Keys   *items.NewKeys
@@ -350,6 +381,16 @@ func (book *Book) holds(scene *Scene, condition *Condition) (bool, error) {
 		holds = scene.HasOffers
 	case "event_option":
 		holds = scene.Option == condition.Option
+	case "faces":
+		if scene.Faces == "" {
+			return false, notBuilt("faces without a step")
+		}
+		holds = scene.Faces == condition.Direction
+	case "used_on":
+		if scene.IsNear == nil {
+			return false, notBuilt("used_on without an item")
+		}
+		holds = scene.IsNear(condition.Layer, condition.Named, condition.Tiles)
 	default:
 		return false, notBuilt(condition.Check)
 	}

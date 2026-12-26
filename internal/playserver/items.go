@@ -36,8 +36,9 @@ func itemRequest(message *playv1alpha1.ClientMessage) *game.Request {
 		return &game.Request{Number: kind.UseBag.GetRequest(), Act: game.UseBag, Item: kind.UseBag.GetItem(), Group: items.Group(byteOf(kind.UseBag.GetGroup()))}
 	case *playv1alpha1.ClientMessage_UseItem:
 		use := kind.UseItem
-		return &game.Request{Number: use.GetRequest(), Act: game.UseItem, Item: use.GetItem(), OnItem: use.GetOnItem(),
-			OnThing: use.GetOnThing(), OnTile: use.GetOnTile() != nil, Arrival: use.GetOnTile().GetArrival()}
+		tile := use.GetOnTile()
+		return &game.Request{Number: use.GetRequest(), Act: game.UseItem, Item: use.GetItem(), OnItem: use.GetOnItem(), OnThing: use.GetOnThing(),
+			OnTile: tile != nil, Arrival: tile.GetArrival(), Tile: game.Tile{Level: tile.GetLevel(), X: tile.GetX(), Y: tile.GetY()}}
 	case *playv1alpha1.ClientMessage_Examine:
 		return &game.Request{Number: kind.Examine.GetRequest(), Act: game.Examine, Item: kind.Examine.GetItem()}
 	case *playv1alpha1.ClientMessage_Open:

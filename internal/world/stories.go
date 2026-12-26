@@ -7,6 +7,7 @@ import (
 	"github.com/atrinik/server/internal/story"
 	"github.com/atrinik/server/internal/trade"
 	"github.com/seraphinastudios/tilewright-world/go/twpack"
+	"github.com/seraphinastudios/tilewright-world/go/twpiece"
 )
 
 // Trades are what characters offer, by the names in Creature.Trade. The caller
@@ -18,7 +19,7 @@ func (world *World) Stories() *story.Book { return world.stories }
 
 // readStories reads what people say, and the quests.
 func (surveyor *surveyor) readStories() error {
-	book := &story.Book{Quests: make(map[string]*story.Quest), Talks: make(map[string]*story.Talk)}
+	book := &story.Book{Quests: make(map[string]*story.Quest), Talks: make(map[string]*story.Talk), Triggers: make(map[string]*story.Trigger)}
 	surveyor.world.stories = book
 	for row, err := range surveyor.pack.DefinitionsOfType(surveyor.ctx, "quest") {
 		if err != nil {
@@ -36,6 +37,14 @@ func (surveyor *surveyor) readStories() error {
 			return fmt.Errorf("the talk %q cannot be read: %w", row.ID, err)
 		}
 	}
+	for row, err := range surveyor.pack.DefinitionsOfType(surveyor.ctx, "trigger") {
+		if err != nil {
+			return err
+		}
+		if book.Triggers[row.ID], err = story.ReadTrigger([]byte(row.Document)); err != nil {
+			return fmt.Errorf("the trigger %q cannot be read: %w", row.ID, err)
+		}
+	}
 	surveyor.world.trades = make(map[string]*trade.Trade)
 	for row, err := range surveyor.pack.DefinitionsOfType(surveyor.ctx, "trade") {
 		if err != nil {
@@ -45,6 +54,8 @@ func (surveyor *surveyor) readStories() error {
 			return fmt.Errorf("the trade %q cannot be read: %w", row.ID, err)
 		}
 	}
+	surveyor.world.marks = make(map[mark]map[twpiece.Tile][]int)
+	book.Marks(func(layer, named string) { surveyor.world.marks[mark{layer, named}] = make(map[twpiece.Tile][]int) })
 	return book.Check()
 }
 
@@ -213,11 +224,11 @@ func (surveyor *surveyor) given(object *twpack.Object) ([]story.Given, error) {
 	return all, nil
 }
 
-// checkMove says whether somebody can stand where a talk sends them, apart from
+// checkMove says whether somebody can stand where a story sends them, apart from
 // doors and barriers, which can change.
 func (world *World) checkMove(plane string, level int32, x, y int64) error {
 	if x != int64(int32(x)) || y != int64(int32(y)) || !world.Level(plane, level).Cell(x, y).Ground || world.Level(plane, level).Cell(x, y).Solid {
-		return fmt.Errorf("a talk sends somebody to %d,%d on level %d of %q, where nobody can stand", x, y, level, plane)
+		return fmt.Errorf("a story sends somebody to %d,%d on level %d of %q, where nobody can stand", x, y, level, plane)
 	}
 	return nil
 }

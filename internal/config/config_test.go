@@ -2,10 +2,13 @@ package config
 
 import (
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/seraphinastudios/tilewright-world/go/twpiece"
 )
 
 func TestRedactedNeverContainsToken(t *testing.T) {
@@ -139,6 +142,22 @@ func TestShowsWhatIsInForce(t *testing.T) {
 	for _, want := range []string{`"http://localhost:13327"`, `"login_timeout":"30s"`, `"write_timeout":"10s"`, `"max_connections":1000`} {
 		if !strings.Contains(string(shown), want) {
 			t.Error(want, "is missing in", string(shown))
+		}
+	}
+}
+
+func TestStartTile(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]*twpiece.Tile{
+		"": nil, "overworld,0,36,1651": {Plane: "overworld", X: 36, Y: 1651}, "a.b,-1,-3,-4": {Plane: "a.b", Layer: -1, X: -3, Y: -4},
+	} {
+		if tile, err := (WorldConfig{Start: text}).StartTile(); err != nil || !reflect.DeepEqual(tile, want) {
+			t.Errorf("%q: %v, %v", text, tile, err)
+		}
+	}
+	for _, text := range []string{",0,1,2", "overworld", "overworld,0,1", "overworld,0,1,2,3", "overworld,0,x,2", "overworld,0,1,9999999999", "overworld,0, 1,2", ",,,"} {
+		if tile, err := (WorldConfig{Start: text}).StartTile(); err == nil {
+			t.Errorf("%q: %v", text, tile)
 		}
 	}
 }
