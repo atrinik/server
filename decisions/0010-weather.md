@@ -1,6 +1,6 @@
 # ADR 0010: calendar, day and night, and weather
 
-Status: design, 2026-12-26. The calendar, the weather and the ground are built in the server (row E3, see [As built](#as-built)). Players see none of it before the rows after that. It continues [Play one area](0007-play-one-area.md) and is about what the weather is, who knows it and what
+Status: design, 2026-12-26. The calendar, the weather and the ground are built in the server (row E3, see [As built](#as-built)), and so is what the weather does (row E4), which the climates of the real world have switched off. Players see none of it before the rows after that. It continues [Play one area](0007-play-one-area.md) and is about what the weather is, who knows it and what
 it does. How it is drawn is a part of the Tilewright renderer with a design of its own; [For the drawing](#for-the-drawing) says what it gets.
 
 It rains and snows for everybody at the same time and in the same places. Snow covers the ground and melts, rain leaves puddles that dry. Whoever comes later sees
@@ -324,7 +324,6 @@ What row E3 has decided beyond the design:
 - **An area has one calendar.** One that lies on planes with different calendars is refused, and an area that takes its weather from another one needs the same climate and calendar.
 - **Wind** blows only with a spell: 10 to 50, and 70 to 100 in a storm. It is part of the spell, so it stays in the window as well.
 - **What the ground of a hidden room covers** counts as open, and so does what an unreachable level covers, because pages know neither.
-- **That snow slows and fog limits sight** is told as no until row E4 has built it. Pages would show something untrue otherwise.
 - **The secret** is a file of 32 random bytes in the state directory, made at the first start. A backup does not have it. After a loss the weather is another one, and nothing else.
 - **`-weather`** lasts as long as the server runs, and is for the named area alone, not for those that take their weather from it.
 - **Creatures with hours** in places where nobody was: only tries within their hours count, so nobody finds more in the evening than if they had been there all day.
@@ -366,6 +365,28 @@ The Bone Cairn has fog all year, and nothing else.
 | on one spot, with weather | 4.4 and 4.5 ms | 5.4 ms | 6.3 ms | 185.8 kB/s |
 
 The weather itself takes less than 0.05 ms of a tick. No connection was lost. The computer was quiet, but for half a minute of small tests during the first runs. The second ones gave the same.
+
+What row E4 has decided beyond the design:
+
+- **Only an area whose climate chills makes tired and numb.** Whoever comes from the mountains to a gentle area, or under a roof, is as before at once, and gets warm by and by.
+- **Cold hands** make shots and spells take 15 % longer as well, not only strikes.
+- **Harm grows evenly with the strength** from 30 on: a fifth of the rain's strength less by fire and a tenth more by lightning, a tenth of the snow's more by frost and less by fire. It counts before what protects one, and
+  poison and the like stay as they are.
+- **Only rain puts out flames.** Snow does not. The time begins anew when one has been in the dry. A torch that is cursed stays in the hand, and goes on burning.
+- **A fire warms** on the same level, and only if nothing is in between. One in a hidden room that the character has not found does not, or it would give the room away.
+- **Dying does not warm.** One wakes up at the safe place, which usually is indoors.
+- **Creatures in snow** look for their ways as always and take shorter steps. Whatever flies is not slowed. What is at home in snow is a new field of the content, `is_at_home_in_snow`, which no creature has yet.
+- **What the snow slows and the fog hides follows from the ground on top**, also in a hidden room under the open sky.
+- **Without any switch the server does not look at the weather at all.** Three games of two minutes, with 40 players who walk and attack at random in a snow storm, tell every page exactly the same as version 1.58.0, but for the fingerprints that differ with each start.
+
+The table of fights near Brynknot (`TestRealFights`), for a player with new equipment, each 500 times. Creatures there do no harm by fire, frost or lightning, so rain and snow alone change nothing but chance:
+
+| | Dry | Heaviest rain | Cold hands | Weapon of fire | Weapon of fire in the heaviest rain |
+| --- | --- | --- | --- | --- | --- |
+| big rat, level 3, against level 3 | wins 100 %, 32 s | 100 %, 32 s | 99 %, 37 s | 100 %, 32 s | 99 %, 40 s |
+| giant frog, level 4, against level 5 | wins 97 %, 37 s | 98 %, 37 s | 87 %, 42 s | 99 %, 37 s | 72 %, 45 s |
+| Fahrgorm, level 6, against level 3 | wins 76 %, 117 s | 74 %, 117 s | 21 %, 124 s | 76 %, 116 s | 6 %, 131 s |
+| Thrakir, level 7, against level 3 | wins 98 %, 104 s | 98 %, 104 s | 77 %, 116 s | 97 %, 104 s | 39 %, 122 s |
 
 ## What goes in which order
 
