@@ -94,17 +94,23 @@ func testWeather(t *testing.T, way string) {
 
 // However much weather there is, no message has more areas than the protocol allows.
 func TestManyAreas(t *testing.T) {
-	update := &game.Update{Tick: 7, Weather: &game.WeatherTold{}, Flashes: []game.Flash{{Area: "a"}, {Area: "b", Tile: &game.Tile{Level: 1, X: -2, Y: 3}}}}
+	update := &game.Update{Tick: 7, Weather: &game.WeatherTold{}, Flashes: []game.Flash{{Area: "a"}, {Area: "b", Tile: &game.Tile{Level: 1, X: -2, Y: 3}}},
+		Called: []game.CallTold{{Area: "a", By: "Mira", Call: weather.CallSnow}}}
 	for range 40 {
 		update.Weather.Areas = append(update.Weather.Areas, game.AreaTold{Name: "area", Start: &game.AreaStart{}})
 		update.Weather.Gone = append(update.Weather.Gone, "gone")
 	}
-	areas, gone, flashes := 0, 0, 0
+	areas, gone, flashes, called := 0, 0, 0, 0
 	for _, message := range weatherMessages(update) {
 		areas += len(message.GetWeather().GetAreas())
 		gone += len(message.GetWeather().GetAreasGone())
 		if len(message.GetWeather().GetAreas()) > mostAreas || gone < 40 && areas > 0 {
 			t.Error("too much at once, or in the wrong order")
+		}
+		if told := message.GetWeatherCalled(); told != nil {
+			if called++; told.GetArea() != "a" || told.GetBy() != "Mira" || told.GetCall() != playv1alpha1.WeatherCalled_CALL_SNOW || areas != 40 {
+				t.Error(message)
+			}
 		}
 		if message.GetLightning() != nil {
 			flashes++
@@ -113,7 +119,7 @@ func TestManyAreas(t *testing.T) {
 			}
 		}
 	}
-	if areas != 40 || gone != 40 || flashes != 2 {
-		t.Error(areas, gone, flashes)
+	if areas != 40 || gone != 40 || flashes != 2 || called != 1 {
+		t.Error(areas, gone, flashes, called)
 	}
 }

@@ -3,6 +3,7 @@ package playserver
 import (
 	"math"
 	"slices"
+	"time"
 
 	playv1alpha1 "github.com/atrinik/protocol/gen/go/atrinik/play/v1alpha1"
 	"github.com/atrinik/protocol/play"
@@ -275,6 +276,8 @@ var refusals = [items.RefusalCount]struct {
 	items.NoAmmunition:   {playv1alpha1.Refused_REASON_NO_AMMUNITION, "no-ammunition"},
 	items.CannotDye:      {playv1alpha1.Refused_REASON_CANNOT_DYE, "cannot-dye"},
 	items.TooWet:         {playv1alpha1.Refused_REASON_TOO_WET, "too-wet"},
+	items.WeatherCalled:  {playv1alpha1.Refused_REASON_WEATHER_CALLED, "weather-called"},
+	items.NoWeatherHere:  {playv1alpha1.Refused_REASON_NO_WEATHER_HERE, "no-weather-here"},
 	items.SameDye:        {playv1alpha1.Refused_REASON_SAME_DYE, "same-dye"},
 }
 
@@ -288,7 +291,7 @@ func (connection *connection) sendAnswer(answer *game.Answer) *ending {
 
 func (connection *connection) writeAnswer(answer *game.Answer) *ending {
 	if answer.Refusal != items.None {
-		return connection.refuseRequest(answer.Request, refusals[answer.Refusal].reason, 0)
+		return connection.refuseRequest(answer.Request, refusals[answer.Refusal].reason, time.Duration(answer.RetrySeconds)*time.Second)
 	}
 	for _, message := range answerMessages(answer) {
 		if end := connection.send(message); end != nil {

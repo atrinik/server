@@ -29,7 +29,7 @@ func calendarMessage(told *game.CalendarTold) *playv1alpha1.ServerMessage {
 	return &playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Calendar{Calendar: calendar}}
 }
 
-// weatherMessages tell of areas and of flashes.
+// weatherMessages tell of areas, of flashes and of who has called the weather.
 func weatherMessages(update *game.Update) []*playv1alpha1.ServerMessage {
 	var messages []*playv1alpha1.ServerMessage
 	if told := update.Weather; told != nil {
@@ -53,6 +53,10 @@ func weatherMessages(update *game.Update) []*playv1alpha1.ServerMessage {
 			lightning.Tile = &playv1alpha1.TilePlace{Arrival: update.Arrival, Level: tile.Level, X: tile.X, Y: tile.Y}
 		}
 		messages = append(messages, &playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Lightning{Lightning: lightning}})
+	}
+	for _, told := range update.Called {
+		called := &playv1alpha1.WeatherCalled{Area: told.Area, By: told.By, Call: playv1alpha1.WeatherCalled_Call(told.Call)}
+		messages = append(messages, &playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_WeatherCalled{WeatherCalled: called}})
 	}
 	return messages
 }

@@ -122,7 +122,9 @@ const (
 	AlreadyKnown
 	Interrupted // by a newer shot or spell, a death or another plane
 	TooLittleMana
-	TooWet // for a flame
+	TooWet        // for a flame
+	WeatherCalled // not long ago, here or by this character
+	NoWeatherHere // that somebody can call
 	NoAmmunition
 	CannotDye // This colour of the item does not take this dye.
 	SameDye
@@ -226,7 +228,9 @@ type Kind struct {
 	isDyed bool
 	// dyesWith is the name of the dye that a pot has.
 	dyesWith string
-	fields   Fields
+	// calls is the weather that a scroll calls, or empty.
+	calls  string
+	fields Fields
 	// plain is what everybody sees. An artifact has that of its base.
 	plain *Kind
 	// gives is what it does for a fight when it is worn, and looksLike how it

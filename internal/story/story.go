@@ -137,6 +137,8 @@ type Step struct {
 	X             int64          `json:"x"`
 	Y             int64          `json:"y"`
 	SetsSafePlace bool           `json:"sets_safe_place"`
+	// Forecast has what is said of each of weather.Outlooks.
+	Forecast map[string]string `json:"forecast"`
 }
 
 // Case is one way to go on.
@@ -313,6 +315,9 @@ type Scene struct {
 	// used on a thing in this layer, with this name and so close.
 	Faces  string
 	IsNear func(layer, named string, tiles int64) bool
+
+	// Outlook is what weather comes, as one of weather.Outlooks.
+	Outlook func() string
 
 	Now    time.Time
 	Keys   *items.NewKeys

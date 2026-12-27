@@ -495,7 +495,7 @@ func (item *Item) HasUse(onItem bool) bool {
 	if onItem {
 		return item.refills != ""
 	}
-	return item.use != NoUse && (item.spell != nil || item.kind != "potion" && item.kind != "scroll")
+	return item.use != NoUse && (item.spell != nil || item.calls != "" || item.kind != "potion" && item.kind != "scroll")
 }
 
 // Refill uses fuel on a lamp.

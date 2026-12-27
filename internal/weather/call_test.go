@@ -1,0 +1,211 @@
+package weather
+
+import "testing"
+
+// called is a sky and the same one in which nobody calls.
+func called(t *testing.T, climate *Climate, secret byte, begins Moment, forced ...Forced) (sky, usual *Sky) {
+	t.Helper()
+	return one(t, climate, secret, begins, forced...), one(t, climate, secret, begins, forced...)
+}
+
+func (sky *Sky) strength(kind Kind) int64 { return StrengthAt(sky.areas[0].lines[kind].points, sky.now) }
+
+// What is called comes, stays and goes at any time of the ordinary weather, which goes on
+// afterwards as if nothing had been. A page that counts on from what it is told agrees.
+func TestCall(t *testing.T) {
+	t.Parallel()
+	meetsSpell := 0
+	for secret := range byte(24) {
+		for _, call := range []Call{CallRain, CallSnow, CallClear} {
+			sky, usual := called(t, climates()["cold"], secret, brynknot().When(Date{Year: 1, Month: 9, Day: 1 + int(secret)}))
+			at := uint32(secret)*1_999 + 1
+			for tick := uint32(1); tick <= at; tick++ {
+				sky.Advance(tick)
+				usual.Advance(tick)
+			}
+			if left := sky.Call(0, call); left != 0 {
+				t.Fatal("the first call has to wait", left)
+			}
+			if sky.strength(Snow) > 0 {
+				meetsSpell++
+			}
+			var page *area
+			learn := func() {
+				state := sky.State(0)
+				page = &area{Area: sky.areas[0].Area, ground: state.Ground, stepped: state.Stepped, isForced: true}
+				for kind, points := range state.Lines {
+					page.lines[kind].add(points...)
+				}
+			}
+			learn()
+			before := [kinds]int64{}
+			for kind := range kinds {
+				before[kind] = sky.strength(kind)
+				if before[kind] != usual.strength(kind) {
+					t.Fatal("the weather jumps when somebody calls")
+				}
+			}
+			anew := 0
+			for tick := at + 1; tick < at+60*ticksPerMinute; tick++ {
+				news, _ := sky.Advance(tick)
+				usual.Advance(tick)
+				for _, fresh := range news {
+					if fresh.IsAnew {
+						anew++
+						learn()
+						continue
+					}
+					for kind, points := range fresh.Lines {
+						page.lines[kind].add(points...)
+					}
+				}
+				(&Sky{}).move(page, sky.now)
+				if page.ground != sky.areas[0].ground {
+					t.Fatalf("a page has %v, not %v", page.ground, sky.areas[0].ground)
+				}
+				for kind := range kinds {
+					now := sky.strength(kind)
+					if StrengthAt(page.lines[kind].points, sky.now) != now {
+						t.Fatal("a page has other weather")
+					}
+					if max(now-before[kind], before[kind]-now) > 1 {
+						t.Fatalf("%d goes from %d to %d at once", kind, before[kind], now)
+					}
+					before[kind] = now
+				}
+				since := tick - at
+				rain, snow, fog := sky.strength(Rain), sky.strength(Snow), sky.strength(Fog)
+				switch {
+				case rain > 0 && snow > 0 && since < 14*ticksPerMinute:
+					t.Fatal("it rains and snows")
+				case since >= aheadTicks && since <= aheadTicks+callTicks:
+					want := map[Call][2]int64{CallRain: {60, 0}, CallSnow: {0, 60}}[call]
+					if rain != want[0] || snow != want[1] || fog != 0 {
+						t.Fatalf("after %d ticks there are %d rain, %d snow and %d fog", since, rain, snow, fog)
+					}
+				case since >= aheadTicks+callTicks+2*growTicks:
+					for kind := range kinds {
+						// Up to the next point it can be 1 less, as it begins at a rounded one.
+						if off := usual.strength(kind) - sky.strength(kind); off < -1 || off > 1 || off != 0 && since > 45*ticksPerMinute {
+							t.Fatalf("after %d ticks the ordinary weather is not back", since)
+						}
+					}
+				}
+			}
+			if anew != 1 {
+				t.Errorf("the area is told anew %d times", anew)
+			}
+		}
+	}
+	if meetsSpell < 6 || meetsSpell > 66 {
+		t.Errorf("only %d of 72 calls meet snow, or all do", meetsSpell)
+	}
+}
+
+func TestCallsHaveToWait(t *testing.T) {
+	sky, _ := called(t, climates()["mild"], 1, 0)
+	sky.Advance(1)
+	sky.Call(0, CallSnow)
+	sky.Advance(2)
+	if left := sky.Call(0, CallClear); left != callAgain-1 || sky.CallableIn(0) != left {
+		t.Error("the next call has to wait", left)
+	}
+	for tick := uint32(3); tick <= 1+callAgain; tick++ {
+		sky.Advance(tick)
+	}
+	if left := sky.Call(0, CallClear); left != 0 {
+		t.Error("an hour later somebody still has to wait", left)
+	}
+}
+
+// Before tick 0 of its calendar an area can be called as well.
+func TestCallBeforeYearOne(t *testing.T) {
+	sky, _ := called(t, climates()["mild"], 1, -1_000_000)
+	if left := sky.Call(0, CallRain); left != 0 {
+		t.Error(left)
+	}
+}
+
+// Weather of the operator comes back after a call.
+func TestCallOverForced(t *testing.T) {
+	sky, usual := called(t, climates()["mild"], 1, 0, Forced{Area: "here", Strengths: [Wind]uint8{80, 0, 50}})
+	for tick := uint32(1); tick < 20*ticksPerMinute; tick++ {
+		sky.Advance(tick)
+		usual.Advance(tick)
+		if tick == ticksPerMinute {
+			sky.Call(0, CallClear)
+		}
+		if tick == 5*ticksPerMinute && sky.strength(Rain)+sky.strength(Fog)+sky.strength(Wind) != 0 {
+			t.Error("the sky is not clear")
+		}
+	}
+	for kind := range kinds {
+		if sky.strength(kind) != usual.strength(kind) {
+			t.Error("the weather of the operator is not back", kind)
+		}
+	}
+}
+
+// People are right: what they say comes within the hours, and after "nothing" nothing does.
+func TestOutlook(t *testing.T) {
+	t.Parallel()
+	said := make(map[string]int)
+	hours := Moment(outlookHours * brynknot().DayTicks / hoursPerDay)
+	for secret := range byte(3) {
+		for _, climate := range []string{"mild", "cold"} {
+			begins := brynknot().When(Date{Year: 1, Month: 8, Day: 5})
+			const step = 1_000
+			sky := one(t, climates()[climate], secret, begins)
+			type report struct {
+				at      Moment
+				outlook string
+			}
+			var reports []report
+			type begin struct {
+				at   Moment
+				what string
+			}
+			var seen []begin
+			before := [kinds]int64{}
+			for tick := uint32(1); tick < 400_000; tick++ {
+				if tick < 380_000 && tick%step == 0 {
+					reports = append(reports, report{sky.now, sky.Outlook(0)})
+				}
+				sky.Advance(tick)
+				for kind, name := range map[Kind]string{Rain: "rain", Snow: "snow", Fog: "fog"} {
+					now := sky.strength(kind)
+					if now > 0 && before[kind] == 0 {
+						seen = append(seen, begin{sky.now, name})
+					}
+					if now >= Storm && kind != Fog {
+						seen[len(seen)-1].what = "storm"
+					}
+					before[kind] = now
+				}
+			}
+			for _, one := range reports {
+				said[one.outlook]++
+				// A point is not to be seen until its strength is 1, some ticks later.
+				const slack = 60
+				isTrue := one.outlook == "nothing"
+				for _, begin := range seen {
+					if begin.at <= one.at+slack || begin.at > one.at+hours+slack {
+						continue
+					}
+					if one.outlook == "nothing" && begin.at <= one.at+hours {
+						isTrue = false
+					}
+					isTrue = isTrue || begin.what == one.outlook
+				}
+				if !isTrue {
+					t.Errorf("at %d they say %q", one.at, one.outlook)
+				}
+			}
+		}
+	}
+	for _, name := range Outlooks {
+		if said[name] < 5 {
+			t.Error("hardly ever said:", name, said)
+		}
+	}
+}

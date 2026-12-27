@@ -256,6 +256,14 @@ func (item *Item) Breaks(random *rand.Rand) bool {
 	return oneIn > 0 && random.Int64N(oneIn) == 0
 }
 
+// Calls is the weather that a scroll calls, by its name in the world, or empty.
+func (item *Item) Calls() string {
+	if item.kind != "scroll" {
+		return ""
+	}
+	return item.calls
+}
+
 // HeldSpell is a spell that a scroll or potion casts, with its level.
 type HeldSpell struct {
 	*Spell

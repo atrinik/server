@@ -32,6 +32,7 @@ type Update struct {
 	Chunks  []world.Chunk
 	Weather *WeatherTold
 	Flashes []Flash
+	Called  []CallTold
 	Place   *world.Place
 	Sight   *Sight
 	// Inventory is what has changed about what the player has. Closed is the
@@ -150,7 +151,7 @@ type TileState struct {
 }
 
 func (update *Update) isEmpty() bool {
-	return update.Arrived == nil && len(update.Chunks) == 0 && update.Calendar == nil && update.Weather == nil && len(update.Flashes) == 0 && update.Place == nil && update.Sight == nil &&
+	return update.Arrived == nil && len(update.Chunks) == 0 && update.Calendar == nil && update.Weather == nil && len(update.Flashes) == 0 && len(update.Called) == 0 && update.Place == nil && update.Sight == nil &&
 		update.Fight == nil && update.Died == nil && update.Own == nil && update.Targeted == nil && update.Inventory == nil && update.Closed == 0 && update.Contents == nil && update.Answer == nil && len(update.Later) == 0 &&
 		update.Journal == nil && len(update.Lines) == 0 && update.Speech == nil && !update.TalkEnded && update.Trade == nil && !update.TradeEnded && !update.hasPositions()
 }
@@ -215,6 +216,9 @@ func (update *Update) size() int {
 		bytes += update.Weather.size()
 	}
 	bytes += 48 * len(update.Flashes)
+	for index := range update.Called {
+		bytes += 16 + len(update.Called[index].Area) + len(update.Called[index].By)
+	}
 	return bytes
 }
 

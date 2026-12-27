@@ -175,6 +175,21 @@ func TestWhatIsSaid(t *testing.T) {
 	}
 }
 
+func TestWeatherInWords(t *testing.T) {
+	t.Parallel()
+	book := newBook(t, twoParts, steps(`{"do": "tell_weather", "forecast": {"nothing": "None, {player}.", "rain": "R", "snow": "S", "storm": "T", "fog": "F"}}`))
+	if err := book.Check(); err != nil {
+		t.Fatal(err)
+	}
+	for outlook, want := range map[string]string{"nothing": "None, Mira.", "rain": "R", "snow": "S", "storm": "T", "fog": "F"} {
+		scene := sceneWith(book, "")
+		scene.Outlook = func() string { return outlook }
+		if reply, err := book.Say(scene, "t", story.Hello); err != nil || reply.Speech.Parts[0].Text != want {
+			t.Error(outlook, reply, err)
+		}
+	}
+}
+
 func TestLimitsOfASpeech(t *testing.T) {
 	t.Parallel()
 	long := strings.Repeat("ä", 1000)
@@ -217,6 +232,7 @@ func TestMistakesOfTheWorld(t *testing.T) {
 	}
 	for _, step := range []string{
 		`{"go_on_with": "nowhere"}`, `{"answer": "", "with": "nobody"}`, `{"do": "start_part", "quest": "q", "part": "c"}`, `{"do": "say_aloud_one_of"}`,
+		`{"do": "tell_weather"}`, `{"do": "tell_weather", "forecast": {"nothing": "a", "rain": "b", "snow": "c", "storm": "d"}}`,
 		`{"choose": [{"if": [{"check": "quest_begun", "quest": "none"}], "steps": []}]}`, `{"choose": [{"steps": [{"go_on_with": "nowhere"}]}]}`,
 	} {
 		if err := newBook(t, twoParts, steps(step)).Check(); err == nil {

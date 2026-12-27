@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/atrinik/server/internal/items"
+	"github.com/atrinik/server/internal/weather"
 )
 
 const (
@@ -100,6 +101,8 @@ type Answer struct {
 	key  uint64
 	// Title and Text are what the player reads.
 	Title, Text string
+	// RetrySeconds is after how long the weather can be called, if it is too early.
+	RetrySeconds uint32
 }
 
 // ItemState is what a player is told of a stack.
@@ -401,6 +404,12 @@ func (game *Game) do(character *character, request *Request, answer *Answer) ite
 			after, refusal = carried.Refill(keys, key, itemOf(character.holding.stacks, request.OnItem))
 		case request.OnThing == 0 && !request.OnTile:
 			if stack := carried.Find(key); stack != nil {
+				if call := weather.Calls[stack.Calls()]; call != 0 {
+					var left uint32
+					refusal, left = game.callWeather(character, key, call)
+					answer.RetrySeconds = left
+					return refusal
+				}
 				if held := stack.HeldSpell(); held.Spell != nil {
 					return game.release(character, key, held)
 				}

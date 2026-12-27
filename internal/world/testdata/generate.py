@@ -852,6 +852,11 @@ def main():
         for name, warmth in (("fur_coat", 20), ("fur_boots", 6), ("fur_hat", 9)):
             ITEMS[name] = {"kind": {"fur_coat": "cloak", "fur_boots": "boots", "fur_hat": "helmet"}[name], "group": "clothing", "name": name, "image": f"{name}.111",
                            "is_identified": True, "warmth": warmth}
+        for call in ("rain", "snow", "clear"):
+            ITEMS[f"{call}_scroll"] = {"kind": "scroll", "group": "magic", "name": f"scroll of {call}", "plural_name": f"scrolls of {call}",
+                                       "image": "scroll.111", "is_identified": True, "calls_weather": call}
+        CLIMATES["still"] = CLIMATES["mild"] | {"cannot_be_called": True}
+        AREAS["darkness"]["climate"] = "still"
         CLIMATES["cold"]["effects"] = dict.fromkeys(("snow_slows", "limits_sight", "chills", "changes_harm"), True)
         AREAS["isle"] = {"name": "Isle", "climate": "cold", "is_gentle": True}
     if lying:
