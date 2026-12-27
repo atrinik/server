@@ -37,7 +37,7 @@ func TestListsOfTriggers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, holds, _ := strings.Cut(string(source), "func (book *Book) holds(")
+	_, holds, _ := strings.Cut(strings.ReplaceAll(string(source), "\r\n", "\n"), "func (book *Book) holds(")
 	holds, _, _ = strings.Cut(holds, "\n}\n")
 	cases := regexp.MustCompile(`(?m)^\tcase (".*"):$`).FindAllStringSubmatch(holds, -1)
 	if len(cases) < 10 {
