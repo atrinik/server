@@ -21,7 +21,7 @@ the messages or of what is saved.
 | Is the body tied to male or female? | No, these are two choices. The gender decides how people talk to the character |
 | Beards | By choice, for every body, once they are drawn. The dwarf man begins with his beard, the dwarf woman without |
 | Dwarves and thelra | They get new bodies in today's pictures too, so that they can choose as well. The owner has chosen how the dwarf woman and the thelra look. There is no date |
-| Thelra who live in the world | All 37 get the new body, also the 14 that have a human picture today |
+| Thelra who live in the world | All 37 get the new body, also the 15 that have a human picture today |
 
 ## What a look is made of
 
@@ -195,7 +195,7 @@ Townspeople and creatures have no figure, and this design does not give them one
 **All 37 thelra in the world get the new body in this way, by a change of the content:**
 
 - 22 have the pictures of the players' thelra. They change as soon as the page knows the bodies.
-- 14 have a human one, mostly mages. The converter gives these an animation of a thelra. So that a mage does not lose the robe, the list can say for an animation of its own which body, choices and clothes it shows. The one that is left is looked at in the same row.
+- 15 have a human one: 14 old mages and an old woman. The converter gives them an animation of a thelra. So that a mage does not lose the robe, the list can say for an animation of its own which body, choices and clothes it shows. Their still picture becomes that of a thelra as well, for pages that do not know the animation.
 - The server sends an `animation` as before. What such a person shows says nothing about what one can win from them.
 
 ## What waits
@@ -238,13 +238,13 @@ Counted are looks that were made and changed, and refusals, without names and wi
 | K2 | `content` | `choices.json` with the bodies of humans and half-elves, skin and hair colours, the kept file and its check, `look_choices` in the world. The owner sees the colours first | This design | Taking a number away stops the check |
 | KP | Pictures | The hair styles for the man and the woman: standing, walking, running, fighting and sitting, in both sizes, and each with a version for under a hat | This design | They are drawn on both bodies, also with a hat |
 | K3 | `server` | Reading, checking, saving, telling, the service, the two conditions; 500 players | K1, K2 | The command-line client makes a character with red hair, another one sees it, and it changes at a barber in the small world for tests |
-| K4 | `web-client` | Drawing choices, also the body that was chosen instead of that of the gender; the window for a new character and for the barber | K3 | **Make a character with blue hair and look at it first** |
+| K4 | `web-client` | Drawing choices, also the body that was chosen instead of that of the gender; the previews of gear and dyes on that body; what the list says for an animation of its own; the window for a new character and for the barber | K3 | **Make a character with blue hair and look at it first** |
 | K5 | `content` | The styles in the list | KP, K4 | **Choose a hair style** |
 | K6 | `content` | Rosalind Combe, her mirror and words beside Hilda Woolcott | K3 and K4 released, words shown to the owner | **Go to the barber and come out with another look** |
 | K7 | `web-client` | The files of a body are loaded only when somebody in sight has it, or the player looks at it while choosing. Until they are there, the old picture shows. What the page knows of each body today, such as the height of the head and the poses for sitting, comes from the content's files | K4 | No file of a dwarf is asked for in a town without dwarves |
 | KB | Pictures | The four bodies for dwarves and thelra, with everything that can be worn and the hair styles. The owner sees them first | KP | They are drawn beside man and woman |
-| K8 | `content`, `web-client` | These bodies in the list, and what they are offered. One people after the other. The content's check, which wants every body in `outfits.json` today, looks into the new list as well. The page takes the new release |
-| K9 | `content` | The thelra who live in the world: all 37 with the new body, the mages in robes. The owner sees them as pictures first | K8 for the thelra | **Meet a thelra mage who looks like one** | KB, K4 and K7 released | **Choose hair and skin for a dwarf** |
+| K8 | `content`, `web-client` | These bodies in the list, and what they are offered. One people after the other. The content's check, which wants every body in `outfits.json` today, looks into the new list as well. The page takes the new release | KB, K4 and K7 released | **Choose hair and skin for a dwarf** |
+| K9 | `content`, `web-client` | The thelra who live in the world: all 37 with the new body, the mages in robes. The owner sees them as pictures first. The page takes the new release before the world uses the new names, because an animation that it does not know stands still | K8 for the thelra | **Meet a thelra mage who looks like one** |
 
 - K1, K2 and KP can be made at the same time, and so can K5, K6 and K7. Humans and half-elves wait for none of the rows for dwarves and thelra.
 - K7 comes before K8 because the pictures of people are about 30 MB today, and about three times as much with six bodies.
@@ -259,7 +259,7 @@ Counted are looks that were made and changed, and refusals, without names and wi
 | --- | --- |
 | Names instead of numbers | Seventeen options would be several hundred bytes for each figure, sent with each change of gear |
 | One field for each option | Every new option would change the protocol, the server and what is saved |
-| The choices in a message of their own, apart from the gear | It would save 10 bytes for each change of gear, but the page would have to put two messages together for one person, in the right order |
+| The choices in a message of their own, apart from the gear | It would save 12 bytes for each change of gear, but the page would have to put two messages together for one person, in the right order |
 | The number of the content's release instead of the offers | The page would need the lists of all older releases |
 | A mirror that works alone | A new kind of thing on the server. The barber needs only a new service |
 | A new table or part for the choices | Older servers could not read such a character any more |
