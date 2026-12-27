@@ -128,6 +128,8 @@ const (
 	NoAmmunition
 	CannotDye // This colour of the item does not take this dye.
 	SameDye
+	LookNotOffered // to the people of this character
+	SameLook
 
 	RefusalCount
 )

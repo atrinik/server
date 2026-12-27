@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/atrinik/server/internal/items"
+	"github.com/atrinik/server/internal/looks"
 	"github.com/atrinik/server/internal/weather"
 )
 
@@ -78,7 +79,9 @@ type Request struct {
 	// copper coin, as the player has seen it.
 	Offer uint32
 	Price int64
-	Down  bool
+	// Choices are what is to change of a look.
+	Choices looks.Choices
+	Down    bool
 	// Pot is the number of a pot of dye. Count is then the size of the stack of
 	// Item, as the player has seen it.
 	Pot    uint32

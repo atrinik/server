@@ -6,6 +6,7 @@ import (
 
 	"github.com/atrinik/protocol/play"
 	"github.com/atrinik/server/internal/fight"
+	"github.com/atrinik/server/internal/looks"
 )
 
 // usualLook is what characters have that never chose a look.
@@ -20,6 +21,9 @@ type PlayerLook struct {
 	IsMale, IsFemale bool
 	// Look is for World.Look.
 	Look uint16
+	// People says what such a character can choose for its look. It is nil in a
+	// world that has no list of that.
+	People *looks.People
 	// Strength is that of a new character, and StartingItems the treasure list
 	// with what it has.
 	Strength      int64

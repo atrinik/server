@@ -11,7 +11,7 @@ import (
 )
 
 const tradeHelp = `With traders, after a talk has opened the window: offers, buy OFFER [COUNT] [ITEM] with ITEM for a service that needs one,
-sell ITEM [COUNT], leaveshop. Prices are in copper for one.`
+buy OFFER OPTION=VALUE ... for a look, sell ITEM [COUNT], leaveshop. Prices are in copper for one.`
 
 // shop is what the client knows of the trade window. The mutex of the picture
 // protects it.
@@ -82,6 +82,9 @@ func (client *client) showOffers() {
 				price = "a price for each item"
 			}
 		}
+		if offers := offer.GetService().GetOffers(); offers != nil {
+			what += " (" + describeOffers(offers) + ")"
+		}
 		for _, cost := range offer.GetCosts() {
 			price += " and " + describeItem(cost)
 		}
@@ -119,6 +122,10 @@ func (client *client) handleTrade(words []string) (bool, error) {
 	default:
 		return false, nil
 	}
+	words, choices, err := cutChoices(words)
+	if err != nil {
+		return true, err
+	}
 	var numbers [3]uint32
 	for index, word := range words[1:min(len(words), 4)] {
 		value, err := strconv.ParseUint(word, 10, 32)
@@ -144,7 +151,7 @@ func (client *client) handleTrade(words []string) (bool, error) {
 		client.mu.Unlock()
 		return true, nil
 	case "buy":
-		accept := &playv1alpha1.Accept{Offer: numbers[0], Count: max(numbers[1], 1), Item: numbers[2], Price: client.offers[numbers[0]].GetPrice()}
+		accept := &playv1alpha1.Accept{Offer: numbers[0], Count: max(numbers[1], 1), Item: numbers[2], Price: client.offers[numbers[0]].GetPrice(), Choices: choices}
 		if accept.GetItem() != 0 {
 			accept.Price = client.priceOf(accept.GetItem(), accept.GetOffer())
 		}

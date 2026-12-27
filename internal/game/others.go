@@ -447,8 +447,8 @@ func (game *Game) tellOthers(player *character, update *Update, desk *desk) {
 			known.sits, told.Sitting = one.sits, one.sits
 		}
 		if player.seesFigures {
-			told.Figure, told.Conditions = one.figure, one.conditions
-			known.print, known.conditions, known.waits = one.print, one.conditions, 0
+			told.Figure, told.Conditions = player.sees(one.figure), one.conditions
+			known.print, known.conditions, known.waits = player.printOf(one), one.conditions, 0
 		}
 		return told
 	}
@@ -509,7 +509,7 @@ func (game *Game) tellOthers(player *character, update *Update, desk *desk) {
 			known.conditions = one.conditions
 			update.sight().Conditions = append(update.sight().Conditions, NewConditions{known.newest.ID, known.conditions})
 		}
-		if known.print == one.print {
+		if known.print == player.printOf(one) {
 			known.waits = 0
 		} else {
 			if known.waits == 0 {
@@ -524,7 +524,7 @@ func (game *Game) tellOthers(player *character, update *Update, desk *desk) {
 	}
 	for _, index := range waiting {
 		known := &view.others[index]
-		if figure := known.character.figure; !view.isBehind && view.takes(FigureBytes(figure)) {
+		if figure := player.sees(known.character.figure); !view.isBehind && view.takes(FigureBytes(figure)) {
 			known.print, known.waits = figure.Print, 0
 			sight := update.sight()
 			if sight.Figures == nil {

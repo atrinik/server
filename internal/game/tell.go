@@ -298,7 +298,7 @@ func (game *Game) tellPlace(character *character) Update {
 		update.Arrived = &Arrived{Self: character.self(), Own: view.own, Speed: game.speeds[character.slow]}
 		own := &Own{ID: view.own, New: true, Position: position, Facing: character.facing, Name: character.name, Look: character.look}
 		if character.seesFigures {
-			own.Figure, own.Conditions = character.ownFigure, character.conditions
+			own.Figure, own.Conditions = character.sees(character.ownFigure), character.conditions
 			view.figure, view.conditions = own.Figure.Print, own.Conditions
 		}
 		if character.rest.seesResting {

@@ -10,12 +10,14 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/atrinik/server/internal/character"
+	"github.com/atrinik/server/internal/looks"
 	"github.com/atrinik/server/internal/privatedir"
 	"github.com/atrinik/server/internal/saving"
 	"github.com/atrinik/server/internal/session"
@@ -86,7 +88,7 @@ func TestUpgradeKeepsAccountsAndHidesTheirNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	all, err := store.Characters(t.Context(), account)
-	if err != nil || len(all) != 1 || all[0] != (Character{ID: session.Character(account) + 100}) {
+	if err != nil || len(all) != 1 || !reflect.DeepEqual(all[0], Character{ID: session.Character(account) + 100}) {
 		t.Fatalf("%+v, %v", all, err)
 	}
 	if err := store.NameCharacter(t.Context(), account, all[0].ID, "Login Name"); err != nil {
@@ -267,7 +269,7 @@ func TestCharacterNames(t *testing.T) {
 	if err := store.database.QueryRowContext(t.Context(), "INSERT INTO character (account_id, look, created_at) VALUES (?, '', 1) RETURNING id", one).Scan(&nameless); err != nil {
 		t.Fatal(err)
 	}
-	first, err := store.MakeCharacter(t.Context(), one, "Mira O'Test", "dwarf_female")
+	first, err := store.MakeCharacter(t.Context(), one, "Mira O'Test", "dwarf_female", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +277,7 @@ func TestCharacterNames(t *testing.T) {
 		"mira o'test": ErrNameTaken, "Mir": ErrName, "Mira  Test": ErrName, "Mira ": ErrName, "Mirä": ErrName, "": ErrName,
 		"A bad word": ErrName, "Xbad-WORDx": ErrName, "Bad Wort": nil, "Login": nil, // A login name is not a character's.
 	} {
-		if _, err := store.MakeCharacter(t.Context(), two, name, "human_male"); !errors.Is(err, want) {
+		if _, err := store.MakeCharacter(t.Context(), two, name, "human_male", nil); !errors.Is(err, want) {
 			t.Errorf("%q: %v", name, err)
 		}
 	}
@@ -295,11 +297,11 @@ func TestCharacterNames(t *testing.T) {
 		t.Fatalf("%+v, %v", all, err)
 	}
 	for index := range MostCharacters - 2 {
-		if _, err := store.MakeCharacter(t.Context(), one, fmt.Sprint("Name ", index), ""); err != nil {
+		if _, err := store.MakeCharacter(t.Context(), one, fmt.Sprint("Name ", index), "", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := store.MakeCharacter(t.Context(), one, "One more", ""); !errors.Is(err, ErrTooMany) {
+	if _, err := store.MakeCharacter(t.Context(), one, "One more", "", nil); !errors.Is(err, ErrTooMany) {
 		t.Fatal(err)
 	}
 }
@@ -316,7 +318,7 @@ func TestReadingGoesOnWhileAWriteHangs(t *testing.T) {
 	<-hangs
 	for index := range 10 {
 		all.Go(func() {
-			if _, err := store.MakeCharacter(ctx, one, fmt.Sprint("Name ", index), ""); err == nil {
+			if _, err := store.MakeCharacter(ctx, one, fmt.Sprint("Name ", index), "", nil); err == nil {
 				t.Error("two wrote at once")
 			}
 		})
@@ -328,7 +330,7 @@ func TestReadingGoesOnWhileAWriteHangs(t *testing.T) {
 	}
 	stop()
 	all.Wait()
-	if _, err := store.MakeCharacter(t.Context(), one, "Name", ""); err != nil {
+	if _, err := store.MakeCharacter(t.Context(), one, "Name", "", nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -344,7 +346,7 @@ func TestSaveAndLoad(t *testing.T) {
 	one := account(t, store, "one")
 	var ids []session.Character
 	for _, name := range []string{"First", "Second"} {
-		id, err := store.MakeCharacter(t.Context(), one, name, "")
+		id, err := store.MakeCharacter(t.Context(), one, name, "", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -395,11 +397,43 @@ func TestSaveAndLoad(t *testing.T) {
 	}
 }
 
+// What was chosen for a new character is there as soon as its name is, or not at
+// all.
+func TestCharacterWithALook(t *testing.T) {
+	t.Parallel()
+	store := open(t, t.TempDir())
+	one := account(t, store, "one")
+	self := &character.Self{At: character.Place{Plane: "somewhere", X: 7}, Facing: 128, Fields: character.Fields{"choice.3": json.Number("7"), "choice.12": json.Number("16777216")}}
+	id, err := store.MakeCharacter(t.Context(), one, "Mira", "human_male", self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := store.Load(t.Context(), id)
+	if err != nil || !reflect.DeepEqual(loaded, character.State{Self: self}) {
+		t.Fatal(loaded.Self, err)
+	}
+	all, err := store.Characters(t.Context(), one)
+	if err != nil || len(all) != 1 || *all[0].At != self.At || !slices.Equal(all[0].Chosen, looks.Choices{{Option: 3, Value: 7}, {Option: 12, Value: 1 << 24}}) || !all[0].Saved.IsZero() {
+		t.Fatal(all, err)
+	}
+	if _, err := store.MakeCharacter(t.Context(), one, "mira", "human_male", self); !errors.Is(err, ErrNameTaken) {
+		t.Fatal(err)
+	}
+	// If the look cannot be written, there is no character either.
+	bad := &character.Self{}
+	if _, err := store.MakeCharacter(t.Context(), one, "Theo", "human_male", bad); err == nil {
+		t.Fatal("made without a place")
+	}
+	if all, err = store.Characters(t.Context(), one); err != nil || len(all) != 1 {
+		t.Fatal(all, err)
+	}
+}
+
 func TestFullDisk(t *testing.T) {
 	t.Parallel()
 	store := open(t, t.TempDir())
 	one := account(t, store, "one")
-	id, err := store.MakeCharacter(t.Context(), one, "Name", "")
+	id, err := store.MakeCharacter(t.Context(), one, "Name", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -435,7 +469,7 @@ func TestBackup(t *testing.T) {
 	}
 	store := open(t, directory)
 	one := account(t, store, "one")
-	if _, err := store.MakeCharacter(t.Context(), one, "Name", ""); err != nil {
+	if _, err := store.MakeCharacter(t.Context(), one, "Name", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := Backup(t.Context(), directory, target); err != nil {

@@ -13,6 +13,7 @@ import (
 	saved "github.com/atrinik/server/internal/character"
 	"github.com/atrinik/server/internal/fight"
 	"github.com/atrinik/server/internal/items"
+	"github.com/atrinik/server/internal/looks"
 	"github.com/atrinik/server/internal/saving"
 	"github.com/atrinik/server/internal/session"
 	"github.com/atrinik/server/internal/trade"
@@ -66,6 +67,8 @@ type Options struct {
 	Fought func(level int64, isWon bool)
 	// Dyed is called with how many items were dyed or washed. It must not wait.
 	Dyed func(isWashed bool, count int64)
+	// Changed is called when somebody has changed a look. It must not wait.
+	Changed func()
 	// Now is the time by the clock, for quests that can begin again. It is
 	// time.Now if it is nil.
 	Now func() time.Time
@@ -355,6 +358,11 @@ type Entry struct {
 	SeesFigures bool
 	// SeesDyes is about dyeing items. It needs SeesFigures.
 	SeesDyes bool
+	// SeesChoices is about what players choose for their looks. It needs
+	// SeesFigures.
+	SeesChoices bool
+	// People says what this character can choose, or is nil if the world does not.
+	People *looks.People
 	// SeesResting is about sitting down, and who sits.
 	SeesResting bool
 	// IsMale and IsFemale are for how people speak to the character.
@@ -410,6 +418,7 @@ func (game *Game) Enter(entry Entry) *Visit {
 		current.seesTalks, current.isMale, current.isFemale = entry.SeesTalks, entry.IsMale, entry.IsFemale
 		current.seesItems, current.knowsSpeed, current.seesFights = entry.SeesItems, entry.KnowsSpeed, entry.SeesFights
 		current.seesFigures = entry.SeesFigures && game.options.World.ItemLooks() != nil
+		current.seesChoices = current.seesFigures && entry.SeesChoices
 		if current.holding.seesDyes = current.seesFigures; current.seesFigures && entry.SeesDyes {
 			current.holding.looks = game.options.World.ItemLooks()
 		}

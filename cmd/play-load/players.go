@@ -78,6 +78,9 @@ func playOne(ctx context.Context, settings settings, number int) error {
 	if settings.gear {
 		features = append(features, playv1alpha1.Feature_FEATURE_FIGURES)
 	}
+	if settings.looks {
+		features = append(features, playv1alpha1.Feature_FEATURE_CHOICES)
+	}
 	hands := &hands{offers: make(map[uint32]*playv1alpha1.Offer), prices: make(map[uint32]uint64), isFighting: settings.fights, isDressing: settings.dress, isDyeing: settings.dyes, pots: make(map[uint32]*playv1alpha1.Item), isResting: settings.rests, worn: make(map[uint32]*playv1alpha1.Item), isShooting: settings.shots, casts: number%2 == 0, isTalking: settings.talksTo(number), people: make(map[uint32]bool), foes: make(map[uint32]*playv1alpha1.Position), random: rand.New(rand.NewPCG(4, uint64(number))), carried: make(map[uint32]bool), lying: make(map[uint32]bool), inside: make(map[uint32]bool)}
 	group.Go(func() error {
 		if err := send(ctx, socket, &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Hello{Hello: &playv1alpha1.ClientHello{

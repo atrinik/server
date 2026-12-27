@@ -87,6 +87,7 @@ const (
 	CurePoison      = "cure_poison"
 	Feed            = "feed"
 	Wash            = "wash"
+	ChangeLook      = "change_look"
 )
 
 // IsForItem says that the player has to pick an item for it.

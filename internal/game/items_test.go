@@ -652,13 +652,17 @@ func TestUsingThings(t *testing.T) {
 	if details := player.answer.Details; details.Copper != 100 || details.Description != "" || details.Facts != nil {
 		t.Fatalf("%+v", details)
 	}
-	for request, want := range map[Request]items.Refusal{
-		{Act: UseItem, Item: sword}: items.CannotUse, {Act: UseItem, Item: sword, OnThing: 9999}: items.Gone, {Act: UseItem, Item: sword, OnThing: player.at(35, 1651).ID}: items.CannotUse,
-		{Act: UseItem, Item: sword, OnTile: true, Arrival: 77}: items.Gone, {Act: UseItem, Item: sword, OnTile: true, Arrival: 1}: items.CannotUse,
-		{Act: UseBag, Item: sword, Group: items.Food}: items.NotForGroup, {Act: UseBag, Item: one(player.carried, "sack").ID, Group: items.Weapons}: items.None,
+	for _, one := range []struct {
+		request Request
+		want    items.Refusal
+	}{
+		{Request{Act: UseItem, Item: sword}, items.CannotUse}, {Request{Act: UseItem, Item: sword, OnThing: 9999}, items.Gone},
+		{Request{Act: UseItem, Item: sword, OnThing: player.at(35, 1651).ID}, items.CannotUse}, {Request{Act: UseItem, Item: sword, OnTile: true, Arrival: 77}, items.Gone},
+		{Request{Act: UseItem, Item: sword, OnTile: true, Arrival: 1}, items.CannotUse}, {Request{Act: UseBag, Item: sword, Group: items.Food}, items.NotForGroup},
+		{Request{Act: UseBag, Item: one(player.carried, "sack").ID, Group: items.Weapons}, items.None},
 	} {
-		if refusal := player.ask(request); refusal != want {
-			t.Error(request, refusal)
+		if refusal := player.ask(one.request); refusal != one.want {
+			t.Error(one.request, refusal)
 		}
 	}
 	game.Enter(Entry{ID: 2, Seat: 1, State: &saved.State{}})

@@ -12,10 +12,12 @@ import (
 	"fmt"
 	"slices"
 
+	playv1alpha1 "github.com/atrinik/protocol/gen/go/atrinik/play/v1alpha1"
 	"github.com/atrinik/protocol/play"
 	"github.com/atrinik/server/internal/character"
 	"github.com/atrinik/server/internal/fight"
 	"github.com/atrinik/server/internal/items"
+	"github.com/atrinik/server/internal/looks"
 	"github.com/atrinik/server/internal/story"
 	"github.com/atrinik/server/internal/trade"
 	"github.com/seraphinastudios/tilewright-world/go/twpack"
@@ -102,6 +104,10 @@ type World struct {
 	looks     []Look // by number; the first is empty
 	// players are what a player can look like, by name.
 	players []PlayerLook
+	// peoples are nil if the world does not say what players can choose, and
+	// offers are for browsers.
+	peoples map[uint32]*looks.People
+	offers  []*playv1alpha1.PeopleChoices
 	start   Position
 	levels  fight.Levels
 	skills  []Skill
@@ -259,6 +265,9 @@ func arrange(ctx context.Context, pack *twpack.Pack, rules *twpiece.Rules, cut *
 		return nil, err
 	}
 	if err := surveyor.findPlayers(); err != nil {
+		return nil, err
+	}
+	if err := surveyor.readChoices(); err != nil {
 		return nil, err
 	}
 	start, beginning := rules.Starts[0], rules.Starts[len(rules.Starts)-1]

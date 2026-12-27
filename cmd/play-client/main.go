@@ -99,7 +99,7 @@ func run(arguments []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if err := client.look(); err != nil {
 		return err
 	}
-	const help = "Type go X Y, use, look, weather, cut, back or quit; at the list make LOOK NAME, name NUMBER NAME or enter NUMBER, and leave to get there. Type help for what to do with items, in fights and with people."
+	const help = "Type go X Y, use, look, weather, cut, back or quit; at the list make LOOK NAME [OPTION=VALUE ...], name NUMBER NAME or enter NUMBER, and leave to get there. Type help for what to do with items, in fights and with people."
 	fmt.Fprintln(stdout, help)
 	for {
 		line, err := lines.ReadString('\n')
@@ -353,7 +353,7 @@ func (client *client) enter(way *playv1alpha1.ClientMessage) error {
 	features := []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING, playv1alpha1.Feature_FEATURE_CHARACTERS,
 		playv1alpha1.Feature_FEATURE_ITEMS, playv1alpha1.Feature_FEATURE_FIGHTING, playv1alpha1.Feature_FEATURE_SPEED, playv1alpha1.Feature_FEATURE_TALKING,
 		playv1alpha1.Feature_FEATURE_TRADE, playv1alpha1.Feature_FEATURE_FIGURES, playv1alpha1.Feature_FEATURE_RESTING, playv1alpha1.Feature_FEATURE_DYES,
-		playv1alpha1.Feature_FEATURE_WEATHER}
+		playv1alpha1.Feature_FEATURE_WEATHER, playv1alpha1.Feature_FEATURE_CHOICES}
 	defer func() {
 		if !entered {
 			line.cut()
