@@ -38,6 +38,7 @@ import (
 	"github.com/atrinik/server/internal/playserver"
 	"github.com/atrinik/server/internal/saving"
 	"github.com/atrinik/server/internal/session"
+	"github.com/atrinik/server/internal/weather"
 	"github.com/atrinik/server/internal/world"
 )
 
@@ -82,6 +83,7 @@ type settings struct {
 	dress   bool
 	dyes    bool
 	rests   bool
+	weather bool
 	profile string
 	connect string
 	state   string
@@ -109,6 +111,7 @@ func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) erro
 	flags.BoolVar(&settings.dress, "dress", false, "like -gear, and everybody puts something on or takes it off twice a second")
 	flags.BoolVar(&settings.dyes, "dyes", false, "like -gear, and everybody dyes something that is worn twice a second")
 	flags.BoolVar(&settings.rests, "rests", false, "everybody stands still, and sits down or stands up twice a second")
+	flags.BoolVar(&settings.weather, "weather", false, "everybody is told of the weather, and a thunderstorm with fog is everywhere")
 	flags.StringVar(&settings.profile, "cpuprofile", "", "write what the server spends its time on to a `file` for go tool pprof")
 	flags.StringVar(&settings.state, "state", "", "`folder` on the disk to save to, for a while (default: that for temporary files)")
 	flags.StringVar(&settings.connect, "connect", "", "only for play-load itself: be the players of this server")
@@ -116,7 +119,7 @@ func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) erro
 		return err
 	}
 	if flags.NArg() != 0 || settings.players < 1 || settings.players > mostPlayers || settings.time <= 0 || (settings.pack == "") == (settings.connect == "") {
-		return errors.New("usage: play-load -pack FILE [-start TILE] [-players NUMBER] [-time DURATION] [-crowd] [-items] [-fights] [-talks] [-trades] [-shots] [-gear] [-dress] [-dyes] [-rests] [-state FOLDER] [-cpuprofile FILE]")
+		return errors.New("usage: play-load -pack FILE [-start TILE] [-players NUMBER] [-time DURATION] [-crowd] [-items] [-fights] [-talks] [-trades] [-shots] [-gear] [-dress] [-dyes] [-rests] [-weather] [-state FOLDER] [-cpuprofile FILE]")
 	}
 	settings.talks = settings.talks || settings.trades
 	settings.fights = settings.fights || settings.shots
@@ -187,7 +190,7 @@ type measured struct {
 	mu                                              sync.Mutex
 	on                                              bool
 	walking, fights, creatures, paths, whole, items []time.Duration
-	copying, saving                                 []time.Duration
+	weather, copying, saving                        []time.Duration
 	saved, failed                                   int
 	awake, hunting                                  []int
 	searches, places, waited                        int
@@ -197,6 +200,7 @@ func (measured *measured) ticked(ticked game.Ticked) {
 	measured.mu.Lock()
 	defer measured.mu.Unlock()
 	if measured.on {
+		measured.weather = append(measured.weather, ticked.Weather)
 		measured.walking = append(measured.walking, ticked.Walking)
 		measured.fights = append(measured.fights, ticked.Fights)
 		measured.creatures = append(measured.creatures, ticked.Creatures)
@@ -237,6 +241,22 @@ func (measured *measured) count() uint64 {
 	return uint64(len(measured.whole))
 }
 
+// storm is the weather with a thunderstorm in all areas, or nil if nobody asks for it.
+func storm(places *world.World, settings settings) (*weather.Sky, error) {
+	if !settings.weather {
+		return nil, nil
+	}
+	calendar := places.Calendar(places.Start().Plane)
+	if calendar == nil {
+		return nil, errors.New("-weather needs a world with a calendar")
+	}
+	var forced []weather.Forced
+	for _, area := range places.WeatherAreas() {
+		forced = append(forced, weather.Forced{Area: area.ID, Strengths: [weather.Wind]uint8{weather.Rain: 100, weather.Fog: 100}})
+	}
+	return weather.New(places.WeatherAreas(), weather.Secret{}, calendar.When(weather.Date{Year: 3, Month: 1, Day: 5}), forced)
+}
+
 func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (failure error) {
 	beginning, err := config.WorldConfig{Start: settings.start}.StartTile()
 	if err != nil {
@@ -265,7 +285,11 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 	}
 	defer func() { failure = errors.Join(failure, store.Close()) }()
 	saver := saving.New(saving.Options{Store: store, Reported: ticks.reported, Working: func(bool) {}})
-	running := game.New(game.Options{World: places, Save: saver.Take, Ticked: ticks.ticked, Panicked: func() { panics.Add(1) }, Fought: func(_ int64, isWon bool) {
+	sky, err := storm(places, settings)
+	if err != nil {
+		return err
+	}
+	running := game.New(game.Options{World: places, Sky: sky, Save: saver.Take, Ticked: ticks.ticked, Panicked: func() { panics.Add(1) }, Fought: func(_ int64, isWon bool) {
 		if isWon {
 			won.Add(1)
 		} else {
@@ -322,7 +346,7 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 	}
 	others, stopPlayers := context.WithCancel(ctx)
 	defer stopPlayers()
-	command := exec.CommandContext(others, self, "-connect", listener.Addr().String(), "-players", fmt.Sprint(settings.players), fmt.Sprintf("-crowd=%t", settings.crowd), fmt.Sprintf("-items=%t", settings.items), fmt.Sprintf("-fights=%t", settings.fights), fmt.Sprintf("-talks=%t", settings.talks), fmt.Sprintf("-trades=%t", settings.trades), fmt.Sprintf("-shots=%t", settings.shots), fmt.Sprintf("-gear=%t", settings.gear), fmt.Sprintf("-dress=%t", settings.dress), fmt.Sprintf("-dyes=%t", settings.dyes), fmt.Sprintf("-rests=%t", settings.rests))
+	command := exec.CommandContext(others, self, "-connect", listener.Addr().String(), "-players", fmt.Sprint(settings.players), fmt.Sprintf("-crowd=%t", settings.crowd), fmt.Sprintf("-items=%t", settings.items), fmt.Sprintf("-fights=%t", settings.fights), fmt.Sprintf("-talks=%t", settings.talks), fmt.Sprintf("-trades=%t", settings.trades), fmt.Sprintf("-shots=%t", settings.shots), fmt.Sprintf("-gear=%t", settings.gear), fmt.Sprintf("-dress=%t", settings.dress), fmt.Sprintf("-dyes=%t", settings.dyes), fmt.Sprintf("-rests=%t", settings.rests), fmt.Sprintf("-weather=%t", settings.weather))
 	command.Stdout, command.Stderr = stderr, stderr
 	if err := command.Start(); err != nil {
 		return err
@@ -357,6 +381,7 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 	done, refused := told("done", "dyed"), told("refused")
 	speeches, journals, windows, trades := told("speech"), told("journal"), told("trade"), asked("accept", "sell")
 	shots, casts := asked("shoot"), asked("cast")
+	storms, flashes := told("weather"), told("lightning")
 	const sent = `atrinik_packet_bytes_total{direction="out"}`
 	before, start := count(metrics, sent), time.Now()
 	if settings.profile != "" {
@@ -390,6 +415,9 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 		"play for a tick":  ticks.count,
 		"be told anything": func() uint64 { return count(metrics, sent) - before },
 	}
+	if settings.weather {
+		needed["see lightning"] = flashes
+	}
 	if settings.items || settings.shots || settings.dress || settings.dyes || settings.rests {
 		needed["get anything done"] = done
 	}
@@ -409,7 +437,7 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 
 	expected := int(took / game.TickTime)
 	fmt.Fprintf(stdout, "%d players for %s, %d ticks of %d\n", settings.players, took.Round(time.Second), len(ticks.whole), expected)
-	fmt.Fprintf(stdout, "tick:      %s\nwalking:   %s\nfights:    %s\ncreatures: %s\npaths:     %s\nitems:     %s\ncopying:   %s\n", summary(ticks.whole), summary(ticks.walking), summary(ticks.fights), summary(ticks.creatures), summary(ticks.paths), summary(ticks.items), summary(ticks.copying))
+	fmt.Fprintf(stdout, "tick:      %s\nweather:   %s\nwalking:   %s\nfights:    %s\ncreatures: %s\npaths:     %s\nitems:     %s\ncopying:   %s\n", summary(ticks.whole), summary(ticks.weather), summary(ticks.walking), summary(ticks.fights), summary(ticks.creatures), summary(ticks.paths), summary(ticks.items), summary(ticks.copying))
 	fmt.Fprintf(stdout, "saves beside the ticks: %d with %d characters, %s; %d failed\n", len(ticks.saving), ticks.saved, summary(ticks.saving), ticks.failed)
 	fmt.Fprintf(stdout, "creatures awake: %s; after somebody: %s\n", between(ticks.awake), between(ticks.hunting))
 	fmt.Fprintf(stdout, "searches for a way: %d, which looked at %d places; %d times one had to wait for the next tick\n", ticks.searches, ticks.places, ticks.waited)
@@ -424,6 +452,9 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 	}
 	if settings.items || settings.talks || settings.shots || settings.dress || settings.dyes || settings.rests {
 		fmt.Fprintf(stdout, "requests: %d done, %d refused\n", done(), refused())
+	}
+	if settings.weather {
+		fmt.Fprintf(stdout, "weather: %d messages, and %d about lightning\n", storms(), flashes())
 	}
 	if settings.fights {
 		fmt.Fprintf(stdout, "fights: %d creatures and %d players have died\n", won.Load()-wonBefore, lost.Load()-lostBefore)

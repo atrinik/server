@@ -32,7 +32,9 @@ func TestMeasure(t *testing.T) {
 		"shots":  {"-shots", "-pack", "../../internal/world/testdata/shots.twpack"},
 		"dress":  {"-crowd", "-dress", "-pack", "../../internal/world/testdata/looks.twpack"},
 		"dyes":   {"-crowd", "-dyes", "-pack", "../../internal/world/testdata/dyes.twpack"},
-		"rests":  {"-crowd", "-rests"}} {
+		"rests":  {"-crowd", "-rests"},
+		// Everybody walks, so all know the storm.
+		"weather": {"-weather", "-pack", "../../internal/world/testdata/weather.twpack"}} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			var output, problems strings.Builder
@@ -47,7 +49,7 @@ func TestMeasure(t *testing.T) {
 				wanted = append(wanted, "requests: ")
 			case "dress", "rests":
 				wanted = append(wanted, "requests: ", " done, 0 refused")
-			case "talks", "trades", "shots":
+			case "talks", "trades", "shots", "weather":
 				wanted = append(wanted, name+": ")
 			}
 			for _, wanted := range wanted {
@@ -58,7 +60,7 @@ func TestMeasure(t *testing.T) {
 			if name != "talks" && name != "trades" && strings.Contains(output.String(), "requests: 0 done") {
 				t.Error("nobody got anything done:", output.String())
 			}
-			for _, nothing := range []string{"talks: 0 speeches", "trades: 0 ", " 0 messages about a trade", "shots: 0 ", " 0 spells"} {
+			for _, nothing := range []string{"talks: 0 speeches", "trades: 0 ", " 0 messages about a trade", "shots: 0 ", " 0 spells", " and 0 about lightning"} {
 				if strings.Contains(output.String(), nothing) && (name != "trades" || nothing != "talks: 0 speeches") {
 					t.Errorf("%q in %s", nothing, output.String())
 				}

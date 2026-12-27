@@ -72,6 +72,9 @@ func playOne(ctx context.Context, settings settings, number int) error {
 	if settings.dyes {
 		features = append(features, playv1alpha1.Feature_FEATURE_DYES)
 	}
+	if settings.weather {
+		features = append(features, playv1alpha1.Feature_FEATURE_WEATHER)
+	}
 	if settings.gear {
 		features = append(features, playv1alpha1.Feature_FEATURE_FIGURES)
 	}
