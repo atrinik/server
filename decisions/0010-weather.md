@@ -388,6 +388,21 @@ The table of fights near Brynknot (`TestRealFights`), for a player with new equi
 | Fahrgorm, level 6, against level 3 | wins 76 %, 117 s | 74 %, 117 s | 21 %, 124 s | 76 %, 116 s | 6 %, 131 s |
 | Thrakir, level 7, against level 3 | wins 98 %, 104 s | 98 %, 104 s | 77 %, 116 s | 97 %, 104 s | 39 %, 122 s |
 
+**Measured** on 2026-12-26 with `play-load`, 500 players for 30 seconds, twice each except for the fights. *Off* is the real world with a thunderstorm and fog. *On* is the same world with all switches on, in deep snow with a snow storm and the thickest fog:
+
+| | Half of the ticks within | 99 of 100 within | Longest | To each player |
+| --- | --- | --- | --- | --- |
+| walking, version 1.58.0 | 3.5 and 3.6 ms | 7.7 and 7.1 ms | 9.0 ms | 6.2 and 6.1 kB/s |
+| walking, off | 3.6 and 3.7 ms | 5.9 and 9.1 ms | 10.8 ms | 6.1 kB/s |
+| walking, on | 3.0 and 3.2 ms | 6.0 and 8.3 ms | 19.7 ms | 3.5 kB/s |
+| on one spot, version 1.58.0 | 4.6 and 4.5 ms | 7.2 and 5.7 ms | 9.1 ms | 185.7 kB/s |
+| on one spot, off | 4.6 and 4.5 ms | 7.4 and 5.7 ms | 8.8 ms | 185.7 kB/s |
+| on one spot, on | 4.4 and 4.3 ms | 6.9 and 5.7 ms | 8.3 ms | 185.7 and 185.8 kB/s |
+| fights, version 1.58.0 | 4.0 ms | 5.3 ms | 6.3 ms | 14.5 kB/s |
+| fights, on | 4.2 ms | 7.0 ms | 9.5 ms | 12.9 kB/s |
+
+No connection was lost. The computer was not all quiet, so the longest ticks say little. In many short runs in turns the loop on one spot takes some 5 % more than version 1.58.0 with all switches off.
+
 ## What goes in which order
 
 | | Repository | What | After | Try it |
