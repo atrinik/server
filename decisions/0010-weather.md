@@ -375,7 +375,7 @@ What row E4 has decided beyond the design:
 - **Only rain puts out flames.** Snow does not. The time begins anew when one has been in the dry. A torch that is cursed stays in the hand, and goes on burning.
 - **A fire warms** on the same level, and only if nothing is in between. One in a hidden room that the character has not found does not, or it would give the room away.
 - **Dying does not warm.** One wakes up at the safe place, which usually is indoors.
-- **Creatures in snow** look for their ways as always and take shorter steps. Whatever flies is not slowed. What is at home in snow is a new field of the content, `is_at_home_in_snow`, which no creature has yet.
+- **Creatures in snow** look for their ways as always and take shorter steps. Whatever flies is not slowed. What is at home in snow is a new field of the content, `is_at_home_in_snow`, on a definition or on a single creature in a spawn point.
 - **What the snow slows and the fog hides follows from the ground on top**, also in a hidden room under the open sky.
 - **Without any switch the server does not look at the weather at all.** Three games of two minutes, with 40 players who walk and attack at random in a snow storm, tell every page exactly the same as version 1.58.0, but for the fingerprints that differ with each start.
 
