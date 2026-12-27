@@ -132,7 +132,7 @@ func (sky *Sky) Outlook(index int) []string {
 	for window := down(int64(sky.now), windowTicks); area.hasSpells() && window*windowTicks < int64(last); window++ {
 		spell, comes := sky.spellIn(area, window)
 		// In its first minute it may still have to become what it is.
-		isGrowing := isOrdinary && sky.now < spell.begins+growTicks && (isNow == "" || spell.strength >= Storm && isNow != "now_storm")
+		isGrowing := isOrdinary && sky.now < spell.begins+growTicks && (isNow == "" || isFog || spell.strength >= Storm && isNow != "now_storm")
 		if comes && spell.begins <= sky.now && !isGrowing {
 			stays = stays || isOrdinary && !isFog && spell.ends >= last
 		} else if comes && spell.begins < last && next != "storm" {

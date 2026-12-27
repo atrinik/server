@@ -195,7 +195,6 @@ func TestCallOverForced(t *testing.T) {
 	}
 }
 
-// People are right: what they say comes within the hours, and after "nothing" nothing does.
 // isNow is what an outlook has to begin with.
 func isNow(sky *Sky) []string {
 	rain, snow, fog := sky.strength(Rain), sky.strength(Snow), sky.strength(Fog)
@@ -212,6 +211,7 @@ func isNow(sky *Sky) []string {
 	return []string{}
 }
 
+// People are right: what they say comes within the hours, and after "nothing" nothing does.
 func TestOutlook(t *testing.T) {
 	t.Parallel()
 	said := make(map[string]int)
