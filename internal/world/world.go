@@ -114,6 +114,7 @@ type World struct {
 	marks map[mark]map[twpiece.Tile][]int
 	// beginning is where new characters begin.
 	beginning Position
+	climate   climate
 }
 
 // island is where new characters begin in a world that has it: on Sam's ship,
@@ -178,6 +179,9 @@ func cut(ctx context.Context, path string, beginning *twpiece.Tile, usual twpiec
 	if _, err := pack.Verify(ctx, limits); err != nil {
 		return err
 	}
+	if err := addWeatherRules(ctx, pack, rules); err != nil {
+		return err
+	}
 	if beginning == nil {
 		// Small worlds for tests and older ones do not have the island.
 		if _, isThere, err := pack.Plane(ctx, usual.Plane); err != nil {
@@ -233,7 +237,16 @@ func arrange(ctx context.Context, pack *twpack.Pack, rules *twpiece.Rules, cut *
 	if err := surveyor.readLevels(); err != nil {
 		return nil, err
 	}
+	if err := surveyor.readWeather(); err != nil {
+		return nil, err
+	}
 	if err := surveyor.survey(); err != nil {
+		return nil, err
+	}
+	if err := surveyor.findSky(); err != nil {
+		return nil, err
+	}
+	if err := world.checkAreas(); err != nil {
 		return nil, err
 	}
 	if err := world.checkMarks(); err != nil {

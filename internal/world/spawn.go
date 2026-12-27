@@ -3,11 +3,15 @@ package world
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"regexp"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/atrinik/protocol/play"
 	"github.com/atrinik/server/internal/fight"
+	"github.com/atrinik/server/internal/weather"
 	"github.com/seraphinastudios/tilewright-world/go/twpack"
 	"github.com/seraphinastudios/tilewright-world/go/twpiece"
 )
@@ -53,6 +57,9 @@ type Creature struct {
 	Trade   string
 	Race    string
 	UsesBow bool
+	// Hours are when it is there, in a world with a calendar. Without any it always
+	// is.
+	Hours *weather.Hours
 }
 
 // Look is what a creature, a player or a chest looks like, by the names in the art. The
@@ -126,6 +133,13 @@ func (surveyor *surveyor) creature(object *twpack.Object, own fields, zone level
 		return Creature{}, err
 	}
 	made.MostLevel = made.Level
+	if text := own.text("spawn.hours"); text != "" {
+		hours, err := readHours(text)
+		if err != nil {
+			return Creature{}, err
+		}
+		made.Hours = &hours
+	}
 	if color := slices.Index(fight.DangerNames[:], own.text("spawn.level_color")); color > 0 {
 		difficulty, err := surveyor.difficulty(zone)
 		if err != nil {
@@ -150,6 +164,24 @@ func (surveyor *surveyor) creature(object *twpack.Object, own fields, zone level
 	}
 	made.Look, err = surveyor.look(look)
 	return made, err
+}
+
+var hoursForm = regexp.MustCompile(`^\s*(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})\s*$`)
+
+// readHours reads a part of a day, such as 19:00 - 6:59.
+func readHours(text string) (weather.Hours, error) {
+	parts := hoursForm.FindStringSubmatch(text)
+	if parts == nil {
+		return weather.Hours{}, fmt.Errorf("the hours of a creature are %q, not such as 19:00 - 6:59", text)
+	}
+	var numbers [4]int
+	for index := range numbers {
+		numbers[index], _ = strconv.Atoi(parts[index+1]) // They are digits.
+	}
+	if max(numbers[0], numbers[2]) > 23 || max(numbers[1], numbers[3]) > 59 {
+		return weather.Hours{}, fmt.Errorf("the hours of a creature are %q, which no clock shows", text)
+	}
+	return weather.Hours{From: numbers[0]*60 + numbers[1], To: numbers[2]*60 + numbers[3]}, nil
 }
 
 func (surveyor *surveyor) look(look Look) (uint16, error) {

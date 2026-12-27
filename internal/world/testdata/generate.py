@@ -13,7 +13,8 @@ there are bows, wands and spells, for `shots.twpack`. With `looks` after these f
 others see what somebody wears, for `looks.twpack`. With `triggers` after the first
 four something happens to whoever gets to a place, uses an item or picks one up, for
 `triggers.twpack`. With `dyes` after the six of `looks.twpack` there are pots of dye, and
-somebody who makes them and washes, for `dyes.twpack`.
+somebody who makes them and washes, for `dyes.twpack`. With `weather` after `creatures`
+there are a calendar, climates and areas, and a creature of the night, for `weather.twpack`.
 
 `tilewright` is the command of a tilewright-world release; 0.41.0 wrote the
 pack. Players start at tile 36,1651 of `overworld`, as rules.json says.
@@ -678,6 +679,33 @@ STARTING = [
 ]
 
 
+# The numbers of the real world. The hall has another calendar.
+SEASONS = {"winter": "Cold Season", "spring": "Green Season", "summer": "Hot Season", "autumn": "Brown Season"}
+CALENDARS = {
+    "world": {"day_minutes": 75, "year_1_began": "2026-11-01T00:00:00Z", "seasons": SEASONS, "is_of_the_world": True, "months": [
+        {"name": f"Month {index + 1}", "season": list(SEASONS)[(index + 1) // 3 % 4], "temperature": degrees}
+        for index, degrees in enumerate([-3, -1, 4, 9, 14, 18, 19, 17, 13, 8, 3, -1])]},
+    "night": {"day_minutes": 10, "year_1_began": "2026-11-01T00:00:00Z", "seasons": SEASONS, "planes": ["hall"], "fixed_hour": 0,
+              "months": [{"name": "Dark", "season": "winter", "temperature": 5}]},
+}
+USUAL, FOGGY = dict.fromkeys(SEASONS, 50), {**dict.fromkeys(SEASONS, 12), "autumn": 40}
+CLIMATES = {
+    "mild": {"warmer": 0, "spell_percent": USUAL, "fog_percent": FOGGY},
+    "cold": {"warmer": -22, "spell_percent": dict.fromkeys(SEASONS, 83), "fog_percent": FOGGY, "effects": {"snow_slows": True}},
+    "always_fog": {"warmer": 0, "spell_percent": dict.fromkeys(SEASONS, 0), "fog_percent": dict.fromkeys(SEASONS, 0),
+                   "always": {"fog": 40}, "is_inside_too": True},
+}
+# The village is chunk 1,51, with the wood east of it and the mountains far away. The other
+# areas are in the hidden room, and in the hall.
+AREAS = {
+    "village": {"name": "Village", "climate": "mild", "follows": "wood", "is_town": True},
+    "wood": {"name": "Wood", "climate": "mild"},
+    "mountains": {"name": "Mountains", "climate": "cold"},
+    "secret_vault": {"name": "Secret Vault", "climate": "always_fog"},
+    "darkness": {"name": "Darkness", "climate": "mild"},
+}
+
+
 def shape_of(value):
     """The schema of a value. A list may hold different ones."""
     if isinstance(value, dict):
@@ -703,7 +731,7 @@ def write(path, value):
     path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
 
 
-def chunks(root, plane, level, picture, cx=CX, zone=None, more=()):
+def chunks(root, plane, level, picture, cx=CX, zone=None, more=(), other=None):
     lines = picture.split("\n")[1:]
     for part in range((max(map(len, lines)) + SIZE - 1) // SIZE):
         rows, objects, heights = [], [], []
@@ -730,6 +758,14 @@ def chunks(root, plane, level, picture, cx=CX, zone=None, more=()):
             terrain["height"] = {"rows": heights}
         if zone:
             terrain["zone"] = {"palette": {"z": zone}, "rows": ["".join("." if c == "." else "z" for c in r) for r in rows]}
+        if other:  # where it says so, by tile
+            name, is_there = other
+            grid = [["o" if c != "." and is_there(SIZE * part + x, y) else "z" if zone and c != "." else "." for x, c in enumerate(r)]
+                    for y, r in enumerate(rows)]
+            palette = {sign: one for sign, one in (("o", name), ("z", zone)) if any(sign in row for row in grid)}
+            terrain["zone"] = {"palette": palette, "rows": ["".join(row) for row in grid]}
+            if not palette:
+                del terrain["zone"]
         write(root / f"planes/{plane}/layers/{level}/{cx + part}_{CY}.jsonc", {
             "format": "tilewright.chunk/1", "plane": plane, "layer": level, "chunk": [cx + part, CY],
             "terrain": terrain, "objects": objects,
@@ -786,6 +822,13 @@ def main():
         DEFINITIONS["spawn_point"] = {"layer": "sys", "kind": "spawn_point", "is_hidden_from_players": True, **FIXED}
         for name, values in CREATURES.items():
             DEFINITIONS[name] = CREATURE | {"spawn": {"weight": 1}} | values
+    raining = "weather" in sys.argv[2:]
+    if raining:
+        for name, value in {"grass": "soil", "stone": "hard", "water": "water", "planks": "hard"}.items():
+            DEFINITIONS[name]["weather_ground"] = value
+        DEFINITIONS["roof"] = {"layer": "effect", "kind": "misc", "image": "roof.111", "is_roof": True, **FIXED}
+        DEFINITIONS["bat"] = CREATURE | {"name": "bat", "image": "bat.111", "is_animated": False, "spawn": {"weight": 1, "hours": "19:00 - 6:59"}}
+        SPAWNS[0].append(spawn(38, 1656, ("bat", {}), tries_per_second=5.0))
     lying = "items" in sys.argv[2:]
     if lying:
         for name, values in ITEMS.items():
@@ -808,7 +851,8 @@ def main():
         | ({"level_table": {"schema": "schema/level_table.jsonc"}} if fighting else {})
         | ({"item_looks": {"schema": "schema/item_looks.jsonc"}} if looking else {})
         | ({name: {"schema": f"schema/{name}.jsonc"} for name in ("quest", "dialogue", "trade")} if talking else {})
-        | ({"trigger": {"schema": "schema/trigger.jsonc"}} if starting else {}),
+        | ({"trigger": {"schema": "schema/trigger.jsonc"}} if starting else {})
+        | ({name: {"schema": f"schema/{name}.jsonc"} for name in ("calendar", "climate", "weather_area")} if raining else {}),
         "object_fields": "schema/object.jsonc", "zone_properties": "schema/zone.jsonc", "layer_height": 50,
     })
     boolean, integer, number, text = ({"type": name} for name in ("boolean", "integer", "number", "string"))
@@ -836,7 +880,7 @@ def main():
             "faction": {"type": "object", "fields": {"name": faction}},
             "spawn": {"type": "object", "fields": {
                 "tries_per_second": number, "chance_one_in": integer, "first_try_is_certain": boolean, "weight": integer,
-                "level_color": text}},
+                "level_color": text, **({"hours": text} if raining else {})}},
         }
         objects = {name: kind for name, kind in fields.items() if name != "base"}
         difficulty = [{"difficulty": 2}, {"difficulty": 7}]
@@ -847,6 +891,12 @@ def main():
             write(root / f"defs/faction/{name}.jsonc", {
                 "format": "tilewright.def/1", "type": "faction", "id": name, "fields": values,
             })
+    if raining:
+        for kind, all_of_them in (("calendar", CALENDARS), ("climate", CLIMATES), ("weather_area", AREAS)):
+            write(root / f"profile/schema/{kind}.jsonc", {
+                "format": "tilewright.schema/1", "fields": shape_of(list(all_of_them.values()))["items"]["fields"]})
+            for name, values in all_of_them.items():
+                write(root / f"defs/{kind}/{name}.jsonc", {"format": "tilewright.def/1", "type": kind, "id": name, "fields": values})
     if fighting:
         write(root / "profile/schema/level_table.jsonc", {"format": "tilewright.schema/1", "fields": {
             "highest_level": integer, "levels": {"type": "list", "items": {"type": "object", "fields": {name: integer for name in LEVELS[0]}}}}})
@@ -909,6 +959,7 @@ def main():
     write(root / "profile/schema/object.jsonc", {"format": "tilewright.schema/1", "fields": objects})
     write(root / "profile/schema/zone.jsonc", {"format": "tilewright.schema/1", "fields": {
         "music": text, "light": integer, "sky_above": text, "weather": text, **({"difficulty": integer} if alive else {}),
+        **({"weather_area": text} if raining else {}),
     }})
     for name, values in DEFINITIONS.items():
         write(root / f"defs/proto/{name}.jsonc", {
@@ -919,16 +970,26 @@ def main():
     })
     write(root / "planes/hall/plane.jsonc", {
         "format": "tilewright.plane/1", "id": "hall", "kind": "shared", "chunk_size": SIZE,
+        **({"default_zone": "hall"} if raining else {}),
     })
+    area = (lambda name: {"weather_area": name}) if raining else (lambda name: {})
     write(root / "planes/overworld/zones.jsonc", {"format": "tilewright.zones/1", "zones": [
         {"id": "island", "name": "Island", "properties": {
-            "music": "calm.ogg", "light": 100, "sky_above": "open", "weather": "rain", **difficulty[0]}},
-        {"id": "town", "parent": "island", "name": "Test Town"},
+            "music": "calm.ogg", "light": 100, "sky_above": "open", "weather": "rain", **area("wood"), **difficulty[0]}},
+        {"id": "town", "parent": "island", "name": "Test Town", **({"properties": area("village")} if raining else {})},
         {"id": "cellar", "name": "Secret Cellar", "properties": {"sky_above": "closed", **difficulty[1]}},
+        *([{"id": "vault", "parent": "cellar", "properties": area("secret_vault")},
+           {"id": "peak", "parent": "island", "properties": area("mountains")}] if raining else []),
     ]})
-    chunks(root, "overworld", 0, MEADOW, more=SECRETS)
-    chunks(root, "overworld", 0, FIELD, cx=CX + 5)
-    chunks(root, "overworld", -1, CELLAR, zone="cellar")
+    if raining:
+        write(root / "planes/hall/zones.jsonc", {"format": "tilewright.zones/1", "zones": [
+            {"id": "hall", "properties": {"sky_above": "open", **area("darkness")}}]})
+        # The hut has a roof, and a floor above the meadow keeps the rain off three tiles.
+        LEGEND["_"] = ("grass", "planks", "roof")
+        chunks(root, "overworld", 1, "\n" + "\n".join(["." * 0, " " * 20 + "..."]))
+    chunks(root, "overworld", 0, MEADOW, more=SECRETS, other=("island", lambda x, y: x >= SIZE) if raining else None)
+    chunks(root, "overworld", 0, FIELD, cx=CX + 5, zone="peak" if raining else None)
+    chunks(root, "overworld", -1, CELLAR, zone="cellar", other=("vault", lambda x, y: 30 <= x <= 34 and 25 <= y <= 27) if raining else None)
     chunks(root, "hall", 0, HALL)
 
 
