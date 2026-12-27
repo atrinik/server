@@ -45,7 +45,7 @@ The numbers mean the same in every release of the content, so the server and the
 changes nothing. The lists in `figures/outfits.json` keep their order and length.
 
 - So that a player can go back to such a look, the new list has every skin tone and hair colour of `outfits.json`. The style `hair_parted` looks like the man's hair of today and `hair_shoulder` like the woman's. Today's hair itself, `hair`, stays for all who have chosen no style, and is no choice. The content's check compares the tones.
-- The page begins with the look that the name gives. While a new name is typed, the figure changes with it. After the first choice it stays.
+- The page begins with the look that the name gives. While a new name is typed, the figure changes with it. What was chosen stays, and all else goes on following the name.
 - Whoever closes the window, or goes back to the look from before, has changed nothing. Nothing is sent, saved or paid.
 
 **Only what somebody chose is sent and saved.** Who only takes another hair colour keeps the skin that the name gives, and the hair of the body. So the lists need no start values, and an option that is added later is simply missing for everybody: no beard, no tail.
@@ -64,7 +64,7 @@ The page gets the file with the figures. The converter puts it into the world as
 So the server still reads one file.
 
 **The page takes the body from this list**, such as `man` for `half_elf_male`. Today that is written in the page itself. So a people whose bodies are drawn later needs no change of the protocol or the server.
-What a name gives on a new body, clothes included, is written here as well, and not in `outfits.json`: its skins are for humans and half-elves, and pages of today read that file. A style is offered to a people only if each of its bodies has the picture. The check knows both. The server uses only the numbers of this list, and ignores all other fields.
+What a name gives on a new body, clothes included, is written here as well, and not in `outfits.json`: its skins are for humans and half-elves, and pages of today read that file. A style is offered to a people only if each of its bodies has the picture. The check knows both. The server uses only the numbers of this list and whether free colours are allowed, and ignores all other fields.
 
 **Numbers are never lost or used again.** `figures/choices_kept.json` holds each people, option and value that was once released, with its name and kind, after the pattern of `dyes_kept.json`.
 `tools/validate.py` stops if one is gone or means something else, and a command adds new ones. A tone may be corrected; it then changes for everybody who has it. What is offered and its order may change freely.
