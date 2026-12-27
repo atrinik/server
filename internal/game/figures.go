@@ -30,7 +30,7 @@ const (
 )
 
 // dress finds out what somebody looks like after all that has happened in this
-// tick. For players that is what they wear, too.
+// tick. For players that is what they wear and have chosen, too.
 func (game *Game) dress(one *character) {
 	one.conditions, one.health = 0, one.percent()
 	if one.hero != nil && one.hero.weak > 0 {
@@ -43,16 +43,36 @@ func (game *Game) dress(one *character) {
 	if one.creature != nil || looks == nil {
 		return
 	}
-	if one.dressed != one.carried || one.ownFigure == nil {
-		one.dressed = one.carried
-		if figure := looks.Figure(one.carried); one.ownFigure == nil || figure.Print != one.ownFigure.Print {
+	if one.dressed != one.carried || one.ownFigure == nil || one.body.isNew {
+		one.dressed, one.body.isNew = one.carried, false
+		figure := looks.Figure(one.carried)
+		if one.body.people != nil && len(one.body.told) > 0 {
+			figure = figure.On(one.body.people.Number, one.body.told)
+		}
+		if one.ownFigure == nil || figure.Print != one.ownFigure.Print {
 			one.ownFigure = figure
 		}
 	}
 	// What changes meanwhile is told together, or not at all if it is as before.
 	if one.figure == nil || one.print != one.ownFigure.Print && game.tick-one.figured >= figureTicks {
-		one.figure, one.print, one.figured = one.ownFigure, one.ownFigure.Print, game.tick
+		one.figure, one.print, one.body.plainPrint, one.figured = one.ownFigure, one.ownFigure.Print, one.ownFigure.Plain().Print, game.tick
 	}
+}
+
+// sees returns a figure as the page of this player knows it.
+func (one *character) sees(figure *items.Figure) *items.Figure {
+	if figure == nil || one.seesChoices {
+		return figure
+	}
+	return figure.Plain()
+}
+
+// printOf is the print of the figure that the page of this player should have.
+func (one *character) printOf(other *character) uint64 {
+	if one.seesChoices || other.body == nil {
+		return other.print
+	}
+	return other.body.plainPrint
 }
 
 // tellOwnLook begins the look around, and tells what is new about how the
@@ -67,7 +87,7 @@ func (game *Game) tellOwnLook(player *character, update *Update) {
 	if !player.seesFigures {
 		return
 	}
-	if figure := player.ownFigure; view.figure != figure.Print {
+	if figure := player.sees(player.ownFigure); view.figure != figure.Print {
 		view.figure = figure.Print
 		update.sight().Figures = append(update.sight().Figures, NewFigure{view.own, figure})
 	}

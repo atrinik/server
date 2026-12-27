@@ -2,6 +2,7 @@ package game
 
 import (
 	saved "github.com/atrinik/server/internal/character"
+	"github.com/atrinik/server/internal/looks"
 	"github.com/atrinik/server/internal/saving"
 	"github.com/atrinik/server/internal/world"
 	"github.com/seraphinastudios/tilewright-world/go/walk"
@@ -77,6 +78,9 @@ func (game *Game) rescue(character *character) {
 	}
 	state, self := character.saved, *character.saved.Self
 	self.Money = character.carried.Money
+	if len(character.body.chosen) > 0 { // It was paid for with that money.
+		self.Fields = character.body.chosen.Save(self.Fields)
+	}
 	state.Self, state.Items, state.Quests, state.Spells = &self, character.carried.Saved(), character.state.Quests, character.state.Spells
 	game.gone = append(game.gone, saving.Saved{ID: character.id, State: state, Changed: state.Changed(&character.saved)})
 	game.mustSave = true
@@ -86,7 +90,7 @@ func (game *Game) rescue(character *character) {
 // it was, it is at the start. One that never was anywhere begins at the beginning,
 // and wakes up there until it has another safe place.
 func (game *Game) bring(entry *Entry) *character {
-	made := &character{outside: &outside{cold: game.recall(entry.ID)}, id: entry.ID, name: entry.Name, look: entry.Look, facing: facingSouth, state: *entry.State, saved: *entry.State}
+	made := &character{outside: &outside{cold: game.recall(entry.ID)}, id: entry.ID, name: entry.Name, look: entry.Look, facing: facingSouth, body: &body{people: entry.People}, state: *entry.State, saved: *entry.State}
 	at := game.options.World.Start()
 	if self := made.state.Self; self != nil {
 		if place := world.Position(self.At); game.makeWay(place) {
@@ -98,10 +102,10 @@ func (game *Game) bring(entry *Entry) *character {
 				made.found = append(made.found, room)
 			}
 		}
+		made.body.choose(looks.Chosen(self.Fields))
 	} else if beginning := game.options.World.Beginning(); beginning != at {
 		at = beginning
-		safe := saved.Place(at)
-		made.state.Self = &saved.Self{At: safe, Facing: made.facing, Safe: &safe}
+		made.state.Self = Newborn(game.options.World)
 	}
 	x, y := at.Tile()
 	made.plane, made.level = at.Plane, at.Level
@@ -109,6 +113,17 @@ func (game *Game) bring(entry *Entry) *character {
 	game.carry(made, entry)
 	game.prepare(made, entry)
 	return made
+}
+
+// Newborn is what is saved of a character that was never anywhere, as if it had
+// come into the world and done nothing.
+func Newborn(places *world.World) *saved.Self {
+	at := saved.Place(places.Beginning())
+	self := &saved.Self{At: at, Facing: facingSouth}
+	if places.Beginning() != places.Start() {
+		self.Safe = &at
+	}
+	return self
 }
 
 // makeWay says whether a character can stand at a place. A door that has closed

@@ -10,6 +10,7 @@ import (
 
 	"github.com/atrinik/protocol/play"
 	"github.com/atrinik/server/internal/character"
+	"github.com/atrinik/server/internal/looks"
 	"github.com/atrinik/server/internal/saving"
 	"github.com/atrinik/server/internal/session"
 )
@@ -35,6 +36,8 @@ type Character struct {
 	Saved time.Time
 	// At is where it was then, if that can be read.
 	At *character.Place
+	// Chosen is what was chosen for its look, if that can be read.
+	Chosen looks.Choices
 }
 
 // RefuseNames sets the words that no name of a new character may have in it.
@@ -88,7 +91,7 @@ func (store *Store) Characters(ctx context.Context, account session.Account) ([]
 		}
 		var state character.State
 		if len(self) > 0 && state.Decode(character.PartSelf, self) == nil {
-			one.At = &state.Self.At
+			one.At, one.Chosen = &state.Self.At, looks.Chosen(state.Self.Fields)
 		}
 		all = append(all, one)
 	}
@@ -98,8 +101,9 @@ func (store *Store) Characters(ctx context.Context, account session.Account) ([]
 	return all, nil
 }
 
-// MakeCharacter creates a character.
-func (store *Store) MakeCharacter(ctx context.Context, account session.Account, name, look string) (session.Character, error) {
+// MakeCharacter creates a character. If something is known of it already, that is
+// saved in the same step.
+func (store *Store) MakeCharacter(ctx context.Context, account session.Account, name, look string, self *character.Self) (session.Character, error) {
 	if err := store.checkName(name); err != nil {
 		return 0, err
 	}
@@ -118,7 +122,14 @@ func (store *Store) MakeCharacter(ctx context.Context, account session.Account, 
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNameTaken
 		}
-		return err
+		if err != nil || self == nil {
+			return err
+		}
+		state := character.State{Self: self}
+		return state.Encode(state.Changed(&character.State{}), func(part character.Part, data []byte) error {
+			_, err := transaction.ExecContext(ctx, "INSERT INTO character_part (character_id, part, data) VALUES (?, ?, ?)", made, part, string(data))
+			return err
+		})
 	})
 	if err != nil {
 		return 0, wrap("make character", err)

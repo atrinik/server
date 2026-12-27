@@ -5,7 +5,9 @@ import (
 	"github.com/atrinik/protocol/play"
 	"github.com/atrinik/server/internal/game"
 	"github.com/atrinik/server/internal/items"
+	"github.com/atrinik/server/internal/looks"
 	"github.com/atrinik/server/internal/trade"
+	"github.com/atrinik/server/internal/world"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -15,7 +17,8 @@ func tradeRequest(message *playv1alpha1.ClientMessage) *game.Request {
 	switch kind := message.GetMessage().(type) {
 	case *playv1alpha1.ClientMessage_Accept:
 		accept := kind.Accept
-		return &game.Request{Number: accept.GetRequest(), Act: game.Accept, Offer: accept.GetOffer(), Count: int64(accept.GetCount()), Price: int64(accept.GetPrice()), Item: accept.GetItem()}
+		return &game.Request{Number: accept.GetRequest(), Act: game.Accept, Offer: accept.GetOffer(), Count: int64(accept.GetCount()), Price: int64(accept.GetPrice()), Item: accept.GetItem(),
+			Choices: looks.Pairs(accept.GetChoices())}
 	case *playv1alpha1.ClientMessage_Sell:
 		sell := kind.Sell
 		return &game.Request{Number: sell.GetRequest(), Act: game.Sell, Thing: sell.GetThing(), Item: sell.GetItem(), Count: int64(sell.GetCount()), Price: int64(sell.GetPrice())}
@@ -26,7 +29,7 @@ func tradeRequest(message *playv1alpha1.ClientMessage) *game.Request {
 }
 
 var serviceKinds = map[string]playv1alpha1.Service_Kind{trade.EndWeakness: playv1alpha1.Service_KIND_END_WEAKNESS, trade.Identify: playv1alpha1.Service_KIND_IDENTIFY,
-	trade.Wash: playv1alpha1.Service_KIND_WASH}
+	trade.Wash: playv1alpha1.Service_KIND_WASH, trade.ChangeLook: playv1alpha1.Service_KIND_LOOK}
 
 var spellAims = map[string]playv1alpha1.Spell_Aim{items.AimLine: playv1alpha1.Spell_AIM_LINE, items.AimPlayer: playv1alpha1.Spell_AIM_PLAYER}
 
@@ -101,7 +104,7 @@ func offer(state *game.OfferState) *playv1alpha1.Offer {
 	default:
 		service := state.Service
 		message.Gets = &playv1alpha1.Offer_Service{Service: &playv1alpha1.Service{Kind: serviceKinds[service.Kind], Name: service.Name, Description: service.Text,
-			ForItem: service.IsForItem()}}
+			ForItem: service.IsForItem(), Offers: world.OffersOf(state.People)}}
 	}
 	return message
 }

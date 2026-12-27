@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/atrinik/server/internal/accounts"
+	"github.com/atrinik/server/internal/character"
 	"github.com/atrinik/server/internal/game"
 	"github.com/atrinik/server/internal/limit"
 	"github.com/atrinik/server/internal/observability"
@@ -96,7 +97,7 @@ type Accounts interface {
 	CheckInvite(ctx context.Context, code string) error
 	Register(ctx context.Context, code, name, password string) (session.Account, error)
 	Characters(context.Context, session.Account) ([]accounts.Character, error)
-	MakeCharacter(ctx context.Context, account session.Account, name, look string) (session.Character, error)
+	MakeCharacter(ctx context.Context, account session.Account, name, look string, self *character.Self) (session.Character, error)
 	NameCharacter(ctx context.Context, account session.Account, id session.Character, name string) error
 }
 

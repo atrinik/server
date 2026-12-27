@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"hash/maphash"
+	"math/bits"
 	"slices"
 	"strconv"
 	"strings"
@@ -49,8 +50,8 @@ type Part struct {
 	Name    string
 }
 
-// Figure is what everybody sees of the things that a character wears. Nobody
-// changes one.
+// Figure is what everybody sees of a character: the things that it wears, and what
+// was chosen for its body. Nobody changes one.
 type Figure struct {
 	Parts []Part
 	// Print is the same for figures that look the same, and only for these. It
@@ -58,6 +59,12 @@ type Figure struct {
 	Print uint64
 	// Bytes is about how long it is in a message.
 	Bytes int
+	// People and Choices are what the player has chosen for the body, as option,
+	// value, option, value. Without choices People is 0.
+	People  uint32
+	Choices []uint32
+	// plain is the same without them, or nil if there are none.
+	plain *Figure
 
 	once    sync.Once
 	message any
@@ -68,6 +75,27 @@ type Figure struct {
 func (figure *Figure) Message(write func(*Figure) any) any {
 	figure.once.Do(func() { figure.message = write(figure) })
 	return figure.message
+}
+
+// On returns the figure on a body for which somebody has chosen something.
+func (figure *Figure) On(people uint32, choices []uint32) *Figure {
+	var print maphash.Hash
+	print.SetSeed(prints)
+	maphash.WriteComparable(&print, [2]uint64{figure.Print, uint64(people)})
+	bytes := figure.Bytes + 10
+	for _, number := range choices {
+		maphash.WriteComparable(&print, number)
+		bytes += max(bits.Len32(number)+6, 7) / 7
+	}
+	return &Figure{Parts: figure.Parts, Print: print.Sum64(), Bytes: bytes, People: people, Choices: choices, plain: figure}
+}
+
+// Plain is the figure for a page that does not know what can be chosen.
+func (figure *Figure) Plain() *Figure {
+	if figure.plain != nil {
+		return figure.plain
+	}
+	return figure
 }
 
 var prints = maphash.MakeSeed()

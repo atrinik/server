@@ -105,7 +105,7 @@ var (
 	checks = map[string]need{
 		"quest_begun": nothing, "quest_completed": nothing, "quest_failed": nothing,
 		"part_begun": nothing, "part_completed": nothing, "part_failed": nothing, "part_has_all": nothing, "part_misses": nothing,
-		"carries": nothing, "knows_spell": nothing, "gender": nothing,
+		"carries": nothing, "knows_spell": nothing, "gender": nothing, "can_choose_look": nothing, "has_chosen_look": nothing,
 		"speaker_fights": aSpeaker, "speaker_fights_player": aSpeaker, "speaker_fights_a": aSpeaker, "speaker_uses_bow": aSpeaker,
 		"has_offers": aSpeaker, "event_option": aSpeaker,
 		"faces": aStep, "used_on": aUse,

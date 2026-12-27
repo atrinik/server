@@ -34,6 +34,7 @@ import (
 	"github.com/atrinik/server/internal/config"
 	"github.com/atrinik/server/internal/game"
 	"github.com/atrinik/server/internal/items"
+	"github.com/atrinik/server/internal/looks"
 	"github.com/atrinik/server/internal/observability"
 	"github.com/atrinik/server/internal/playserver"
 	"github.com/atrinik/server/internal/saving"
@@ -82,6 +83,7 @@ type settings struct {
 	gear    bool
 	dress   bool
 	dyes    bool
+	looks   bool
 	rests   bool
 	weather bool
 	snow    bool
@@ -111,6 +113,7 @@ func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) erro
 	flags.BoolVar(&settings.gear, "gear", false, "everybody wears something everywhere, and sees what others wear")
 	flags.BoolVar(&settings.dress, "dress", false, "like -gear, and everybody puts something on or takes it off twice a second")
 	flags.BoolVar(&settings.dyes, "dyes", false, "like -gear, and everybody dyes something that is worn twice a second")
+	flags.BoolVar(&settings.looks, "looks", false, "like -gear, and everybody has chosen all that can be chosen for a look")
 	flags.BoolVar(&settings.rests, "rests", false, "everybody stands still, and sits down or stands up twice a second")
 	flags.BoolVar(&settings.weather, "weather", false, "everybody is told of the weather, and a thunderstorm with fog is everywhere")
 	flags.BoolVar(&settings.snow, "snow", false, "as -weather, with a snow storm and deep snow")
@@ -121,12 +124,12 @@ func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) erro
 		return err
 	}
 	if flags.NArg() != 0 || settings.players < 1 || settings.players > mostPlayers || settings.time <= 0 || (settings.pack == "") == (settings.connect == "") {
-		return errors.New("usage: play-load -pack FILE [-start TILE] [-players NUMBER] [-time DURATION] [-crowd] [-items] [-fights] [-talks] [-trades] [-shots] [-gear] [-dress] [-dyes] [-rests] [-weather] [-snow] [-state FOLDER] [-cpuprofile FILE]")
+		return errors.New("usage: play-load -pack FILE [-start TILE] [-players NUMBER] [-time DURATION] [-crowd] [-items] [-fights] [-talks] [-trades] [-shots] [-gear] [-dress] [-dyes] [-looks] [-rests] [-weather] [-snow] [-state FOLDER] [-cpuprofile FILE]")
 	}
 	settings.weather = settings.weather || settings.snow
 	settings.talks = settings.talks || settings.trades
 	settings.fights = settings.fights || settings.shots
-	settings.gear = settings.gear || settings.dress || settings.dyes
+	settings.gear = settings.gear || settings.dress || settings.dyes || settings.looks
 	kinds := 0
 	for _, is := range []bool{settings.fights, settings.talks, settings.dress, settings.dyes, settings.rests} {
 		if is {
@@ -181,7 +184,7 @@ func openStore(ctx context.Context, state string, players int) (store *accounts.
 				return nil, err
 			}
 		}
-		if id, err := store.MakeCharacter(ctx, account, fmt.Sprint("Player ", number), ""); err != nil || id != session.Character(number+1) {
+		if id, err := store.MakeCharacter(ctx, account, fmt.Sprint("Player ", number), "", nil); err != nil || id != session.Character(number+1) {
 			return nil, errors.Join(errors.New("a character could not be made"), err)
 		}
 	}
@@ -354,7 +357,7 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 	}
 	others, stopPlayers := context.WithCancel(ctx)
 	defer stopPlayers()
-	command := exec.CommandContext(others, self, "-connect", listener.Addr().String(), "-players", fmt.Sprint(settings.players), fmt.Sprintf("-crowd=%t", settings.crowd), fmt.Sprintf("-items=%t", settings.items), fmt.Sprintf("-fights=%t", settings.fights), fmt.Sprintf("-talks=%t", settings.talks), fmt.Sprintf("-trades=%t", settings.trades), fmt.Sprintf("-shots=%t", settings.shots), fmt.Sprintf("-gear=%t", settings.gear), fmt.Sprintf("-dress=%t", settings.dress), fmt.Sprintf("-dyes=%t", settings.dyes), fmt.Sprintf("-rests=%t", settings.rests), fmt.Sprintf("-weather=%t", settings.weather))
+	command := exec.CommandContext(others, self, "-connect", listener.Addr().String(), "-players", fmt.Sprint(settings.players), fmt.Sprintf("-crowd=%t", settings.crowd), fmt.Sprintf("-items=%t", settings.items), fmt.Sprintf("-fights=%t", settings.fights), fmt.Sprintf("-talks=%t", settings.talks), fmt.Sprintf("-trades=%t", settings.trades), fmt.Sprintf("-shots=%t", settings.shots), fmt.Sprintf("-gear=%t", settings.gear), fmt.Sprintf("-dress=%t", settings.dress), fmt.Sprintf("-dyes=%t", settings.dyes), fmt.Sprintf("-looks=%t", settings.looks), fmt.Sprintf("-rests=%t", settings.rests), fmt.Sprintf("-weather=%t", settings.weather))
 	command.Stdout, command.Stderr = stderr, stderr
 	if err := command.Start(); err != nil {
 		return err
@@ -541,6 +544,9 @@ func spread(running *game.Game, places *world.World, settings settings) error {
 			gear = append(gear, all...)
 		}
 	}
+	if settings.looks && !look.People.CanChoose() {
+		return errors.New("nothing can be chosen for a look in this world")
+	}
 	visits, walkers := make([]*game.Visit, settings.players), make([]walker, settings.players)
 	var dens, people []world.Position
 	if settings.fights {
@@ -569,8 +575,16 @@ func spread(running *game.Game, places *world.World, settings settings) error {
 		if settings.talksTo(index+1) && len(people) > 0 {
 			state.Self = &character.Self{At: character.Place(people[index/5%len(people)]), Money: 10_000_000}
 		}
+		if settings.looks {
+			self := state.Self
+			if self == nil {
+				self = game.Newborn(places)
+			}
+			self.Fields = chosen(look.People, index).Save(self.Fields)
+			state.Self = self
+		}
 		// Every connection has a seat with a higher number, and takes over.
-		visits[index] = running.Enter(game.Entry{ID: session.Character(index + 1), State: state, Fighter: look.Fighter, Look: look.Look, Strength: look.Strength, StartingItems: look.StartingItems})
+		visits[index] = running.Enter(game.Entry{ID: session.Character(index + 1), State: state, Fighter: look.Fighter, Look: look.Look, Strength: look.Strength, StartingItems: look.StartingItems, People: look.People})
 		walkers[index].crowd = settings.crowd || settings.fights || settings.talksTo(index+1)
 	}
 	ticks := spreadTicks
@@ -587,6 +601,20 @@ func spread(running *game.Game, places *world.World, settings settings) error {
 		running.Tick()
 	}
 	return nil
+}
+
+// chosen has something for every option, and not the same for everybody.
+func chosen(people *looks.People, number int) looks.Choices {
+	var choices looks.Choices
+	for _, offer := range people.Offers {
+		value := uint32(1<<24 | number)
+		if count := len(offer.Values); count > 0 {
+			value = offer.Values[number%count]
+		}
+		choices = append(choices, looks.Choice{Option: offer.Option, Value: value})
+	}
+	slices.SortFunc(choices, func(a, b looks.Choice) int { return cmp.Compare(a.Option, b.Option) })
+	return choices
 }
 
 // shooting returns a bow, its arrows and a spell that flies, of the real world or

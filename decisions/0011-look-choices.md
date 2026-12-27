@@ -1,6 +1,6 @@
 # ADR 0011: choosing how a character looks
 
-Status: design, 2026-12-27. Nothing of it is built. It continues [Play one area](0007-play-one-area.md#what-others-see), which settles how
+Status: accepted, 2026-12-27. The messages (K1) and the server (K3) are built. It continues [Play one area](0007-play-one-area.md#what-others-see), which settles how
 others see what somebody wears.
 
 Players choose the body, skin colour, hair colour and hair style of a character, and everybody sees it. Today the body follows from the gender, and the rest from
@@ -72,8 +72,10 @@ What a name gives on a new body, clothes included, is written here as well, and 
 **Numbers are never lost or used again.** `figures/choices_kept.json` holds each people, option and value that was once released, with its name and kind, after the pattern of `dyes_kept.json`.
 `tools/validate.py` stops if one is gone or means something else, and a command adds new ones. A tone may be corrected; it then changes for everybody who has it. What is offered and its order may change freely.
 
-**Hair styles.** The owner has chosen six: `hair_parted`, `hair_shoulder`, `hair_shaved`, `hair_coils`, `hair_buns` and `hair_rows`. More are planned, and get a number only when the owner has seen them drawn and kept them.
-Every style fits every body and has one area for a colour, `hair`. The version for under a hat has a name that ends in `_low`, and is no choice.
+**Hair styles.** The owner has chosen ten: `hair_parted`, `hair_shoulder`, `hair_shaved`, `hair_coils`, `hair_buns`, `hair_rows`, `hair_ponytail`, `hair_braid`, `hair_long` and `hair_mohawk`. A style is offered only when it is drawn on every body.
+Every style fits every body and has an area for its colour, `hair`. The version for under a hat has a name that ends in `_low`, and is no choice.
+
+**Beards and highlights.** The owner has chosen seven beards. They come after the hair styles, with a colour of their own. Highlights in the hair come as further options. Neither needs a change of the server, which knows no option by name: a test offers it one that was made up.
 
 ## Messages
 
@@ -179,6 +181,8 @@ Changing a look is a service like healing, in the window for trade.
 
 The service is offered only to characters of a people that can choose something. So there are two new conditions, for offers and talks: whether a character can choose something, and whether it has. Rosalind uses the first to tell the others why.
 
+In the world the service is called `change_look`, and the conditions are `can_choose_look` and `has_chosen_look`. If the answer is `REASON_SAME_LOOK`, the trader says what is under `not_needed`, as with other services that would do nothing.
+
 ## Who sees what for now
 
 **Choices show on humans and half-elves only.** They share the bodies of a man and a woman. Dwarves and thelra still have their old pictures, whose colours cannot be changed.
@@ -202,7 +206,7 @@ Townspeople and creatures have no figure, and this design does not give them one
 
 | | Waits for |
 | --- | --- |
-| Beards, ears, eyes, horns, tails, wings, fur, scales, marks and sizes | Pictures or models |
+| Beards, highlights in the hair, ears, eyes, horns, tails, wings, fur, scales, marks and sizes | Pictures or models |
 | Dwarves and thelra | Their new bodies, with all that can be worn |
 | Whether a horn shows under a helmet | The first horns. The page decides it while drawing, so it is no matter of the server |
 | "Do not show my hat" | A decision of its own. It would be a setting of the player and not a choice in this list |

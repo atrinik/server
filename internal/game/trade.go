@@ -1,11 +1,13 @@
 package game
 
 import (
+	"errors"
 	"maps"
 	"slices"
 
 	"github.com/atrinik/server/internal/fight"
 	"github.com/atrinik/server/internal/items"
+	"github.com/atrinik/server/internal/looks"
 	"github.com/atrinik/server/internal/story"
 	"github.com/atrinik/server/internal/trade"
 	"github.com/atrinik/server/internal/world"
@@ -55,6 +57,8 @@ type OfferState struct {
 	Item      *ItemState
 	Spell     *SpellState
 	Service   *trade.Service
+	// People is there if the service changes a look: what it can choose.
+	People *looks.People
 }
 
 // SpellState is a spell with its number, and what it costs and how far it
@@ -98,6 +102,7 @@ func (game *Game) openStocks() {
 func (game *Game) offers(one *character, scene *story.Scene, stock *trade.Stock) []*trade.Good {
 	return slices.DeleteFunc(slices.Clone(stock.Goods), func(good *trade.Good) bool {
 		return good.Spell != nil && !one.seesFights || good.Service != nil && good.Service.Kind == trade.Wash && one.holding.looks == nil ||
+			good.Service != nil && good.Service.Kind == trade.ChangeLook && !(one.seesChoices && one.body.people.CanChoose()) ||
 			len(good.If) > 0 && !game.options.World.Stories().Holds(scene, good.If)
 	})
 }
@@ -152,7 +157,7 @@ func (game *Game) accept(one *character, request *Request) items.Refusal {
 		return items.Gone // Somebody else has caused it in this tick.
 	}
 	price, isForItem := good.Price(one.fighter.level), good.Service != nil && good.Service.IsForItem()
-	if (request.Item != 0) != isForItem {
+	if (request.Item != 0) != isForItem || len(request.Choices) > 0 && (good.Service == nil || good.Service.Kind != trade.ChangeLook) {
 		return items.Gone
 	}
 	var stack *items.Stack
@@ -190,7 +195,7 @@ func (game *Game) accept(one *character, request *Request) items.Refusal {
 		}
 	default:
 		name = good.Service.Name
-		after, refusal, when = game.serveWith(one, good, stack, price, request.Count)
+		after, refusal, when = game.serveWith(one, good, stack, price, request)
 	}
 	if refusal != items.None {
 		if when == "" {
@@ -215,8 +220,8 @@ func (game *Game) accept(one *character, request *Request) items.Refusal {
 // serveWith does a service for a price. If the player can see that it would do
 // nothing, nobody pays for it. It returns what the character has then, and what
 // is to be said about a refusal if that is not the usual.
-func (game *Game) serveWith(one *character, good *trade.Good, stack *items.Stack, price, count int64) (*items.Carried, items.Refusal, string) {
-	carried, hero := one.carried, one.hero
+func (game *Game) serveWith(one *character, good *trade.Good, stack *items.Stack, price int64, request *Request) (*items.Carried, items.Refusal, string) {
+	carried, hero, count := one.carried, one.hero, request.Count
 	if stack == nil && count != 1 {
 		return carried, items.NotPossible, ""
 	}
@@ -251,6 +256,15 @@ func (game *Game) serveWith(one *character, good *trade.Good, stack *items.Stack
 			self.Food = &most
 			one.state.Self = &self
 		}
+	case trade.ChangeLook:
+		chosen, err := one.body.people.Change(one.body.chosen, request.Choices)
+		switch {
+		case errors.Is(err, looks.ErrSame):
+			return carried, items.SameLook, story.NotNeeded
+		case err != nil:
+			return carried, items.LookNotOffered, ""
+		}
+		isNeeded, act = true, func() { game.changeLook(one, chosen) }
 	default:
 		// There are no diseases yet, and the world may be newer than the server.
 	}
@@ -391,6 +405,9 @@ func (game *Game) compareOffers(one *character, goods []*trade.Good, change *Tra
 		}
 		holding.offers++
 		offer := OfferState{Number: holding.offers, good: good, Price: price, IsLimited: good.IsLimited, Left: good.Left, Service: good.Service}
+		if good.Service != nil && good.Service.Kind == trade.ChangeLook {
+			offer.People = one.body.people
+		}
 		if good.Item != nil {
 			offer.Item = number(good.Item, good.Gives)
 		}

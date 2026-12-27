@@ -13,6 +13,7 @@ import (
 	"github.com/atrinik/server/internal/accounts"
 	"github.com/atrinik/server/internal/character"
 	"github.com/atrinik/server/internal/game"
+	"github.com/atrinik/server/internal/looks"
 	"github.com/atrinik/server/internal/session"
 	"github.com/atrinik/server/internal/world"
 )
@@ -192,7 +193,7 @@ func (connection *connection) enter(id session.Character) (*ending, playv1alpha1
 		Fighter: look.Fighter, SeesItems: connection.hasItems, KnowsSpeed: connection.knowsSpeed, SeesFights: connection.seesFights,
 		SeesTalks: connection.seesTalks, IsMale: look.IsMale, IsFemale: look.IsFemale,
 		LastStep: connection.known.lastStep, Arrivals: connection.known.arrival, Things: connection.known.things, Items: connection.known.items,
-		SeesTrade: connection.seesTrade, SeesWeather: connection.seesWeather, SeesFigures: connection.seesFigures, SeesDyes: connection.seesDyes, SeesResting: connection.seesResting, Offers: connection.known.offers,
+		SeesTrade: connection.seesTrade, SeesWeather: connection.seesWeather, SeesFigures: connection.seesFigures, SeesDyes: connection.seesDyes, SeesChoices: connection.seesChoices, People: look.People, SeesResting: connection.seesResting, Offers: connection.known.offers,
 		Speeches: connection.known.speeches, Quests: connection.known.quests, QuestParts: connection.known.questParts,
 	}
 	for {
@@ -263,14 +264,20 @@ func (connection *connection) sendList(request uint32) *ending {
 			at = world.Position(*one.At)
 		}
 		if state, found := server.options.Saver.Latest(one.ID); found && state.Self != nil {
-			at = world.Position(state.Self.At)
+			at, one.Chosen = world.Position(state.Self.At), looks.Chosen(state.Self.Fields)
 		}
 		look := connection.look(0, server.options.World.PlayerLook(one.Look))
+		if look.GetPeople() != 0 {
+			look.Choices = one.Chosen.Told()
+		}
 		list.Characters = append(list.Characters, &playv1alpha1.Character{
 			Number: uint32(index + 1), Name: one.Name, Look: look, Place: server.options.World.PlaceAt(at).Name, InWorld: one.ID == present})
 	}
 	for index, look := range server.options.World.PlayerLooks() {
 		list.Looks = append(list.Looks, connection.look(index+1, look))
+	}
+	if connection.seesChoices {
+		list.Offers = server.options.World.Offers()
 	}
 	return connection.send(&playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Characters{Characters: list}})
 }
@@ -278,6 +285,9 @@ func (connection *connection) sendList(request uint32) *ending {
 func (connection *connection) look(number int, look world.PlayerLook) *playv1alpha1.Look {
 	drawn := connection.server.options.World.Look(look.Look)
 	message := &playv1alpha1.Look{Number: uint32(number), Race: look.Race, Image: drawn.Image, Animation: drawn.Animation}
+	if connection.seesChoices && look.People != nil {
+		message.People = look.People.Number
+	}
 	switch {
 	case look.IsMale && !look.IsFemale:
 		message.Gender = playv1alpha1.Look_GENDER_MALE
@@ -294,12 +304,26 @@ func (connection *connection) atList() bool {
 
 func (connection *connection) makeCharacter(wish *playv1alpha1.MakeCharacter) *ending {
 	server := connection.server
-	looks := server.options.World.PlayerLooks()
-	if number := wish.GetLook(); int64(number) > int64(len(looks)) {
+	all := server.options.World.PlayerLooks()
+	if number := wish.GetLook(); int64(number) > int64(len(all)) {
 		return connection.refuseRequest(wish.GetRequest(), playv1alpha1.Refused_REASON_UNSPECIFIED, 0)
 	}
+	look := all[wish.GetLook()-1]
+	var self *character.Self
+	if connection.seesChoices && len(wish.GetChoices()) > 0 {
+		chosen, err := look.People.Change(nil, looks.Pairs(wish.GetChoices()))
+		if err != nil {
+			return connection.refuseRequest(wish.GetRequest(), playv1alpha1.Refused_REASON_LOOK_NOT_OFFERED, 0)
+		}
+		// It wakes up where every new one does, though something of it is saved.
+		self = game.Newborn(server.options.World)
+		self.Fields = chosen.Save(nil)
+	}
 	return connection.withName(wish.GetRequest(), func(ctx context.Context, account session.Account) error {
-		_, err := server.options.Accounts.MakeCharacter(ctx, account, wish.GetName(), looks[wish.GetLook()-1].ID)
+		_, err := server.options.Accounts.MakeCharacter(ctx, account, wish.GetName(), look.ID, self)
+		if err == nil && self != nil {
+			server.count("atrinik_looks_total", 1, "what", "chosen")
+		}
 		return err
 	})
 }

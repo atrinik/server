@@ -279,6 +279,8 @@ var refusals = [items.RefusalCount]struct {
 	items.WeatherCalled:  {playv1alpha1.Refused_REASON_WEATHER_CALLED, "weather-called"},
 	items.NoWeatherHere:  {playv1alpha1.Refused_REASON_NO_WEATHER_HERE, "no-weather-here"},
 	items.SameDye:        {playv1alpha1.Refused_REASON_SAME_DYE, "same-dye"},
+	items.LookNotOffered: {playv1alpha1.Refused_REASON_LOOK_NOT_OFFERED, "look-not-offered"},
+	items.SameLook:       {playv1alpha1.Refused_REASON_SAME_LOOK, "same-look"},
 }
 
 // sendAnswer answers a request about items.

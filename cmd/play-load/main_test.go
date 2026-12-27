@@ -32,6 +32,7 @@ func TestMeasure(t *testing.T) {
 		"shots":  {"-shots", "-pack", "../../internal/world/testdata/shots.twpack"},
 		"dress":  {"-crowd", "-dress", "-pack", "../../internal/world/testdata/looks.twpack"},
 		"dyes":   {"-crowd", "-dyes", "-pack", "../../internal/world/testdata/dyes.twpack"},
+		"looks":  {"-crowd", "-dress", "-looks", "-pack", "../../internal/world/testdata/choices.twpack"},
 		"rests":  {"-crowd", "-rests"},
 		// Everybody walks, so all know the storm.
 		"weather": {"-weather", "-pack", "../../internal/world/testdata/weather.twpack"},
@@ -48,7 +49,7 @@ func TestMeasure(t *testing.T) {
 			switch name {
 			case "items", "dyes":
 				wanted = append(wanted, "requests: ")
-			case "dress", "rests":
+			case "dress", "looks", "rests":
 				wanted = append(wanted, "requests: ", " done, 0 refused")
 			case "talks", "trades", "shots", "weather":
 				wanted = append(wanted, name+": ")

@@ -218,7 +218,7 @@ func figure(figure *items.Figure) *playv1alpha1.Figure {
 }
 
 func writeFigure(figure *items.Figure) any {
-	message := &playv1alpha1.Figure{Parts: make([]*playv1alpha1.FigurePart, len(figure.Parts))}
+	message := &playv1alpha1.Figure{People: figure.People, Choices: figure.Choices, Parts: make([]*playv1alpha1.FigurePart, len(figure.Parts))}
 	for index := range figure.Parts {
 		part := &figure.Parts[index]
 		told := &playv1alpha1.FigurePart{Slot: playv1alpha1.Slot(part.Slot), Name: part.Name, Magic: playv1alpha1.FigurePart_Magic(part.Glow)}

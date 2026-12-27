@@ -6,6 +6,7 @@ import (
 
 	"github.com/atrinik/protocol/play"
 	"github.com/atrinik/server/internal/fight"
+	"github.com/atrinik/server/internal/looks"
 )
 
 // usualLook is what characters have that never chose a look.
@@ -20,6 +21,9 @@ type PlayerLook struct {
 	IsMale, IsFemale bool
 	// Look is for World.Look.
 	Look uint16
+	// People says what such a character can choose for its look. It is nil in a
+	// world that has no list of that.
+	People *looks.People
 	// Strength is that of a new character, and StartingItems the treasure list
 	// with what it has.
 	Strength      int64
@@ -33,14 +37,20 @@ type PlayerLook struct {
 func (world *World) PlayerLooks() []PlayerLook { return world.players }
 
 // PlayerLook returns one by its ID. For an unknown or empty one it is the usual
-// look.
+// look. An unknown one has no people: what somebody has chosen stays with the
+// people that is gone, and nothing can be chosen of another one.
 func (world *World) PlayerLook(id string) PlayerLook {
-	for _, wanted := range []string{id, usualLook} {
-		if index := slices.IndexFunc(world.players, func(one PlayerLook) bool { return one.ID == wanted }); index >= 0 {
-			return world.players[index]
-		}
+	find := func(id string) int {
+		return slices.IndexFunc(world.players, func(one PlayerLook) bool { return one.ID == id })
 	}
-	return world.players[0]
+	if index := find(id); index >= 0 {
+		return world.players[index]
+	}
+	usual := world.players[max(find(usualLook), 0)]
+	if id != "" {
+		usual.People = nil
+	}
+	return usual
 }
 
 // findPlayers reads the definitions of players.

@@ -311,6 +311,9 @@ type Scene struct {
 	// HasTrade: the speaker trades. HasOffers: there is something for this player
 	// now.
 	HasTrade, HasOffers bool
+	// CanChooseLook: the player's character is of a people that can choose something
+	// for its look. HasChosenLook: it has.
+	CanChooseLook, HasChosenLook bool
 	// Faces is the direction of a step, in words. IsNear says whether an item is
 	// used on a thing in this layer, with this name and so close.
 	Faces  string
@@ -384,6 +387,10 @@ func (book *Book) holds(scene *Scene, condition *Condition) (bool, error) {
 		holds = scene.UsesBow
 	case "has_offers":
 		holds = scene.HasOffers
+	case "can_choose_look":
+		holds = scene.CanChooseLook
+	case "has_chosen_look":
+		holds = scene.HasChosenLook
 	case "event_option":
 		holds = scene.Option == condition.Option
 	case "faces":

@@ -21,6 +21,7 @@ import (
 	"github.com/atrinik/server/internal/accounts"
 	"github.com/atrinik/server/internal/character"
 	"github.com/atrinik/server/internal/game"
+	"github.com/atrinik/server/internal/looks"
 	"github.com/atrinik/server/internal/observability"
 	"github.com/atrinik/server/internal/saving"
 	"github.com/atrinik/server/internal/session"
@@ -135,7 +136,7 @@ func (fake *fakeAccounts) Characters(_ context.Context, account session.Account)
 	for index, one := range fake.all {
 		if fake.owners[index] == account {
 			if state := fake.states[one.ID]; state.Self != nil {
-				one.At = &state.Self.At
+				one.At, one.Chosen = &state.Self.At, looks.Chosen(state.Self.Fields)
 			}
 			all = append(all, one)
 		}
@@ -143,7 +144,7 @@ func (fake *fakeAccounts) Characters(_ context.Context, account session.Account)
 	return all, err
 }
 
-func (fake *fakeAccounts) MakeCharacter(_ context.Context, account session.Account, name, look string) (session.Character, error) {
+func (fake *fakeAccounts) MakeCharacter(_ context.Context, account session.Account, name, look string, self *character.Self) (session.Character, error) {
 	unlock, err := fake.lock()
 	defer unlock()
 	if err == nil {
@@ -163,6 +164,7 @@ func (fake *fakeAccounts) MakeCharacter(_ context.Context, account session.Accou
 	}
 	id := session.Character(len(fake.all) + 1)
 	fake.owners, fake.all = append(fake.owners, account), append(fake.all, accounts.Character{ID: id, Name: name, Look: look})
+	fake.states[id] = character.State{Self: self}
 	return id, nil
 }
 

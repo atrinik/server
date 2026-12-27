@@ -91,6 +91,7 @@ type character struct {
 	figure, ownFigure *items.Figure
 	figured           uint32
 	dressed           *items.Carried
+	body              *body
 	// slow is how slow the character is now, and slower has what is ahead.
 	slow   int
 	slower []slowness
@@ -107,6 +108,8 @@ type character struct {
 	// seesFigures: the page can show what others wear, and what is the matter
 	// with them.
 	seesFigures bool
+	// seesChoices: the page can show what somebody has chosen for a look.
+	seesChoices bool
 	// mustSave: it has entered, which is to be saved even if nothing changed.
 	mustSave bool
 	rest     rest

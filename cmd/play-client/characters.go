@@ -43,13 +43,20 @@ func (client *client) showList() {
 		if one.GetInWorld() {
 			note = ", still in the world"
 		}
-		fmt.Fprintf(client.output, "%d: %s, %s, in %q%s\n", one.GetNumber(), name, describe(one.GetLook()), one.GetPlace(), note)
+		fmt.Fprintf(client.output, "%d: %s, %s, in %q%s\n", one.GetNumber(), name, describe(one.GetLook())+describeChoices(one.GetLook().GetChoices()), one.GetPlace(), note)
 	}
 	var looks []string
 	for _, look := range client.list.GetLooks() {
 		looks = append(looks, fmt.Sprintf("%d %s", look.GetNumber(), describe(look)))
 	}
 	fmt.Fprintf(client.output, "Looks for a new one: %s.\n", strings.Join(looks, ", "))
+	for _, look := range client.list.GetLooks() {
+		for _, offers := range client.list.GetOffers() {
+			if offers.GetPeople() == look.GetPeople() {
+				fmt.Fprintf(client.output, "  %d can choose %s\n", look.GetNumber(), describeOffers(offers))
+			}
+		}
+	}
 }
 
 // ask sends a request and waits for its answer.
@@ -120,18 +127,25 @@ func (client *client) choose(words []string) (bool, error) {
 			return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Leave{Leave: &playv1alpha1.Leave{Request: request}}}
 		})
 	}
+	var choices []uint32
+	if words[0] == "make" {
+		var err error
+		if words, choices, err = cutChoices(words); err != nil {
+			return true, err
+		}
+	}
 	number, name := uint64(0), ""
 	if len(words) > 1 {
 		number, _ = strconv.ParseUint(words[1], 10, 32)
 		name = strings.Join(words[2:], " ")
 	}
 	if number == 0 || (name == "") != (words[0] == "enter") {
-		return true, errors.New("type make LOOK NAME, name NUMBER NAME or enter NUMBER, such as make 1 Mira")
+		return true, errors.New("type make LOOK NAME [OPTION=VALUE ...], name NUMBER NAME or enter NUMBER, such as make 1 Mira 3=7")
 	}
 	switch chosen := uint32(number); words[0] {
 	case "make":
 		return true, client.askForList(func(request uint32) *playv1alpha1.ClientMessage {
-			return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_MakeCharacter{MakeCharacter: &playv1alpha1.MakeCharacter{Request: request, Name: name, Look: chosen}}}
+			return &playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_MakeCharacter{MakeCharacter: &playv1alpha1.MakeCharacter{Request: request, Name: name, Look: chosen, Choices: choices}}}
 		})
 	case "name":
 		return true, client.askForList(func(request uint32) *playv1alpha1.ClientMessage {

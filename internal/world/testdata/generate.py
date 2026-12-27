@@ -13,7 +13,8 @@ there are bows, wands and spells, for `shots.twpack`. With `looks` after these f
 others see what somebody wears, for `looks.twpack`. With `triggers` after the first
 four something happens to whoever gets to a place, uses an item or picks one up, for
 `triggers.twpack`. With `dyes` after the six of `looks.twpack` there are pots of dye, and
-somebody who makes them and washes, for `dyes.twpack`. With `weather` after `creatures`
+somebody who makes them and washes, for `dyes.twpack`. With `choices` after these seven
+there is a list of what players can choose for their looks, and a barber, for `choices.twpack`. With `weather` after `creatures`
 there are a calendar, climates and areas, and a creature of the night, for `weather.twpack`.
 With `weather` after the five of `shots.twpack` the field in the east is in the mountains, with
 each kind of ground, a hut, fires, and an island beyond where the weather does nothing, for `winter.twpack`.
@@ -616,6 +617,29 @@ DYER = {"secret_dyer": {"offers": [
     service("wash", "wash", 0, items="one"), service("look", "identify", 7, items="one"),
 ]}}
 
+# What players can choose for their looks. The option 90 is one that no server knows.
+LOOK_CHOICES = {
+    "options": [
+        {"number": 1, "name": "body", "kind": "body", "values": [{"number": 1, "name": "man"}, {"number": 2, "name": "woman"}]},
+        {"number": 2, "name": "skin", "kind": "colour", "free_colours": False, "values": [
+            {"number": number, "name": f"skin{number}", "colour": "#f8dfd0"} for number in (1, 2, 3)]},
+        {"number": 3, "name": "hair_colour", "kind": "colour", "free_colours": False, "values": [
+            {"number": number, "name": f"hair{number}", "colour": "#bc5527"} for number in (1, 2, 3, 7)]},
+        {"number": 90, "name": "secret_halo", "kind": "secret_kind", "free_colours": True, "values": [{"number": 1, "name": "secret_ring"}]},
+    ],
+    "peoples": [
+        {"number": 1, "name": "human", "race": "human", "offers": [
+            {"option": 3, "values": [7, 1, 2]}, {"option": 1, "values": [1, 2]}, {"option": 2, "values": [1, 2, 3]}, {"option": 90, "values": [0, 1]}]},
+        {"number": 3, "name": "dwarf", "race": "dwarf", "offers": []},
+    ],
+    "looks": [{"look": "human_male", "people": 1}, {"look": "dwarf_female", "people": 3}],
+}
+BARBER = {"secret_barber": {"offers": [
+    {**service("first", "change_look", 0), "if": [{"check": "has_chosen_look", "not": True}]},
+    {**service("change", "change_look", 50), "if": [{"check": "has_chosen_look"}]},
+    {"id": "secret_comb", "item": "apple", "price": 3},
+]}}
+
 HERBS = lies(37, 1649, "chest")
 HERBS["inventory"] = [{"proto": "apple", "fields": {}}, quest("herbs", quest("secret_gather", {"proto": "herb", "fields": {}}, kind="item")),
                       quest("secret_keepsake", {"proto": "keepsake", "fields": {}}, kind="item_drop")]
@@ -826,6 +850,19 @@ def main():
         PEOPLE[-1]["inventory"][0]["inventory"] = [talks("", "secret_dyer")]
         PEOPLE[-1]["inventory"][0]["inventory"][0]["fields"]["event"]["trade"] = "secret_dyer"
         HERBS["inventory"] += [{"proto": "black_pot", "fields": {}}, {"proto": "cape", "fields": {}}]
+    choosing = "choices" in sys.argv[2:]
+    if choosing:
+        TALKS["barber"] = CREATURE | PERSON | {"name": "barber", "image": "barber.111", "is_animated": False}
+        TRADES.update(BARBER)
+        DIALOGUES["secret_barber"] = {"openings": [{"if": [{"check": "can_choose_look"}], "talk": "all"}, {"talk": "others"}], "topics": [
+            topic("all", "hello", {"do": "open_trade"}, {"choose": [
+                {"if": [{"check": "has_chosen_look"}], "steps": [{"say": "Back again?"}]}, {"steps": [{"say": "The first is free."}]}]}),
+            topic("all", "same", {"say": "You look like that already."}, said_when="not_needed"),
+            topic("others", "hello", {"say": "I do not know how to cut your hair."}),
+        ]}
+        PEOPLE.append(spawn(40, 1649, ("barber", {}), tries_per_second=5.0))
+        PEOPLE[-1]["inventory"][0]["inventory"] = [talks("", "secret_barber")]
+        PEOPLE[-1]["inventory"][0]["inventory"][0]["fields"]["event"]["trade"] = "secret_barber"
     alive = "creatures" in sys.argv[2:]
     if alive:
         DEFINITIONS["spawn_point"] = {"layer": "sys", "kind": "spawn_point", "is_hidden_from_players": True, **FIXED}
@@ -879,6 +916,7 @@ def main():
         | ({name: {"schema": f"schema/{name}.jsonc"} for name in ("material", "treasure_list")} if lying else {})
         | ({"level_table": {"schema": "schema/level_table.jsonc"}} if fighting else {})
         | ({"item_looks": {"schema": "schema/item_looks.jsonc"}} if looking else {})
+        | ({"look_choices": {"schema": "schema/look_choices.jsonc"}} if choosing else {})
         | ({name: {"schema": f"schema/{name}.jsonc"} for name in ("quest", "dialogue", "trade")} if talking else {})
         | ({"trigger": {"schema": "schema/trigger.jsonc"}} if starting else {})
         | ({name: {"schema": f"schema/{name}.jsonc"} for name in ("calendar", "climate", "weather_area")} if raining else {}),
@@ -967,6 +1005,10 @@ def main():
             write(root / "profile/schema/item_looks.jsonc", {"format": "tilewright.schema/1", "fields": shape(ITEM_LOOKS)["fields"]})
             write(root / "defs/item_looks/item_looks.jsonc", {
                 "format": "tilewright.def/1", "type": "item_looks", "id": "item_looks", "fields": ITEM_LOOKS})
+        if choosing:
+            write(root / "profile/schema/look_choices.jsonc", {"format": "tilewright.schema/1", "fields": shape_of(LOOK_CHOICES | {"peoples": LOOK_CHOICES["peoples"][:1]})["fields"]})
+            write(root / "defs/look_choices/look_choices.jsonc", {
+                "format": "tilewright.def/1", "type": "look_choices", "id": "look_choices", "fields": LOOK_CHOICES})
         fields["count"] = integer
         fields["key"] = fields["starting_items"] = text
         fields["is_unpaid"] = boolean

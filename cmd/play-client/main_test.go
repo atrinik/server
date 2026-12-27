@@ -59,7 +59,7 @@ func TestLogInCutTheLineAndComeBack(t *testing.T) {
 	for _, name := range []string{"someone", "slow", "watcher", "walker"} {
 		err := store.Add(t.Context(), name, "a long password")
 		account, wrong := store.Authenticate(t.Context(), name, "a long password")
-		_, missing := store.MakeCharacter(t.Context(), account, "The "+name, "human_male")
+		_, missing := store.MakeCharacter(t.Context(), account, "The "+name, "human_male", nil)
 		if err := errors.Join(err, wrong, missing); err != nil {
 			t.Fatal(err)
 		}
@@ -625,7 +625,7 @@ func (one *console) number(line, name string) string {
 }
 
 // twoPlayers are Mira and Theo, in one place of a world.
-func twoPlayers(t *testing.T, pack string) (mira, theo *console, leave func()) {
+func twoPlayers(t *testing.T, pack, choices string) (mira, theo *console, leave func()) {
 	t.Helper()
 	var log bytes.Buffer
 	address, store, stop := serveOnce(t, t.TempDir(), pack, &log)
@@ -641,7 +641,7 @@ func twoPlayers(t *testing.T, pack string) (mira, theo *console, leave func()) {
 		}()
 		both = append(both, one)
 		one.say("a long password")
-		one.say("make 2 " + strings.ToUpper(name[:1]) + name[1:])
+		one.say("make 2 " + strings.ToUpper(name[:1]) + name[1:] + choices)
 		one.say("enter 1")
 	}
 	return both[0], both[1], func() {
@@ -659,7 +659,7 @@ func twoPlayers(t *testing.T, pack string) (mira, theo *console, leave func()) {
 // Two players see what the other one wears, and who puts something off.
 func TestTwoSeeEachOther(t *testing.T) {
 	t.Parallel()
-	mira, theo, leave := twoPlayers(t, "looks")
+	mira, theo, leave := twoPlayers(t, "looks", "")
 	defer leave()
 	const wears, bare = "Mira\n    head: helmet #8a94a0\n", "Mira\n"
 	theo.until("seen", wears, "")
@@ -684,7 +684,7 @@ func TestTwoSeeEachOther(t *testing.T) {
 // and the old one after it was washed.
 func TestDyeing(t *testing.T) {
 	t.Parallel()
-	mira, theo, leave := twoPlayers(t, "dyes")
+	mira, theo, leave := twoPlayers(t, "dyes", "")
 	defer leave()
 	mira.until("people", "dyer", "")
 	mira.say("go 36 1649")
@@ -704,6 +704,36 @@ func TestDyeing(t *testing.T) {
 	mira.say("buy " + wash + " 1 " + cape)
 	theo.until("seen", "cloak: cape #7a1f1c", "")
 	mira.until("items", "cape", "dyed")
+}
+
+// A character is made with red hair, somebody else sees it, and it has another
+// colour after the barber.
+func TestChoosingALook(t *testing.T) {
+	t.Parallel()
+	mira, theo, leave := twoPlayers(t, "choices", " 3=7 90=#00ff00")
+	defer leave()
+	theo.until("seen", "Mira\n    chosen 3=7 90=#00ff00\n", "")
+	mira.until("seen", "Theo\n    chosen 3=7 90=#00ff00\n", "")
+	mira.until("people", "barber", "")
+	mira.say("go 39 1649")
+	mira.say("talk " + mira.number("people", "barber"))
+	mira.until("offers", "service: change (3=7|1|2 1=1|2 2=1|2|3 90=0|1|#RRGGBB)", "service: first")
+	mira.until("buy "+mira.number("offers", "service: change")+" 3=1", "TOO_LITTLE_MONEY", "")
+	mira.until("sell 1 3=1", errItemUsage.Error(), "Done")
+	theo.until("seen", "Mira\n    chosen 3=7 90=#00ff00\n", "")
+}
+
+// Whoever has not chosen anything pays nothing for the first time.
+func TestTheFirstLookIsFree(t *testing.T) {
+	t.Parallel()
+	mira, theo, leave := twoPlayers(t, "choices", "")
+	defer leave()
+	mira.until("people", "barber", "")
+	mira.say("go 39 1649")
+	mira.say("talk " + mira.number("people", "barber"))
+	mira.say("buy " + mira.number("offers", "service: first") + " 2=3 1=2")
+	theo.until("seen", "Mira\n    chosen 1=2 2=3\n", "")
+	mira.until("offers", "service: change", "service: first")
 }
 
 // A talk, a quest and the journal, also after the server has started again.
@@ -849,7 +879,7 @@ func TestShootAndCast(t *testing.T) {
 // The client works out date and weather by itself, for each area that it knows.
 func TestWeather(t *testing.T) {
 	t.Parallel()
-	mira, theo, leave := twoPlayers(t, "weather")
+	mira, theo, leave := twoPlayers(t, "weather", "")
 	defer leave()
 	mira.until("weather", " on day 5 of ", "")
 	mira.until("weather", "village (here): ", "")
