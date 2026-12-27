@@ -312,7 +312,7 @@ The goal stays that of 0006. Row E3 and E4 measure it with 500 players in a snow
 
 ## Trying it out
 
-The operator can start a server at any moment of the calendar, with `-date`, and with any weather, with `-weather=AREA,RAIN,SNOW,FOG`. Both are for trying out and say so in the log. Only what the operator starts can have them, no player. The command-line client shows
+The operator can start a server at any moment of the calendar, with `-date`, and with any weather, with `-weather=AREA,RAIN,SNOW,FOG` or `-weather=AREA,RAIN,SNOW,FOG,DEPTH`, where the last is how deep snow lies at the beginning. Both are for trying out and say so in the log. Only what the operator starts can have them, no player. The command-line client shows
 date, weather and cold with `weather`.
 
 ## As built

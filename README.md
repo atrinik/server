@@ -112,7 +112,7 @@ In the world it says where you are, and fetches the pieces of the world around y
 - `foes` to see whom you could fight, `fight` to go for the nearest until one of you is dead, or `attack 12` and
   `target 0` to do it by hand. `self` says how you are, and `rest` sits down and waits until you are well.
   `sit` and `stand` do only that;
-- `weather` to see date and hour, and for each area around how warm it is, what falls, and how much snow and water lie there;
+- `weather` to see date and hour, and for each area around how warm it is, what falls, and how much snow and water lie there. `self` says how cold you are;
 - `seen` to see what the people in sight wear, who is weak or poisoned, and who sits;
 - `people` to see who can be talked to, `talk 12` to begin, `answer 1` to give an answer, `bye` to end it, and `journal` for
   your quests;
@@ -379,15 +379,24 @@ as much as its cheapest offer, or as what somebody pays for it if every offer ne
 - **A world with a calendar** has days, months and seasons of its own, and weather in the areas that its zones name. A world without one, such as the real
   one for now, has neither, and its creatures ignore their hours. The [design](decisions/0010-weather.md) has the rules and the numbers, and
   [`internal/weather`](internal/weather) works them out.
-- **Rain, snow, fog and wind** come and go, snow piles up and melts, and puddles dry. They change nothing for players yet.
+- **Rain, snow, fog and wind** come and go, snow piles up and melts, and puddles dry. What they do
+  beyond looks is up to the climates of the world, each with four switches. In the real world all are off for now:
+  - `snow_slows`: whoever walks through deep snow is slower, creatures as well, but not on paths, and hardly on roads.
+  - `limits_sight`: in thick fog and storms nobody sees far. The server does not tell what is hidden, and creatures do not notice who is.
+  - `chills`: a character gets cold by a number from 0 to 100, less so in warm clothes. From 50 on nothing recovers, and from 80 on it is slow. It never does harm. Houses and fires warm.
+  - `changes_harm`: fire does less in the rain and snow, lightning more in the rain and frost more in the snow. Rain puts out torches.
+
+  Nothing of this counts under a roof or in an area that is marked as gentle.
 - **Players are told** only of areas in the pieces that they know, and of rain and snow two minutes before. A page works out the rest itself, by the same rule as the server.
 - **Nothing about it is saved but a secret** of 32 bytes in `weather/secret` in the state directory. The clock, the world and that secret always give the same weather, so it goes on after a restart as if there had been none.
   Whoever knows the secret knows all weather to come. Without the file the server makes a new one, and the weather is another one from then on; a backup does not have it.
 - **Creatures with hours**, such as those that only come at night, appear only then. Later they leave as soon as no player sees them, but not in a fight or a talk.
 - **`-date=3-12-28,19:30`** starts the calendar at another moment, and **`-weather=brynknot,0,60,0`** gives an area rain, snow and fog of these strengths, from 0 to 100, for good. It begins during the first minute.
+  A fifth number is how deep snow lies at the beginning, as in `-weather=brynknot,0,60,0,90`.
   Repeat it for more areas. Both are only for trying out, and the log says when they are set. An area that follows another one's weather must be named itself.
 
 To see it without the real world, start the server with `internal/world/testdata/weather.twpack` and `-weather=village,0,80,0`, and type `weather` in the client.
+For what weather does, take `winter.twpack` with `-start=overworld,0,200,1640` and `-weather=mountains,0,60,80,90`. `self` says how cold you are, and a fire burns at `go 205 1641`.
 
 ### Does it keep pace?
 
@@ -404,6 +413,7 @@ go run ./cmd/play-load -pack world.twpack -crowd -dress
 go run ./cmd/play-load -pack world.twpack -crowd -dyes
 go run ./cmd/play-load -pack world.twpack -crowd -gear -rests
 go run ./cmd/play-load -pack world.twpack -weather
+go run ./cmd/play-load -pack world.twpack -snow
 ```
 
 The first runs a server on this computer with 500 simulated players, who connect like browsers
@@ -411,7 +421,7 @@ and walk for a minute. It prints how long the ticks and the saves took, what eac
 memory was in use, and how many connections were lost. With `-crowd` all of them walk on a single
 spot, where everybody sees everybody. With `-items` everybody also takes or drops something twice a second, and with `-fights` everybody
 stands where creatures appear around the start, and attacks the nearest one. With `-talks` one in five stands beside somebody and talks without a pause, while the others walk. `-trades` does the same with traders, where they also buy and sell. With `-shots` everybody stands where creatures appear, and half of them shoot with bows and half cast magic bullet. With `-gear` everybody wears something everywhere and sees
-what the others wear, with `-dress` everybody also puts something on or takes it off twice a second, and with `-dyes` everybody dyes something instead. All need a world that says what items look like. With `-rests` everybody stands still, and sits down or stands up twice a second. With `-weather` everybody is told of the weather, and a thunderstorm with fog is everywhere; that needs a world with a calendar. `-start` names another tile where everybody begins, such as `overworld,0,-114,1843` at a lake with triggers around it. `-players`, `-time` and `-cpuprofile` change or explain the
+what the others wear, with `-dress` everybody also puts something on or takes it off twice a second, and with `-dyes` everybody dyes something instead. All need a world that says what items look like. With `-rests` everybody stands still, and sits down or stands up twice a second. With `-weather` everybody is told of the weather, and a thunderstorm with fog is everywhere; that needs a world with a calendar. `-snow` is the same with a snow storm and deep snow. `-start` names another tile where everybody begins, such as `overworld,0,-114,1843` at a lake with triggers around it. `-players`, `-time` and `-cpuprofile` change or explain the
 result, and `-state` names a folder on the disk that should be measured. Nothing else heavy should run meanwhile.
 
 A measurement that would show nothing goes on for up to a minute longer, for example until creatures that have been shot are back. If there

@@ -30,6 +30,8 @@ type knownArea struct {
 	ground  weather.Ground
 	stepped weather.Moment
 	lines   map[playv1alpha1.WeatherLine_Kind][]weather.Point
+	// does says what the weather does there, beyond looks.
+	does string
 }
 
 // hearWeather takes in a message about the time and the weather.
@@ -81,6 +83,12 @@ func (client *client) hearArea(told *playv1alpha1.AreaWeather) {
 		ground := start.GetGround()
 		area = &knownArea{warmer: int64(start.GetWarmer()), ground: weather.Ground{Snow: int64(ground.GetSnow()), Wet: int64(ground.GetWet())},
 			stepped: client.zero + weather.Moment(ground.GetTick()), lines: make(map[playv1alpha1.WeatherLine_Kind][]weather.Point)}
+		if start.GetSnowSlows() {
+			area.does += " Deep snow slows."
+		}
+		if start.GetLimitsSight() {
+			area.does += " Fog hides."
+		}
 		client.known[told.GetArea()] = area
 	}
 	if area == nil {
@@ -143,8 +151,8 @@ func (client *client) handleWeather(words []string) (bool, error) {
 		if name == here {
 			note = " (here)"
 		}
-		fmt.Fprintf(client.output, "%s%s: %d degrees, %s. Snow %.1f%%, wet %.1f%%.\n", name, note, client.calendar.Temperature(now)+area.warmer, strings.Join(falls, ", "),
-			float64(area.ground.Snow)/1000, float64(area.ground.Wet)/1000)
+		fmt.Fprintf(client.output, "%s%s: %d degrees, %s. Snow %.1f%%, wet %.1f%%.%s\n", name, note, client.calendar.Temperature(now)+area.warmer, strings.Join(falls, ", "),
+			float64(area.ground.Snow)/1000, float64(area.ground.Wet)/1000, area.does)
 	}
 	return true, nil
 }

@@ -230,7 +230,7 @@ func serveFrom(t *testing.T, state, pack string, beginning *twpiece.Tile, log io
 	var sky *weather.Sky
 	if calendar := town.Calendar(town.Start().Plane); calendar != nil {
 		// It snows in the village.
-		sky, err = weather.New(town.WeatherAreas(), weather.Secret{}, calendar.When(weather.Date{Year: 3, Month: 1, Day: 5, Hour: 12}), []weather.Forced{{Area: "village", Strengths: [weather.Wind]uint8{0, 100, 0}}})
+		sky, err = weather.New(town.WeatherAreas(), weather.Secret{}, calendar.When(weather.Date{Year: 3, Month: 1, Day: 5, Hour: 12}), []weather.Forced{{Area: "village", Strengths: [weather.Wind]uint8{0, 100, 0}}, {Area: "mountains", Strengths: [weather.Wind]uint8{0, 60, 80}, Depth: 90}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -851,4 +851,31 @@ func TestWeather(t *testing.T) {
 		t.Error(told)
 	}
 	theo.until("weather", "\nwood: ", "")
+}
+
+// Somebody walks into the snow, gets cold, and warms up by a fire.
+func TestCold(t *testing.T) {
+	t.Parallel()
+	state, log := t.TempDir(), &bytes.Buffer{}
+	address, store, stop := serveFrom(t, state, "winter", &twpiece.Tile{Plane: "overworld", X: 209, Y: 1642}, log)
+	defer stop()
+	if err := store.Add(t.Context(), "mira", "a long password"); err != nil {
+		t.Fatal(err)
+	}
+	reader, input := io.Pipe()
+	mira := &console{t, input, &heard{}, make(chan error, 1)}
+	go func() {
+		mira.finished <- run([]string{"-server", "ws://" + address + playserver.Path, "-name", "mira"}, reader, mira.output, mira.output)
+	}()
+	mira.say("a long password")
+	mira.say("make 2 Mira")
+	mira.say("enter 1")
+	mira.until("weather", "Deep snow slows. Fog hides.", "")
+	mira.until("self", "You are 1 cold of 100, and it goes to 100.", "")
+	mira.say("go 206 1642")
+	mira.until("self", "Health", "cold of 100")
+	mira.say("quit")
+	if err := <-mira.finished; err != nil {
+		t.Fatal(err)
+	}
 }

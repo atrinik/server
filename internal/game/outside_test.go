@@ -605,3 +605,23 @@ func TestSwitches(t *testing.T) {
 		t.Error("a world without weather has effects")
 	}
 }
+
+// Whoever has an older page gets cold and slow as well, and is not told of a number that
+// the page does not know.
+func TestOlderPagesInTheCold(t *testing.T) {
+	t.Parallel()
+	game := newWinter(t, &weather.Here{Snow: 60, Fog: 100, Depth: 99_000, Degrees: -20})
+	player := &speaker{warrior: &warrior{carrier: &carrier{T: t, game: game, id: 1}}}
+	player.enter(at(archer(), mountain), Entry{})
+	for range 20 * ticksPerSecond {
+		player.tick()
+		for _, update := range player.updates {
+			if update.Own != nil && update.Own.Cold != nil {
+				t.Fatal("an older page is told of the cold")
+			}
+		}
+	}
+	if me := player.me(); me.outside.cold == 0 || me.slowness() != 5 {
+		t.Error("nothing happens to somebody with an older page")
+	}
+}
