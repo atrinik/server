@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atrinik/server/internal/weather"
 	"github.com/seraphinastudios/tilewright-world/go/twpiece"
 )
 
@@ -158,6 +159,28 @@ func TestStartTile(t *testing.T) {
 	for _, text := range []string{",0,1,2", "overworld", "overworld,0,1", "overworld,0,1,2,3", "overworld,0,x,2", "overworld,0,1,9999999999", "overworld,0, 1,2", ",,,"} {
 		if tile, err := (WorldConfig{Start: text}).StartTile(); err == nil {
 			t.Errorf("%q: %v", text, tile)
+		}
+	}
+}
+
+func TestDateAndWeather(t *testing.T) {
+	for text, want := range map[string]*weather.Date{"": nil, "2-12-24": {Year: 2, Month: 12, Day: 24}, "13-1-1,06:05": {Year: 13, Month: 1, Day: 1, Hour: 6, Minute: 5}} {
+		if date, err := (WorldConfig{Date: text}).StartDate(); err != nil || !reflect.DeepEqual(date, want) {
+			t.Error(text, date, err)
+		}
+	}
+	for _, text := range []string{"0-1-1", "1-0-1", "1-1-29", "1-1", "1-1-1,24:00", "1-1-1,1", "tomorrow", " 1-1-1"} {
+		if date, err := (WorldConfig{Date: text}).StartDate(); err == nil {
+			t.Error(text, date)
+		}
+	}
+	forced, err := (WorldConfig{Weather: []string{"brynknot,0,60,100", "asteria,1,0,0"}}).ForcedWeather()
+	if err != nil || !reflect.DeepEqual(forced, []weather.Forced{{Area: "brynknot", Strengths: [weather.Wind]uint8{0, 60, 100}}, {Area: "asteria", Strengths: [weather.Wind]uint8{1, 0, 0}}}) {
+		t.Error(forced, err)
+	}
+	for _, text := range []string{"", "brynknot", "brynknot,1,2", "brynknot,1,2,101", "brynknot,1,2,-3", "brynknot,1,2,3,4", ",1,2,3"} {
+		if forced, err := (WorldConfig{Weather: []string{text}}).ForcedWeather(); err == nil {
+			t.Error(text, forced)
 		}
 	}
 }

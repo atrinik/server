@@ -22,6 +22,7 @@ import (
 	"github.com/atrinik/server/internal/observability"
 	"github.com/atrinik/server/internal/playserver"
 	"github.com/atrinik/server/internal/saving"
+	"github.com/atrinik/server/internal/weather"
 	"github.com/atrinik/server/internal/world"
 	"github.com/quic-go/quic-go"
 	"github.com/quic-go/quic-go/http3"
@@ -226,7 +227,15 @@ func serveFrom(t *testing.T, state, pack string, beginning *twpiece.Tile, log io
 	saver := saving.New(saving.Options{Store: store, Reported: func(saving.Report) {}, Working: func(bool) {}})
 	saves, stopSaves := context.WithCancel(context.Background())
 	loop, stopLoop := context.WithCancel(context.Background())
-	running := game.New(game.Options{World: town, Save: saver.Take})
+	var sky *weather.Sky
+	if calendar := town.Calendar(town.Start().Plane); calendar != nil {
+		// It snows in the village.
+		sky, err = weather.New(town.WeatherAreas(), weather.Secret{}, calendar.When(weather.Date{Year: 3, Month: 1, Day: 5, Hour: 12}), []weather.Forced{{Area: "village", Strengths: [weather.Wind]uint8{0, 100, 0}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	running := game.New(game.Options{World: town, Sky: sky, Save: saver.Take})
 	server := playserver.New(playserver.Options{
 		Accounts: store, Saver: saver, World: town, Game: running, Logger: logger, Metrics: observability.DefaultRegistry(), Origins: []string{"http://" + address},
 		Limits: playserver.Limits{
@@ -828,4 +837,18 @@ func TestShootAndCast(t *testing.T) {
 	if after := try("enter 1\nself\nspells\n"); !strings.Contains(after, "slot 2: the spell magic dart") {
 		t.Fatal(after)
 	}
+}
+
+// The client works out date and weather by itself, for each area that it knows.
+func TestWeather(t *testing.T) {
+	t.Parallel()
+	mira, theo, leave := twoPlayers(t, "weather")
+	defer leave()
+	mira.until("weather", " on day 5 of ", "")
+	mira.until("weather", "village (here): ", "")
+	told := mira.until("weather", "snow ", "")
+	if strings.Contains(told, "secret_vault") || strings.Contains(told, "mountains") {
+		t.Error(told)
+	}
+	theo.until("weather", "\nwood: ", "")
 }
