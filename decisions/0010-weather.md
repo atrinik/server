@@ -17,6 +17,7 @@ the same as those who were there. For that the world gets a calendar with season
 | Cold | Makes tired and is never deadly |
 | Foresee it | One sees it coming a minute or two before, and people can be asked about the next hours |
 | Change it | Rare scrolls, from chests, strong creatures and quests. About 10 minutes, once an hour for each area, never in towns, and everybody there is told who did it |
+| Light snow | Thin first, then white: it lies as a thin layer, and closes to white where it is deep enough to slow people down. So one sees where walking gets slower |
 | Footprints | Only looks. Pages draw them for whom they see. Nobody can be followed by them |
 
 ## Most of it is worked out, not kept
@@ -46,8 +47,8 @@ What Classic does is written down in the web client's `docs/wire/sky.md`. From t
   sets the computer's clock back while the server is off sets the game back as well.
 - **The moon** takes a month, is new on the first day and full on the 15th, as in Classic. It only matters for the light.
 - **The seasons** are winter in months 12, 1 and 2, then spring, summer and autumn. The sun stands lowest in months 12 and 1, as in Classic, but always rises at 6 and sets at 18.
-- **Names of months and seasons** are texts of the content. The content already speaks of a "Season of the Blizzard", when a cave in Morliana is said to open. That becomes winter. The other names are new,
-  and the owner sees them first.
+- **Names of months and seasons** are texts of the content. The content already speaks of a "Season of the Blizzard", when a cave in Morliana is said to open. That becomes winter. The owner has chosen the others: Season of the Blossom, of the Sun and of the Falling Leaves. The months
+  are Deepfrost, Icebreak, Seedtime, Blossom, Greenleaf, Highsun, Haymonth, Goldfield, Applefall, Redleaf, Mistfall and Longnight.
 - **Night hides nobody** under the open sky, as in Classic. It changes the light.
 - **The hours of creatures begin to count** in a world whose content names a calendar. There are 107 entries for creatures with hours, such as those that appear only between 19 and 7. Until now the server ignores
   them. When its hours are over, a creature stays as long as it fights, talks or trades with somebody, and leaves once no player sees it.
@@ -117,26 +118,35 @@ nothing has to be sent while it snows or melts. The steps are applied in this or
 | --- | --- | --- |
 | Snow falls with strength *s* | snow + 4 × *s* | Heavy snow is at its deepest after 24 minutes, light snow of strength 30 reaches a quarter after 18 |
 | Rain falls with strength *s* | wet + 8 × *s*, snow - 4 × *s* | The ground is wettest after 10 minutes of heavy rain |
-| Neither falls | wet - 250, above 15 °C - 500, at 0 °C and below - 50 | Puddles dry in about half an hour. Ice stays longer |
-| No snow falls, at *t* degrees above 0 | snow - 40 × *t*, and half of what has melted is added to wet | At 5 °C the deepest snow is gone after 35 minutes |
-| Neither falls, snow below 10,000 | instead of 40 × *t*, or at 0 °C and below, at least snow - 200 | Thin snow is gone after 4 minutes. Above 0 °C half of it becomes wet, otherwise the wind has taken it |
-| Snow above 12,000 | snow - 1 - a thousandth of what is above | It settles. What is above is half as much after an hour |
+| Neither falls, and no snow is melting | wet - 250, above 15 °C - 500, at 0 °C and below - 50 | Puddles dry in about half an hour. Ice stays longer |
+| No snow falls, at *t* degrees above 0 | snow - 40 × *t*, and half of what has melted is added to wet. So a thaw leaves puddles | At 5 °C the deepest snow is gone after 35 minutes |
+| Snow above 12,000 | snow - 1 - a thousandth of what is above | It settles to a thin layer, which stays in frost. What is above is half as much after an hour |
 
-**Snow never rests half covered.** From 10,000 on the ground is closed. In between it is a restless net of black and white in which people are hard to see. That is why thin snow goes away, thick snow stays closed, and nothing melts
-while snow falls. In three years worked out for each climate the ground was between 15 and 90 % closed for at most 4 % of a season, and never for much longer than 10 minutes.
+**How deep snow looks.** Thin snow may stay as long as it likes, because it grows from the walls, trees and stones, and looks right at every depth. Where walking gets slower, the ground is closed.
 
-A year by these numbers, worked out with a small script. Ground counts as closed from a depth of 9,000, and puddles from a wetness of 30,000:
+| Depth | What one sees |
+| --- | --- |
+| up to 3,000 | From bare ground to the thin layer |
+| up to 20,000 | The thin layer, a little more with depth |
+| up to 30,000 | It closes, from the walls towards the middle of the way |
+| from 30,000 | Closed white, and slower. At 60,000 and 85,000 thicker by its tone, with deeper prints |
 
-| | Rain or snow falls | Ground closed | 30 % deep or more | 60 % | 85 % | Puddles |
-| --- | --- | --- | --- | --- | --- | --- |
-| mild, winter | 21 % | 54 % | 23 % | 6 % | 2 % | 15 % |
-| mild, spring | 21 % | 2 % | 1 % | 0 % | 0 % | 29 % |
-| mild, summer | 19 % | 0 % | 0 % | 0 % | 0 % | 18 % |
-| mild, autumn | 21 % | 2 % | 1 % | 0 % | 0 % | 25 % |
-| foothills, winter | 19 % | 93 % | 67 % | 22 % | 5 % | 0 % |
-| foothills, summer | 22 % | 0 % | 0 % | 0 % | 0 % | 32 % |
-| cold, winter | 33 % | 99 % | 93 % | 58 % | 19 % | 0 % |
-| cold, summer | 33 % | 100 % | 94 % | 59 % | 19 % | 0 % |
+On `hard` ground snow counts with half its depth, so a road slows only from 60,000. It closes at 30,000 like the rest, but is drawn as trodden grey.
+
+A year by these numbers, worked out with a small script. Bare is less than 3,000, and puddles count from a wetness of 30,000:
+
+| | Rain or snow falls | Bare | Thin or closing | Closed, slower | from 60 % | from 85 % | Puddles |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| mild, winter | 21 % | 37 % | 39 % | 24 % | 6 % | 2 % | 26 % |
+| mild, spring | 21 % | 98 % | 2 % | 1 % | 0 % | 0 % | 30 % |
+| mild, summer | 19 % | 100 % | 0 % | 0 % | 0 % | 0 % | 18 % |
+| mild, autumn | 21 % | 97 % | 2 % | 1 % | 0 % | 0 % | 25 % |
+| foothills, winter | 19 % | 7 % | 26 % | 67 % | 22 % | 5 % | 0 % |
+| foothills, spring | 20 % | 46 % | 19 % | 35 % | 13 % | 2 % | 17 % |
+| foothills, summer | 22 % | 100 % | 0 % | 0 % | 0 % | 0 % | 32 % |
+| foothills, autumn | 20 % | 40 % | 27 % | 33 % | 7 % | 2 % | 16 % |
+| cold, winter | 33 % | 1 % | 6 % | 93 % | 58 % | 19 % | 0 % |
+| cold, summer | 33 % | 0 % | 6 % | 94 % | 59 % | 19 % | 0 % |
 
 Without the settling, Brynknot would lie under the deepest snow for most of the winter, and everybody would be a quarter slower for days. The numbers are a beginning. Row E3 prints this table for the real world, and the owner sees it.
 
@@ -244,7 +254,7 @@ snow, a storm, fog. The first is a fisherman in Brynknot. The owner sees the tex
 Three scrolls: of rain, of snow and of a clear sky. They are read like others, and are in lists of their own that no trader may use, checked like the special dyes.
 
 - It takes the usual 2 minutes to come, stays 10 and fades. The ordinary weather is left out meanwhile. When the call is over, the page is told what the ordinary weather is by then. A spell that is under way comes in within a minute.
-- **Snow in summer** is possible: nothing melts while it falls, so after 10 minutes it lies a quarter deep. At 19 °C it is gone after 3 minutes.
+- **Snow in summer** is possible: nothing melts while it falls, so after 10 minutes it lies about 30 % deep, and just begins to slow. At 19 °C it is gone after 3 minutes.
 - The climate `dry`, places under a roof, towns and gentle areas refuse all three.
 - **Once an hour** for each area, and by one character once an hour anywhere. Whoever tries earlier is refused and keeps the scroll. The refusal says how long it still takes.
 - **Everybody in the area is told**: "Mira has called the snow." The strength is 60, never a storm, so nobody can trap others in a blizzard.
@@ -256,8 +266,8 @@ Three scrolls: of rain, of snow and of a clear sky. They are read like others, a
 
 | Message | What it says |
 | --- | --- |
-| `Calendar`, on entering a plane | How many ticks a day has and the tick of the last midnight, day, month and year, the names of month and season, the temperature of the months, a fixed hour or month if there is one, the colours of the sky if they are special |
-| `Weather`, for areas | For each area: its name as in the pieces, how much warmer or colder it is, the points of its four lines, and snow and wetness with the tick that they belong to. Later only new points. With `from`, a tick, the new points of a line replace all of that line from there on, which is needed when somebody calls weather |
+| `Calendar`, on entering a plane | How many ticks a day has and the tick of the last midnight, day, month and year, the names of month and season, the temperature of the months, a fixed hour or month if there is one. The colours of a strange sky follow with row E5, when they are known |
+| `Weather`, for areas | For each area: its name as in the pieces, how much warmer or colder it is, whether its weather also holds under roofs, whether snow slows and fog shortens sight there, the points of its four lines, and snow and wetness with the tick that they belong to. Later only new points, which follow the known ones, so that nothing changes about ticks that have passed. When somebody calls the weather, the area is told anew as a whole |
 | `Lightning` | Tick and area of a flash, and its tile if the page knows the piece |
 | `WeatherCalled` | Who has called what |
 | `Own` | Two new fields: how cold, and the goal that it moves to |
@@ -269,7 +279,7 @@ Ticks begin at 0 with each start of the server. The last midnight and the beginn
 
 - Only areas in pieces that it has been told of. The area of a tile comes from its zone in the piece, so nothing is said about tiles that the page does not know. An area that exists only in a hidden room is told with that room.
 - A change is told **2 minutes before it begins**. Not how long a spell lasts, nor the next one. A page that is changed learns nothing that others cannot see.
-- Whoever comes later gets for each line the last point before now and those after it, and snow and wetness as they are. It takes about 100 bytes for each area.
+- Whoever comes later gets for each line the same points as everybody else, from the last one before now on, and snow and wetness as they are. It takes about 100 bytes for each area.
 
 **Older pages** see no weather. Everything else works for them: speed is told as always, and whoever is out of sight in fog is not told. They do not learn why. **Older servers** send no calendar, and the page stays at noon as today.
 **An older world** has no areas, and then the server has neither weather nor effects. So the effects cannot come before the content that says where they belong.
@@ -281,7 +291,7 @@ messages by the rule above. Nothing is told for each tile but its area and its k
 
 - **At most 8 areas in one view.** The content's check counts them.
 - **Drifts, the shape of puddles, snow on roofs and trees, and shelter under trees** are made by the renderer, from the place in the world. Puddles come later and dry later than the wetness, by a fixed rule.
-- **Closed** is snow / 10,000, at most 1. What is deeper only looks thicker.
+- **How deep snow looks** follows the table above. The ground closes at exactly the depth where walking gets slower, except on `hard` ground.
 - **The steps at 30, 60 and 85 %** where snow slows are seen in its tone and in the depth of the prints. Whoever changes the steps tells the renderer's side.
 - **The page has a table of its own** for how each ground looks when white or wet, by its picture. A check in the content compares it with `weather_ground`, so that nothing looks white that holds no snow.
 - **People, creatures and things to pick up** stay free of snow, so that they are always found.
