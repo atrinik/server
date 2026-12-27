@@ -123,6 +123,9 @@ func (client *client) handleTrade(words []string) (bool, error) {
 		return false, nil
 	}
 	words, choices, err := cutChoices(words)
+	if err == nil && len(choices) > 0 && words[0] != "buy" {
+		err = errItemUsage
+	}
 	if err != nil {
 		return true, err
 	}

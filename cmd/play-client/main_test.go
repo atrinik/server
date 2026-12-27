@@ -719,6 +719,7 @@ func TestChoosingALook(t *testing.T) {
 	mira.say("talk " + mira.number("people", "barber"))
 	mira.until("offers", "service: change (3=7|1|2 1=1|2 2=1|2|3 90=0|1|#RRGGBB)", "service: first")
 	mira.until("buy "+mira.number("offers", "service: change")+" 3=1", "TOO_LITTLE_MONEY", "")
+	mira.until("sell 1 3=1", errItemUsage.Error(), "Done")
 	theo.until("seen", "Mira\n    chosen 3=7 90=#00ff00\n", "")
 }
 

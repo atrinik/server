@@ -12,6 +12,7 @@ import (
 	"github.com/atrinik/server/internal/looks"
 	"github.com/atrinik/server/internal/session"
 	"github.com/atrinik/server/internal/world"
+	"github.com/seraphinastudios/tilewright-world/go/twpiece"
 )
 
 var loadChoices = sync.OnceValues(func() (*world.World, error) {
@@ -154,6 +155,41 @@ func TestOldChoicesStay(t *testing.T) {
 	}
 }
 
+// A character with a look goes on with a page that knows nothing of it.
+func TestOlderPageTakesOver(t *testing.T) {
+	t.Parallel()
+	game, kept, _ := newBarber(t)
+	one := client(t, game, 1, "human_male", 100, looks.Choices{{Option: 3, Value: 7}})
+	arrives := func() *items.Figure {
+		t.Helper()
+		for _, update := range one.updates {
+			if update.Arrived != nil {
+				return update.Sight.Own.Figure
+			}
+		}
+		t.Fatal("the own look is not told")
+		return nil
+	}
+	if !slices.Equal(arrives().Choices, []uint32{3, 7}) {
+		t.Fatal(arrives().Choices)
+	}
+	state := kept.states[1]
+	one.enter(&state, Entry{People: one.me().body.people})
+	if figure := arrives(); figure.Choices != nil || figure.People != 0 || len(one.chosen()) != 1 {
+		t.Fatalf("%+v", figure)
+	}
+	// Another look is nothing new for this page.
+	game.changeLook(one.me(), looks.Choices{{Option: 3, Value: 1}})
+	for range 2 * figureTicks {
+		one.tick()
+		for _, update := range one.updates {
+			if told := update.Sight.sees(); len(told) != 0 {
+				t.Fatalf("%+v", told[0])
+			}
+		}
+	}
+}
+
 func TestWhoCannotChoose(t *testing.T) {
 	t.Parallel()
 	game, _, _ := newBarber(t)
@@ -198,8 +234,13 @@ func TestRescuedLook(t *testing.T) {
 // has died, and with what it gets at the beginning.
 func TestNewCharactersAreAlike(t *testing.T) {
 	t.Parallel()
-	game, kept, _ := newBarber(t)
-	places := game.options.World
+	// They begin elsewhere than at the usual safe place.
+	places, err := world.LoadFrom(t.Context(), "../world/testdata/choices.twpack", &twpiece.Tile{Plane: "overworld", X: 38, Y: 1650})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := &kept{states: make(map[session.Character]saved.State)}
+	game := New(Options{World: places, Seed: [2]uint64{1, 2}, Save: kept.take})
 	look := places.PlayerLook("human_male")
 	chosen := looks.Choices{{Option: 3, Value: 7}}
 	made := Newborn(places)
@@ -230,8 +271,7 @@ func TestNewCharactersAreAlike(t *testing.T) {
 		game.die(one, nil)
 	}
 	same("after dying")
-	// It also stays so where the beginning is the safe place.
-	if at := Newborn(places); places.Beginning() == places.Start() != (at.Safe == nil) {
+	if at := kept.states[2].Self; at.Safe == nil || *at.Safe == saved.Place(places.Start()) || at.At != *at.Safe {
 		t.Errorf("%+v", at)
 	}
 }

@@ -21,6 +21,9 @@ func TestChoices(t *testing.T) {
 	if !world.HasChoices() || human == nil || human.Number != 1 || !human.CanChoose() || dwarf == nil || dwarf.Number != 3 || dwarf.CanChoose() {
 		t.Fatal(human, dwarf)
 	}
+	if usual, gone := world.PlayerLook(""), world.PlayerLook("gone"); usual.People != human || gone.ID != "human_male" || gone.People != nil {
+		t.Error(usual, gone)
+	}
 	offers := world.Offers()
 	if len(offers) != 1 || len(OffersOf(dwarf).GetOptions()) != 0 || OffersOf(nil) != nil {
 		t.Fatal(offers)

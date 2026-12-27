@@ -146,11 +146,19 @@ func testChoices(t *testing.T, way string) {
 		if (look.GetChoices() != nil) != knows || (look.GetPeople() != 0) != knows {
 			t.Error(name, look)
 		}
+		if !knows {
+			harness.fake.mu.Lock()
+			harness.fake.states[session.Character(len(harness.fake.all))] = character.State{Self: &self, Items: &character.Items{}}
+			harness.fake.mu.Unlock()
+		}
 		other.send(enter(2, 1))
-		mira := uint32(0)
+		mira, barber, isNow := uint32(0), uint32(0), false
 		other.until("Mira as she is now", func(message *playv1alpha1.ServerMessage) bool {
 			var figures []*playv1alpha1.Figure
 			for _, thing := range message.GetSight().GetThings() {
+				if thing.GetName() == "barber" {
+					barber = thing.GetId()
+				}
 				if thing.GetName() == "Mira" {
 					mira, figures = thing.GetId(), append(figures, thing.GetFigure())
 				}
@@ -160,7 +168,6 @@ func testChoices(t *testing.T, way string) {
 					figures = append(figures, one.GetFigure())
 				}
 			}
-			isNow := false
 			for _, figure := range figures {
 				if (figure.GetPeople() == 1) != knows || (figure.GetChoices() != nil) != knows {
 					t.Error(name, figure)
@@ -168,8 +175,21 @@ func testChoices(t *testing.T, way string) {
 				// The look from before can still show for a second.
 				isNow = !knows || slices.Equal(figure.GetChoices(), []uint32{1, 2, 3, 1, 90, 1<<24 | 0xff})
 			}
-			return isNow
+			return isNow && barber != 0
 		})
+		if knows {
+			continue
+		}
+		// Its window has no service, and choices for anything else do not matter.
+		other.send(talk(3, barber))
+		window := other.until("the window", func(message *playv1alpha1.ServerMessage) bool { return message.GetTrade() != nil }).GetTrade()
+		other.done(3)
+		if len(window.GetOffers()) != 1 || window.GetOffers()[0].GetService() != nil {
+			t.Error(window)
+		}
+		apple := window.GetOffers()[0]
+		other.send(&playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Accept{Accept: &playv1alpha1.Accept{Request: 4, Offer: apple.GetId(), Count: 1, Price: apple.GetPrice(), Choices: []uint32{3, 7}}}})
+		other.done(4)
 	}
 	// The list is as new as the world.
 	player.send(leave(13))

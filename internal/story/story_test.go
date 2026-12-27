@@ -92,6 +92,10 @@ func TestConditions(t *testing.T) {
 		{condition: `{"check": "has_offers"}`},
 		{condition: `{"check": "has_offers"}`, change: func(scene *story.Scene) { scene.HasOffers = true }, holds: true},
 		{condition: `{"check": "speaker_uses_bow"}`, change: func(scene *story.Scene) { scene.UsesBow = true }, holds: true},
+		{condition: `{"check": "can_choose_look"}`, change: func(scene *story.Scene) { scene.HasChosenLook = true }},
+		{condition: `{"check": "can_choose_look"}`, change: func(scene *story.Scene) { scene.CanChooseLook = true }, holds: true},
+		{condition: `{"check": "has_chosen_look"}`, change: func(scene *story.Scene) { scene.CanChooseLook = true }},
+		{condition: `{"check": "has_chosen_look"}`, change: func(scene *story.Scene) { scene.HasChosenLook = true }, holds: true},
 		{condition: `{"check": "event_option", "option": "two"}`, change: func(scene *story.Scene) { scene.Option = "two" }, holds: true},
 	} {
 		book := newBook(t, twoParts, saysIf(test.condition))
