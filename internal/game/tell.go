@@ -26,10 +26,14 @@ type Update struct {
 	Fight   *Fight
 	Died    *Died
 	Arrived *Arrived
+	// Calendar is there after an Arrived.
+	Calendar *CalendarTold
 	// Chunks lists what is new or different. One without names is gone.
-	Chunks []world.Chunk
-	Place  *world.Place
-	Sight  *Sight
+	Chunks  []world.Chunk
+	Weather *WeatherTold
+	Flashes []Flash
+	Place   *world.Place
+	Sight   *Sight
 	// Inventory is what has changed about what the player has. Closed is the
 	// number of what is not open any more, or 0, and Contents what has changed
 	// in what is open now.
@@ -146,7 +150,7 @@ type TileState struct {
 }
 
 func (update *Update) isEmpty() bool {
-	return update.Arrived == nil && len(update.Chunks) == 0 && update.Place == nil && update.Sight == nil &&
+	return update.Arrived == nil && len(update.Chunks) == 0 && update.Calendar == nil && update.Weather == nil && len(update.Flashes) == 0 && update.Place == nil && update.Sight == nil &&
 		update.Fight == nil && update.Died == nil && update.Own == nil && update.Targeted == nil && update.Inventory == nil && update.Closed == 0 && update.Contents == nil && update.Answer == nil && len(update.Later) == 0 &&
 		update.Journal == nil && len(update.Lines) == 0 && update.Speech == nil && !update.TalkEnded && update.Trade == nil && !update.TradeEnded && !update.hasPositions()
 }
@@ -204,6 +208,13 @@ func (update *Update) size() int {
 	if update.Arrived != nil || update.Place != nil {
 		bytes += 256
 	}
+	if update.Calendar != nil {
+		bytes += 48 * len(update.Calendar.Months)
+	}
+	if update.Weather != nil {
+		bytes += update.Weather.size()
+	}
+	bytes += 48 * len(update.Flashes)
 	return bytes
 }
 
@@ -219,6 +230,7 @@ type view struct {
 	center  Tile                  // its chunk
 	rooms   int                   // how many the player had found then
 	chunks  map[Tile][]world.Name // by level and chunk
+	areas   []int                 // those of the weather in the chunks
 	place   world.Place
 	tiles   map[*world.Spot]TileState
 	hasMore bool
@@ -307,6 +319,7 @@ func (game *Game) tellPlace(character *character) Update {
 			update.Place = &place
 		}
 	}
+	game.tellWeather(character, &update)
 	if hasMoved || game.doorsChanged || view.hasMore {
 		game.tellTiles(character, &update)
 	}

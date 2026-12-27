@@ -100,6 +100,14 @@ func sentKind(message *playv1alpha1.ServerMessage) string {
 		return "trade"
 	case *playv1alpha1.ServerMessage_TradeEnded:
 		return "trade-ended"
+	case *playv1alpha1.ServerMessage_Calendar:
+		return "calendar"
+	case *playv1alpha1.ServerMessage_Weather:
+		return "weather"
+	case *playv1alpha1.ServerMessage_Lightning:
+		return "lightning"
+	case *playv1alpha1.ServerMessage_WeatherCalled:
+		return "weather-called"
 	case *playv1alpha1.ServerMessage_Dyed:
 		return "dyed"
 	}

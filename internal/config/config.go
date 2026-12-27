@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/atrinik/server/internal/weather"
 	"github.com/seraphinastudios/tilewright-world/go/twpiece"
 )
 
@@ -46,6 +47,56 @@ type WorldConfig struct {
 	// Deserted Island, or Brynknot in a world without it:
 	// the plane, the level, x and y, with commas between them.
 	Start string `json:"start"`
+	// Date is that of the world's calendar when the server starts, or empty for the one that
+	// follows from the clock.
+	Date string `json:"date"`
+	// Weather is what areas have all the time instead of the ordinary weather.
+	Weather []string `json:"weather"`
+}
+
+var dateForm = regexp.MustCompile(`^(\d{1,6})-(\d{1,2})-(\d{1,2})(?:,(\d{1,2}):(\d{2}))?$`)
+
+// StartDate reads Date. Without one it returns nil. Whether the year has the month is
+// known only with the world.
+func (configuration WorldConfig) StartDate() (*weather.Date, error) {
+	if configuration.Date == "" {
+		return nil, nil
+	}
+	parts := dateForm.FindStringSubmatch(configuration.Date)
+	if parts == nil {
+		return nil, errBadDate
+	}
+	var numbers [5]int
+	for index := range numbers {
+		numbers[index], _ = strconv.Atoi(parts[index+1]) // They are digits, or missing, which is 0.
+	}
+	date := &weather.Date{Year: int64(numbers[0]), Month: numbers[1], Day: numbers[2], Hour: numbers[3], Minute: numbers[4]}
+	if date.Year < 1 || date.Month < 1 || date.Day < 1 || date.Day > 28 || date.Hour > 23 || date.Minute > 59 {
+		return nil, errBadDate
+	}
+	return date, nil
+}
+
+var errBadDate = errors.New("the date must be a year, a month and a day from 1 to 28, such as 2-12-24 or 2-12-24,18:30")
+
+// ForcedWeather reads Weather.
+func (configuration WorldConfig) ForcedWeather() ([]weather.Forced, error) {
+	var all []weather.Forced
+	for _, text := range configuration.Weather {
+		parts := strings.Split(text, ",")
+		forced := weather.Forced{Area: parts[0]}
+		isGood := len(parts) == 1+len(forced.Strengths) && parts[0] != ""
+		for index := 0; isGood && index < len(forced.Strengths); index++ {
+			strength, err := strconv.ParseUint(parts[index+1], 10, 8)
+			isGood = err == nil && strength <= 100
+			forced.Strengths[index] = uint8(strength)
+		}
+		if !isGood {
+			return nil, errors.New("weather must be an area and strengths of rain, snow and fog from 0 to 100, such as brynknot,0,60,0")
+		}
+		all = append(all, forced)
+	}
+	return all, nil
 }
 
 // StartTile reads Start. Without one it returns nil.
@@ -132,6 +183,12 @@ func (configuration Config) Validate() error {
 		return errors.New("the art release must look like v1.2.3")
 	}
 	if _, err := world.StartTile(); err != nil {
+		return err
+	}
+	if _, err := world.StartDate(); err != nil {
+		return err
+	}
+	if _, err := world.ForcedWeather(); err != nil {
 		return err
 	}
 	return configuration.Play.validate()

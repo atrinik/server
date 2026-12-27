@@ -21,7 +21,8 @@ import (
 // knownFeatures are what this server can do beyond what every browser knows.
 var knownFeatures = []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_WALKING, playv1alpha1.Feature_FEATURE_CORRECTIONS, playv1alpha1.Feature_FEATURE_CHARACTERS,
 	playv1alpha1.Feature_FEATURE_ITEMS, playv1alpha1.Feature_FEATURE_SPEED, playv1alpha1.Feature_FEATURE_FIGHTING, playv1alpha1.Feature_FEATURE_TALKING,
-	playv1alpha1.Feature_FEATURE_TRADE, playv1alpha1.Feature_FEATURE_FIGURES, playv1alpha1.Feature_FEATURE_RESTING, playv1alpha1.Feature_FEATURE_DYES}
+	playv1alpha1.Feature_FEATURE_TRADE, playv1alpha1.Feature_FEATURE_FIGURES, playv1alpha1.Feature_FEATURE_RESTING, playv1alpha1.Feature_FEATURE_DYES,
+	playv1alpha1.Feature_FEATURE_WEATHER}
 
 // requiredFeatures are those without which a page cannot play here.
 var requiredFeatures = []playv1alpha1.Feature{playv1alpha1.Feature_FEATURE_WORLD, playv1alpha1.Feature_FEATURE_CHARACTERS}
@@ -118,6 +119,7 @@ type connection struct {
 	seesFigures   bool                   // the browser can show what others wear
 	seesDyes      bool                   // the browser can dye items
 	seesResting   bool                   // the browser can show who sits
+	seesWeather   bool                   // the browser can show the time of the game and the weather
 	// waitingRequests counts the requests about items without an answer. The
 	// player wants to leave after beforeLeaving more answers, if leaving is set.
 	waitingRequests int
@@ -669,6 +671,7 @@ func (connection *connection) greet(hello *playv1alpha1.ClientHello) *ending {
 	connection.seesFigures = slices.Contains(features, playv1alpha1.Feature_FEATURE_FIGURES)
 	connection.seesDyes = slices.Contains(features, playv1alpha1.Feature_FEATURE_DYES)
 	connection.seesResting = slices.Contains(features, playv1alpha1.Feature_FEATURE_RESTING)
+	connection.seesWeather = slices.Contains(features, playv1alpha1.Feature_FEATURE_WEATHER)
 	connection.knowsSpeed = slices.Contains(features, playv1alpha1.Feature_FEATURE_SPEED)
 	connection.corrects = slices.Contains(features, playv1alpha1.Feature_FEATURE_CORRECTIONS)
 	return connection.send(&playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Hello{Hello: &playv1alpha1.ServerHello{

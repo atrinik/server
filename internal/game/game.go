@@ -16,6 +16,7 @@ import (
 	"github.com/atrinik/server/internal/saving"
 	"github.com/atrinik/server/internal/session"
 	"github.com/atrinik/server/internal/trade"
+	"github.com/atrinik/server/internal/weather"
 	"github.com/atrinik/server/internal/world"
 	"github.com/seraphinastudios/tilewright-world/go/nav"
 	"github.com/seraphinastudios/tilewright-world/go/walk"
@@ -44,6 +45,8 @@ type Options struct {
 	// fight. It is 30 s if it is 0.
 	LeaveAfterFight time.Duration
 	World           *world.World
+	// Sky is the weather. It is nil in a world without a calendar.
+	Sky *weather.Sky
 	// Seed is where chance comes from. It must be another one at each start,
 	// and nobody may learn it.
 	Seed [2]uint64
@@ -70,7 +73,7 @@ type Options struct {
 
 // Ticked says how long the parts of a tick took, and what creatures did in it.
 type Ticked struct {
-	Walking, Fights, Creatures, Items, Telling, Saving time.Duration
+	Weather, Walking, Fights, Creatures, Items, Telling, Saving time.Duration
 	// Effort has the time for finding ways, which is not part of Creatures.
 	Effort
 	// Dropped is how many stacks lie on the ground for a while, and Early how
@@ -80,7 +83,7 @@ type Ticked struct {
 
 // All is how long the whole tick took.
 func (ticked *Ticked) All() time.Duration {
-	return ticked.Walking + ticked.Fights + ticked.Creatures + ticked.Paths + ticked.Items + ticked.Telling + ticked.Saving
+	return ticked.Weather + ticked.Walking + ticked.Fights + ticked.Creatures + ticked.Paths + ticked.Items + ticked.Telling + ticked.Saving
 }
 
 // Game is the world and everybody in it.
@@ -124,7 +127,10 @@ type Game struct {
 	gaits      map[float64]*gait
 	effort     Effort
 	scratch    nav.Scratch
-	grid       *sightGrid // the last one that was asked for
+	// changes are what is new about the weather in this tick, and flashes the lightning.
+	changes []areaChange
+	flashes []flash
+	grid    *sightGrid // the last one that was asked for
 	// glances has for each player whom they see, failed where that made a
 	// mistake, and grids is what the other goroutines work with.
 	glances [][]glance
@@ -211,6 +217,9 @@ func (game *Game) Tick() {
 		arrive()
 	}
 	game.tick++
+	came := time.Now()
+	game.blow()
+	blown := time.Now()
 	for _, character := range game.characters {
 		game.contain(character, game.walk)
 	}
@@ -255,7 +264,7 @@ func (game *Game) Tick() {
 	told := time.Now()
 	game.save()
 	if game.options.Ticked != nil {
-		game.options.Ticked(Ticked{Walking: stepped.Sub(start) + walked.Sub(fought) + stood.Sub(lived), Fights: fought.Sub(stepped), Creatures: lived.Sub(walked) - game.effort.Paths,
+		game.options.Ticked(Ticked{Weather: blown.Sub(came), Walking: came.Sub(start) + stepped.Sub(blown) + walked.Sub(fought) + stood.Sub(lived), Fights: fought.Sub(stepped), Creatures: lived.Sub(walked) - game.effort.Paths,
 			Items: handled.Sub(stood), Telling: told.Sub(handled), Saving: time.Since(told), Effort: game.effort,
 			Dropped: game.piles.dropped, Early: game.piles.early})
 		game.piles.early = 0
@@ -326,6 +335,8 @@ type Entry struct {
 	SeesTalks bool
 	// SeesTrade is about the trade window.
 	SeesTrade bool
+	// SeesWeather is about the calendar and the weather.
+	SeesWeather bool
 	// SeesFigures is about what others wear, and what is the matter with them.
 	SeesFigures bool
 	// SeesDyes is about dyeing items. It needs SeesFigures.
@@ -389,6 +400,7 @@ func (game *Game) Enter(entry Entry) *Visit {
 			current.holding.looks = game.options.World.ItemLooks()
 		}
 		// Whoever comes back still sits. The steps count anew.
+		current.seesWeather = entry.SeesWeather
 		current.rest = rest{seesResting: entry.SeesResting}
 		if !entry.SeesResting {
 			current.standUp()

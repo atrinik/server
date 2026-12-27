@@ -1,6 +1,6 @@
 # ADR 0010: calendar, day and night, and weather
 
-Status: design, 2026-12-26. Nothing of it is built. It continues [Play one area](0007-play-one-area.md) and is about what the weather is, who knows it and what
+Status: design, 2026-12-26. The calendar, the weather and the ground are built in the server (row E3, see [As built](#as-built)). Players see none of it before the rows after that. It continues [Play one area](0007-play-one-area.md) and is about what the weather is, who knows it and what
 it does. How it is drawn is a part of the Tilewright renderer with a design of its own; [For the drawing](#for-the-drawing) says what it gets.
 
 It rains and snows for everybody at the same time and in the same places. Snow covers the ground and melts, rain leaves puddles that dry. Whoever comes later sees
@@ -314,6 +314,58 @@ The goal stays that of 0006. Row E3 and E4 measure it with 500 players in a snow
 
 The operator can start a server at any moment of the calendar, with `-date`, and with any weather, with `-weather=AREA,RAIN,SNOW,FOG`. Both are for trying out and say so in the log. Only what the operator starts can have them, no player. The command-line client shows
 date, weather and cold with `weather`.
+
+## As built
+
+What row E3 has decided beyond the design:
+
+- **A calendar lists its planes.** The world format has no properties for a plane, so a calendar of other planes names them in a list `planes`, with an optional `fixed_hour` and `fixed_month`. The one with
+  `is_of_the_world` counts for all others. All begin at the same moment. The content has only the calendar of the world so far.
+- **An area has one calendar.** One that lies on planes with different calendars is refused, and an area that takes its weather from another one needs the same climate and calendar.
+- **Wind** blows only with a spell: 10 to 50, and 70 to 100 in a storm. It is part of the spell, so it stays in the window as well.
+- **What the ground of a hidden room covers** counts as open, and so does what an unreachable level covers, because pages know neither.
+- **That snow slows and fog limits sight** is told as no until row E4 has built it. Pages would show something untrue otherwise.
+- **The secret** is a file of 32 random bytes in the state directory, made at the first start. A backup does not have it. After a loss the weather is another one, and nothing else.
+- **`-weather`** lasts as long as the server runs, and is for the named area alone, not for those that take their weather from it.
+- **Creatures with hours** in places where nobody was: only tries within their hours count, so nobody finds more in the evening than if they had been there all day.
+
+A year of the real world by the server's own rule, with the calendar that row E5 brings, over five years (`TestRealYear`). Asteria stands for all mild areas, with the forests, towns and the sea:
+
+| | Rain or snow falls | Storm | Bare | Thin or closing | Closed | from 60 % | from 85 % | Puddles | Degrees |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| mild, winter | 20 % | 2 % | 39 % | 33 % | 28 % | 7 % | 1 % | 28 % | -7 to 5 |
+| mild, spring | 19 % | 2 % | 97 % | 2 % | 1 % | 0 % | 0 % | 22 % | -3 to 19 |
+| mild, summer | 20 % | 3 % | 100 % | 0 % | 0 % | 0 % | 0 % | 21 % | 11 to 23 |
+| mild, autumn | 21 % | 3 % | 96 % | 3 % | 1 % | 0 % | 0 % | 27 % | -3 to 19 |
+| dry, winter | 1 % | 0 % | 100 % | 0 % | 0 % | 0 % | 0 % | 1 % | 5 to 17 |
+| dry, spring | 2 % | 0 % | 100 % | 0 % | 0 % | 0 % | 0 % | 1 % | 9 to 31 |
+| dry, summer | 1 % | 0 % | 100 % | 0 % | 0 % | 0 % | 0 % | 1 % | 23 to 35 |
+| dry, autumn | 2 % | 0 % | 100 % | 0 % | 0 % | 0 % | 0 % | 2 % | 9 to 31 |
+| warm, winter | 20 % | 2 % | 100 % | 0 % | 0 % | 0 % | 0 % | 26 % | 1 to 13 |
+| warm, spring | 20 % | 2 % | 100 % | 0 % | 0 % | 0 % | 0 % | 22 % | 5 to 27 |
+| warm, summer | 20 % | 2 % | 100 % | 0 % | 0 % | 0 % | 0 % | 18 % | 19 to 31 |
+| warm, autumn | 20 % | 2 % | 100 % | 0 % | 0 % | 0 % | 0 % | 21 % | 5 to 27 |
+| foothills, winter | 20 % | 2 % | 0 % | 29 % | 71 % | 23 % | 6 % | 0 % | -17 to -5 |
+| foothills, spring | 20 % | 2 % | 45 % | 23 % | 32 % | 9 % | 2 % | 19 % | -13 to 9 |
+| foothills, summer | 20 % | 3 % | 100 % | 0 % | 0 % | 0 % | 0 % | 25 % | 1 to 13 |
+| foothills, autumn | 19 % | 2 % | 42 % | 23 % | 35 % | 9 % | 2 % | 15 % | -13 to 9 |
+| cold, winter | 33 % | 4 % | 0 % | 4 % | 96 % | 55 % | 14 % | 0 % | -29 to -17 |
+| cold, spring | 33 % | 4 % | 0 % | 2 % | 98 % | 56 % | 15 % | 0 % | -25 to -3 |
+| cold, summer | 33 % | 3 % | 0 % | 3 % | 97 % | 55 % | 14 % | 0 % | -11 to 1 |
+| cold, autumn | 33 % | 4 % | 0 % | 4 % | 96 % | 56 % | 15 % | 0 % | -25 to -3 |
+
+The Bone Cairn has fog all year, and nothing else.
+
+**Measured** on 2026-12-26 with `play-load`, 500 players for 45 seconds, twice each, in the real world with a thunderstorm and fog everywhere, against the server without weather:
+
+| | Half of the ticks within | 99 of 100 within | Longest | To each player |
+| --- | --- | --- | --- | --- |
+| walking, before | 3.4 and 3.5 ms | 5.7 and 6.2 ms | 7.5 ms | 5.9 kB/s |
+| walking, with weather | 3.6 ms | 6.0 ms | 8.0 ms | 5.9 kB/s |
+| on one spot, before | 4.4 and 4.5 ms | 5.3 and 5.4 ms | 6.2 ms | 185.8 kB/s |
+| on one spot, with weather | 4.4 and 4.5 ms | 5.4 ms | 6.3 ms | 185.8 kB/s |
+
+The weather itself takes less than 0.05 ms of a tick. No connection was lost. The computer was quiet, but for half a minute of small tests during the first runs. The second ones gave the same.
 
 ## What goes in which order
 
