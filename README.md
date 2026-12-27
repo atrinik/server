@@ -473,6 +473,7 @@ release artifacts without overwriting an existing directory with
 - [Starlark scripts: what they are for, their limits, and how they are written](decisions/0008-starlark-scripts.md)
 - [Dyes: finding, making and using them](decisions/0009-dyes.md)
 - [Calendar, day and night, and weather](decisions/0010-weather.md)
+- [Choosing how a character looks](decisions/0011-look-choices.md)
 - [Independent implementation policy](CONTRIBUTING.md)
 - [Module provenance](PROVENANCE.md)
 - [Security and privacy](SECURITY.md)
