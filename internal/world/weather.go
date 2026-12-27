@@ -201,6 +201,7 @@ func (surveyor *surveyor) readWeather() error {
 	type kind struct {
 		Climate, Follows string
 		IsGentle         bool `json:"is_gentle"`
+		IsTown           bool `json:"is_town"`
 	}
 	kinds := make(map[string]kind)
 	if err := surveyor.each("weather_area", func(id string, document []byte) error {
@@ -220,8 +221,7 @@ func (surveyor *surveyor) readWeather() error {
 		if !read.IsGentle {
 			area.Effects = area.Climate.Effects
 		}
-		// A town follows the area around it, so what somebody calls out there stays there.
-		area.CanBeCalled = read.Follows == "" && !read.IsGentle && !area.Climate.IsInsideToo && !area.Climate.CannotBeCalled
+		area.CanBeCalled = !read.IsTown && !read.IsGentle && !area.Climate.IsInsideToo && !area.Climate.CannotBeCalled
 		into.areas = append(into.areas, area)
 		return nil
 	}); err != nil {
