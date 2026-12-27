@@ -66,7 +66,7 @@ func TestRealFights(t *testing.T) {
 					for _, body := range []*fight.Body{&me, &it} {
 						body.Exposed[fight.Fire], body.Exposed[fight.Cold], body.Exposed[fight.Electricity] = set.here.Harm()
 					}
-					hands := character{outside: outside{cold: set.cold * coldPoint, inCold: true}}
+					hands := character{outside: &outside{cold: set.cold * coldPoint, inCold: true}}
 					delay := float64(hands.numbed(uint32(me.Delay/TickTime))) * TickTime.Seconds()
 					won, lost, seconds := 0, int64(0), 0.0
 					for range 500 {

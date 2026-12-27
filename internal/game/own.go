@@ -99,6 +99,7 @@ type Target struct {
 // ownTold is what a connection was told of the player's character.
 type ownTold struct {
 	isTold   bool
+	cold     Cold
 	version  uint64
 	vitals   Vitals
 	progress Progress
@@ -112,7 +113,6 @@ type ownTold struct {
 	// slots are the quick slots as of slotsVersion.
 	slots        [saved.QuickSlots + 1]SlotState
 	slotsVersion uint64
-	cold         Cold
 }
 
 // spell is the number of a spell for this connection.

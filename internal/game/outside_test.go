@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"unsafe"
 
 	saved "github.com/atrinik/server/internal/character"
 	"github.com/atrinik/server/internal/fight"
@@ -660,5 +661,16 @@ func TestOlderPagesInTheCold(t *testing.T) {
 	}
 	if me := player.me(); me.outside.cold == 0 || me.slowness() != 5 {
 		t.Error("nothing happens to somebody with an older page")
+	}
+}
+
+// Go rounds the size of what it allocates up, here to 3456 or 4096 bytes, of which it needs 8
+// itself. With 4096 all characters need the same few lines of the processor's cache, and 500
+// on one spot take 15 % more time. What is not needed in every tick belongs behind a pointer.
+func TestSizeOfACharacter(t *testing.T) {
+	if size := unsafe.Sizeof(character{}); size > 3456-8 {
+		t.Errorf("a character has %d bytes", size)
+	} else {
+		t.Log(size, "bytes")
 	}
 }

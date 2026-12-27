@@ -257,7 +257,7 @@ func abs(value int32) int32 { return max(value, -value) }
 func (game *Game) look() {
 	if game.isShort {
 		for _, one := range game.everybody {
-			one.sight = game.sightOf(one)
+			one.sight = uint8(game.sightOf(one))
 		}
 	}
 	for len(game.glances) < len(game.characters) {
@@ -344,7 +344,7 @@ func (game *Game) glance(grid **sightGrid, one *character, found []glance) []gla
 		x, y := one.at.X-two.at.X, one.at.Y-two.at.Y
 		reach := int64(sightTiles)
 		if game.isShort {
-			reach = min(one.sight, two.sight)
+			reach = int64(min(one.sight, two.sight))
 		}
 		if reach *= walk.UnitsPerTile; x*x+y*y > reach*reach || !sight.isFree(one.level, one.at, two.level, two.at) {
 			return

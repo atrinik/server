@@ -63,10 +63,14 @@ func (outside *outside) told() Cold {
 	return Cold{Now: uint8(outside.cold / coldPoint), Goal: uint8(outside.goal)}
 }
 
-// isTired says whether it is so cold that nothing comes back.
-func (outside *outside) isTired() bool { return outside.inCold && outside.cold >= tiring*coldPoint }
+// isTired says whether it is so cold that nothing comes back. Creatures never get cold.
+func (outside *outside) isTired() bool { return outside.isAt(tiring) }
 
-func (outside *outside) isNumb() bool { return outside.inCold && outside.cold >= numbing*coldPoint }
+func (outside *outside) isNumb() bool { return outside.isAt(numbing) }
+
+func (outside *outside) isAt(cold int) bool {
+	return outside != nil && outside.inCold && outside.cold >= cold*coldPoint
+}
 
 // air is the weather of an area, as far as it does anything.
 type air struct {
@@ -151,7 +155,7 @@ func (game *Game) feel(one *character) {
 	if game.airs == nil {
 		return
 	}
-	outside := &one.outside
+	outside := one.outside
 	air, floor := game.airAt(one.plane, one.level, one.at.Tile())
 	outside.snow = 0
 	if air != nil && air.SnowSlows {
@@ -223,7 +227,7 @@ func (game *Game) isTooWet(one *character, key uint64) bool {
 
 // drown puts out a flame that is in the rain for long.
 func (game *Game) drown(one *character, air *air) {
-	outside := &one.outside
+	outside := one.outside
 	key, isBurning := one.carried.OpenFlame()
 	if !isBurning || air == nil || !air.ChangesHarm || !air.PutsOutFlames() {
 		outside.drowns = 0
