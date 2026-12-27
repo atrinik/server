@@ -316,13 +316,15 @@ func (client *client) handleFight(words []string) (bool, error) {
 				return true, err
 			}
 		}
-		if err := client.waitFor(longestFight, func() bool { return client.vitals != nil && client.vitals.GetHealth() == client.vitals.GetMaxHealth() }); err != nil {
-			client.mu.Lock()
-			defer client.mu.Unlock()
-			if client.cold.GetNow() >= tiringCold {
-				return true, errTooCold
-			}
+		isTooCold := false
+		if err := client.waitFor(longestFight, func() bool {
+			isTooCold = client.cold.GetNow() >= tiringCold && client.cold.GetGoal() >= tiringCold
+			return isTooCold || client.vitals != nil && client.vitals.GetHealth() == client.vitals.GetMaxHealth()
+		}); err != nil {
 			return true, err
+		}
+		if isTooCold {
+			return true, errTooCold
 		}
 		fmt.Fprintln(client.output, "You are well.")
 	case "fight":
