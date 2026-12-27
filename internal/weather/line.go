@@ -21,9 +21,9 @@ type Point struct {
 	told Moment
 }
 
-// strengthAt goes straight from point to point. Before the first and after the last
+// StrengthAt is how strong a line is at a moment. It goes straight from point to point. Before the first and after the last
 // it stays as it is.
-func strengthAt(points []Point, moment Moment) int64 {
+func StrengthAt(points []Point, moment Moment) int64 {
 	for index := len(points) - 1; index >= 0; index-- {
 		before := points[index]
 		if before.At > moment {

@@ -114,7 +114,7 @@ func TestExamplesOfTheProtocol(t *testing.T) {
 	}
 	for _, example := range examples.Strengths {
 		for _, at := range example.At {
-			if got := strengthAt(read(example.Points, 0), Moment(at[0])); got != at[1] {
+			if got := StrengthAt(read(example.Points, 0), Moment(at[0])); got != at[1] {
 				t.Errorf("%s at %d: %d, not %d", example.Name, at[0], got, at[1])
 			}
 		}
@@ -233,7 +233,7 @@ func TestTellingIsEnough(t *testing.T) {
 				t.Fatalf("at tick %d a page has %v, not %v", tick, page.ground, sky.areas[0].ground)
 			}
 			for kind := range page.lines {
-				if strengthAt(page.lines[kind].points, sky.Now()) != strengthAt(sky.areas[0].lines[kind].points, sky.Now()) {
+				if StrengthAt(page.lines[kind].points, sky.Now()) != StrengthAt(sky.areas[0].lines[kind].points, sky.Now()) {
 					t.Fatalf("at tick %d a page has other weather", tick)
 				}
 			}
@@ -287,7 +287,7 @@ func TestRestart(t *testing.T) {
 				t.Errorf("%s in month %d: %v before and %v after", name, month, a.ground, b.ground)
 			}
 			for kind := range kinds {
-				if strengthAt(runs.areas[0].lines[kind].points, later) != strengthAt(again.areas[0].lines[kind].points, later) {
+				if StrengthAt(runs.areas[0].lines[kind].points, later) != StrengthAt(again.areas[0].lines[kind].points, later) {
 					t.Errorf("%s in month %d has other weather", name, month)
 				}
 			}
@@ -333,7 +333,7 @@ func TestForced(t *testing.T) {
 		}
 	}
 	state := sky.State(0)
-	if strengthAt(state.Lines[Rain], sky.Now()) != 90 || strengthAt(state.Lines[Fog], sky.Now()) != 40 || state.Lines[Snow] != nil || state.Ground.Wet != MostGround {
+	if StrengthAt(state.Lines[Rain], sky.Now()) != 90 || StrengthAt(state.Lines[Fog], sky.Now()) != 40 || state.Lines[Snow] != nil || state.Ground.Wet != MostGround {
 		t.Errorf("the weather is %+v", state)
 	}
 	for index := 1; index < len(flashes); index++ {
@@ -362,7 +362,7 @@ func TestAlwaysFog(t *testing.T) {
 			}
 		}
 	}
-	if state := sky.State(0); strengthAt(state.Lines[Fog], sky.Now()) != 40 {
+	if state := sky.State(0); StrengthAt(state.Lines[Fog], sky.Now()) != 40 {
 		t.Error("there is no fog")
 	}
 }
@@ -380,8 +380,8 @@ func TestYear(t *testing.T) {
 			area := sky.areas[0]
 			for moment := Moment(0); int64(moment) < year; moment += StepTicks {
 				sky.move(area, moment)
-				strength := max(strengthAt(area.lines[Rain].points, moment), strengthAt(area.lines[Snow].points, moment))
-				if min(strengthAt(area.lines[Rain].points, moment), strengthAt(area.lines[Snow].points, moment)) > 0 {
+				strength := max(StrengthAt(area.lines[Rain].points, moment), StrengthAt(area.lines[Snow].points, moment))
+				if min(StrengthAt(area.lines[Rain].points, moment), StrengthAt(area.lines[Snow].points, moment)) > 0 {
 					t.Fatal("it rains and snows at once")
 				}
 				steps++
@@ -391,7 +391,7 @@ func TestYear(t *testing.T) {
 				if strength >= Storm {
 					storms++
 				}
-				if area.lines[Snow].points != nil && strengthAt(area.lines[Snow].points, moment) > 0 {
+				if area.lines[Snow].points != nil && StrengthAt(area.lines[Snow].points, moment) > 0 {
 					snows++
 				}
 				if area.ground.Wet > 30_000 {

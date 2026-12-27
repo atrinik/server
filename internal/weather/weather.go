@@ -200,7 +200,7 @@ func (sky *Sky) Advance(tick uint32) (news []News, flashes []int) {
 
 // flashes says whether lightning strikes in an area now.
 func (sky *Sky) flashes(area *area) bool {
-	if strengthAt(area.lines[Rain].points, sky.now) < Storm {
+	if StrengthAt(area.lines[Rain].points, sky.now) < Storm {
 		area.flash = 0
 		return false
 	}
@@ -229,7 +229,7 @@ func (sky *Sky) move(area *area, now Moment) {
 	for area.stepped+StepTicks <= now {
 		area.stepped += StepTicks
 		sky.foresee(area, area.stepped)
-		area.ground = area.ground.step(strengthAt(area.lines[Rain].points, area.stepped), strengthAt(area.lines[Snow].points, area.stepped),
+		area.ground = area.ground.Step(StrengthAt(area.lines[Rain].points, area.stepped), StrengthAt(area.lines[Snow].points, area.stepped),
 			area.Calendar.Temperature(area.stepped)+area.Climate.Warmer)
 		for kind := range area.lines {
 			area.lines[kind].forget(area.stepped)

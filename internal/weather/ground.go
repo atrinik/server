@@ -15,9 +15,9 @@ const (
 // Ground is how deep the snow is and how wet the ground is.
 type Ground struct{ Snow, Wet int64 }
 
-// step is what happens in StepTicks with these strengths of rain and of snow that
+// Step is what happens in StepTicks with these strengths of rain and of snow that
 // falls, at this temperature.
-func (ground Ground) step(rain, snow, degrees int64) Ground {
+func (ground Ground) Step(rain, snow, degrees int64) Ground {
 	ground.Snow = max(ground.Snow+4*snow-4*rain, 0)
 	ground.Wet += 8 * rain
 	if rain == 0 && snow == 0 && (degrees <= 0 || ground.Snow == 0) {

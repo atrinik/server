@@ -35,13 +35,13 @@ func Year(areas []Area) []string {
 						*number++
 					}
 				}
-				falls := max(strengthAt(area.lines[Rain].points, now), strengthAt(area.lines[Snow].points, now))
+				falls := max(StrengthAt(area.lines[Rain].points, now), StrengthAt(area.lines[Snow].points, now))
 				degrees := kind.Calendar.Temperature(now) + kind.Climate.Warmer
 				sum.steps++
 				sum.low, sum.high = min(sum.low, degrees), max(sum.high, degrees)
 				count(&sum.falls, falls > 0)
 				count(&sum.storm, falls >= Storm)
-				count(&sum.fog, strengthAt(area.lines[Fog].points, now) > 0)
+				count(&sum.fog, StrengthAt(area.lines[Fog].points, now) > 0)
 				snow := area.ground.Snow
 				count(&sum.bare, snow < 3_000)
 				count(&sum.thin, snow >= 3_000 && snow < 30_000)
