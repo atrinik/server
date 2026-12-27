@@ -8,7 +8,9 @@ func called(t *testing.T, climate *Climate, secret byte, begins Moment, forced .
 	return one(t, climate, secret, begins, forced...), one(t, climate, secret, begins, forced...)
 }
 
-func (sky *Sky) strength(kind Kind) int64 { return StrengthAt(sky.areas[0].lines[kind].points, sky.now) }
+func (sky *Sky) strength(kind Kind) int64 {
+	return StrengthAt(sky.areas[0].lines[kind].points, sky.now)
+}
 
 // What is called comes, stays and goes at any time of the ordinary weather, which goes on
 // afterwards as if nothing had been. A page that counts on from what it is told agrees.
