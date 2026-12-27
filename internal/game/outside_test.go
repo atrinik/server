@@ -496,7 +496,7 @@ func TestWeatherChangesHarm(t *testing.T) {
 			body := *game.bodyOf(who)
 			body.Protection, body.Absorb = fight.Percents{}, 0
 			var attack fight.Percents
-		attack[kind] = 100
+			attack[kind] = 100
 			wet := fight.Hurt(100_000, &attack, &body, rand.New(rand.NewPCG(1, 2)))
 			body.Exposed = fight.Percents{}
 			dry := fight.Hurt(100_000, &attack, &body, rand.New(rand.NewPCG(1, 2)))
