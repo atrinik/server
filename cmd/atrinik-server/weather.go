@@ -37,7 +37,8 @@ func openSky(ctx context.Context, places *world.World, settings config.Config, n
 		}
 		return nil, nil
 	}
-	begins := weather.Moment(now.Sub(calendar.Began) / game.TickTime)
+	// Not by a time.Duration, which ends after 292 years.
+	begins := weather.Moment((now.UnixMilli() - calendar.Began.UnixMilli()) / game.TickTime.Milliseconds())
 	if date != nil {
 		if date.Month > len(calendar.Months) {
 			return nil, fmt.Errorf("a year of this world has only %d months", len(calendar.Months))
@@ -76,8 +77,25 @@ func weatherSecret(state string) (secret weather.Secret, err error) {
 	}
 	_, _ = rand.Read(secret[:]) // It never fails.
 	// Under another name first, so that nothing half written gets the right one.
-	if err := errors.Join(os.WriteFile(path+".new", secret[:], 0o600), os.Rename(path+".new", path)); err != nil {
+	err = write(path+".new", secret[:])
+	if err == nil {
+		err = os.Rename(path+".new", path)
+	}
+	if err != nil {
 		return secret, errors.New("the secret of the weather cannot be written to the state directory")
 	}
 	return secret, nil
+}
+
+// write returns once everything is on the disk.
+func write(path string, data []byte) error {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = file.Write(data)
+	if err == nil {
+		err = file.Sync()
+	}
+	return errors.Join(err, file.Close())
 }

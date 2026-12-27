@@ -356,7 +356,7 @@ A year of the real world by the server's own rule, with the calendar that row E5
 
 The Bone Cairn has fog all year, and nothing else.
 
-**Measured** on 2026-12-26 with `play-load`, 500 players for 45 seconds, twice each on a quiet computer, in the real world with a thunderstorm and fog everywhere, against the server without weather:
+**Measured** on 2026-12-26 with `play-load`, 500 players for 45 seconds, twice each, in the real world with a thunderstorm and fog everywhere, against the server without weather:
 
 | | Half of the ticks within | 99 of 100 within | Longest | To each player |
 | --- | --- | --- | --- | --- |
@@ -365,7 +365,7 @@ The Bone Cairn has fog all year, and nothing else.
 | on one spot, before | 4.4 and 4.5 ms | 5.3 and 5.4 ms | 6.2 ms | 185.8 kB/s |
 | on one spot, with weather | 4.4 and 4.5 ms | 5.4 ms | 6.3 ms | 185.8 kB/s |
 
-The weather itself takes less than 0.05 ms of a tick. No connection was lost.
+The weather itself takes less than 0.05 ms of a tick. No connection was lost. The computer was quiet, but for half a minute of small tests during the first runs. The second ones gave the same.
 
 ## What goes in which order
 

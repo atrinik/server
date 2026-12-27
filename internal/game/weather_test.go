@@ -2,6 +2,7 @@ package game
 
 import (
 	"context"
+	"math/rand/v2"
 	"slices"
 	"sync"
 	"testing"
@@ -325,14 +326,8 @@ func TestCreaturesKeepTheirHours(t *testing.T) {
 	if game.creature(0) != bat {
 		t.Fatal("it vanishes in front of somebody")
 	}
-	page.goTo("overworld", 0, 70, 1665)
-	bat.creature.mood = hunting
-	game.Tick()
-	if game.creature(0) != bat {
-		t.Fatal("it vanishes in a fight")
-	}
-	bat.creature.mood = calm
 	page.goTo(near.plane, near.level, near.x, near.y)
+	bat.calmDown() // It has noticed the player.
 	bat.at = walk.Position{X: 60*unit + unit/2, Y: 1651*unit + unit/2}
 	run(game, 400)
 	if game.creature(0) != nil {
@@ -343,6 +338,58 @@ func TestCreaturesKeepTheirHours(t *testing.T) {
 	den := game.dens[areaOfDen(game)][0]
 	if den.due <= game.tick {
 		t.Error("the next one comes by day")
+	}
+}
+
+// Nobody sees it by day, and yet it stays as long as it fights or somebody talks to it.
+func TestCreaturesStayForAFightOrATalk(t *testing.T) {
+	t.Parallel()
+	game := newSky(t, weather.Date{Year: 2, Month: 6, Day: 1, Hour: 12})
+	bed := place{plane: "overworld", x: 39.5, y: 1651.5}
+	den := &den{spawn: &world.Spawn{}, random: rand.New(rand.NewPCG(1, 2))}
+	*den.spawn = nightly(bed)
+	game.Tick()
+	den.who = &character{creature: &creature{kind: &den.spawn.Creatures[0], den: den}}
+	bat := den.who.creature
+	for what, set := range map[string]func(){
+		"a fight": func() { bat.mood = hunting }, "the way back": func() { bat.mood = returning }, "a talk": func() { bat.listens = game.tick }, "somebody who sees it": func() { bat.watched = game.tick },
+	} {
+		set()
+		if game.goesHome(den) {
+			t.Fatal("it leaves in spite of", what)
+		}
+		bat.mood, bat.listens, bat.watched = calm, 0, 0
+	}
+	if !game.goesHome(den) || den.who != nil || den.due <= game.tick {
+		t.Error("it stays without a reason")
+	}
+}
+
+// Whoever comes in the evening finds no more than if they had been there all day.
+func TestNothingWaitsForTheEvening(t *testing.T) {
+	t.Parallel()
+	game := newSky(t, weather.Date{Year: 2, Month: 6, Day: 1, Hour: 7, Minute: 1})
+	spawns := make([]world.Spawn, 4000)
+	for index := range spawns {
+		spawns[index] = nightly(place{plane: "overworld", x: 39.5, y: 1651.5})
+		spawns[index].Every, spawns[index].OneIn, spawns[index].FirstIsCertain = 100*TickTime, 20, false
+	}
+	game.dens = make(map[area][]*den)
+	game.populate(spawns)
+	calendar := game.options.World.Calendar("overworld")
+	evening := uint32(calendar.When(weather.Date{Year: 2, Month: 6, Day: 1, Hour: 19}) - game.options.Sky.Moment(0))
+	game.tick = evening + 350 // which is time for four tries
+	there := 0
+	for _, den := range game.dens[areaOfDen(game)] {
+		if game.skipHours(den); den.due <= game.tick {
+			if den.due < evening {
+				t.Fatal("it came by day")
+			}
+			there++
+		}
+	}
+	if percent := 100 * there / len(spawns); percent < 15 || percent > 22 { // 1 - 0.95^4 is 18.5 %
+		t.Errorf("%d %% are there", percent)
 	}
 }
 

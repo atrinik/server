@@ -240,12 +240,16 @@ func readCalendar(document []byte) (made *weather.Calendar, planes []string, isU
 	}
 	for _, month := range read.Months {
 		season := slices.Index(weather.Seasons[:], month.Season)
-		if season < 0 || max(month.Temperature, -month.Temperature) > play.MaximumDegrees || max(len(month.Name), len(read.Seasons[month.Season])) > play.MaximumTextBytes {
+		if season < 0 || !isDegrees(month.Temperature) || max(len(month.Name), len(read.Seasons[month.Season])) > play.MaximumTextBytes {
 			return nil, nil, false, errors.New("a month has a wrong season or temperature, or too long a name")
 		}
 		made.Months = append(made.Months, weather.Month{Name: month.Name, Season: season, SeasonName: read.Seasons[month.Season], Temperature: month.Temperature})
 	}
 	return made, read.Planes, read.IsUsual, nil
+}
+
+func isDegrees(number int64) bool {
+	return number >= -play.MaximumDegrees && number <= play.MaximumDegrees
 }
 
 func readClimate(document []byte) (*weather.Climate, error) {
@@ -261,8 +265,15 @@ func readClimate(document []byte) (*weather.Climate, error) {
 	}
 	made := &weather.Climate{Warmer: read.Warmer, IsInsideToo: read.IsInsideToo,
 		Always: [weather.Wind]uint8{weather.Rain: read.Always.Rain, weather.Snow: read.Always.Snow, weather.Fog: read.Always.Fog}}
-	if max(read.Warmer, -read.Warmer) > play.MaximumDegrees || slices.Max(made.Always[:]) > play.MaximumStrength {
+	if !isDegrees(read.Warmer) || slices.Max(made.Always[:]) > play.MaximumStrength {
 		return nil, errors.New("a temperature or strength is out of bounds")
+	}
+	for _, percents := range []map[string]int64{read.SpellPercent, read.FogPercent} {
+		for season, percent := range percents {
+			if !slices.Contains(weather.Seasons[:], season) || percent < 0 || percent > 100 {
+				return nil, errors.New("a percentage is out of bounds or of an unknown season: " + strconv.Quote(season))
+			}
+		}
 	}
 	for season, name := range weather.Seasons {
 		made.SpellPercent[season], made.FogPercent[season] = read.SpellPercent[name], read.FogPercent[name]

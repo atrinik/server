@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -64,6 +65,24 @@ func TestOpenSky(t *testing.T) {
 	}
 	if again, err := os.ReadFile(path); err != nil || !bytes.Equal(first, again) {
 		t.Error("the secret does not stay", err)
+	}
+
+	// Even 400 years later time goes on.
+	late, _, err := open(places, now.AddDate(400, 0, 0), nil)
+	later, _, wrong := open(places, now.AddDate(400, 0, 1), nil)
+	if err != nil || wrong != nil || later.Moment(0)-late.Moment(0) != 24*3600*20 {
+		t.Error("the calendar stands still", err, wrong)
+	}
+	// A secret that cannot be written leaves nothing that looks like one.
+	other := t.TempDir()
+	if err := errors.Join(os.Chmod(other, 0o700), os.MkdirAll(filepath.Join(other, "weather", "secret.new"), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := weatherSecret(other); err == nil {
+		t.Error("written over a directory")
+	}
+	if _, err := os.Stat(filepath.Join(other, "weather", "secret")); !os.IsNotExist(err) {
+		t.Error("something is there:", err)
 	}
 
 	// A world without a calendar has no weather.

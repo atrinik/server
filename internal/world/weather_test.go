@@ -200,3 +200,29 @@ func TestRealYear(t *testing.T) {
 		t.Log(line)
 	}
 }
+
+func TestBadCalendarsAndClimates(t *testing.T) {
+	calendar := func(month, more string) string {
+		return `{"day_minutes": 75, "year_1_began": "2026-11-01T00:00:00Z", "seasons": {"winter": "Cold"}, "months": [` + month + `]` + more + `}`
+	}
+	const good = `{"name": "One", "season": "winter", "temperature": -3}`
+	if _, _, _, err := readCalendar([]byte(calendar(good, ""))); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{
+		calendar(`{"name": "One", "season": "sommer", "temperature": 0}`, ""), calendar(`{"name": "One", "season": "winter", "temperature": -9223372036854775808}`, ""),
+		calendar(good, `, "fixed_hour": 24`), calendar(good, `, "fixed_month": 2`), calendar("", ""),
+	} {
+		if _, _, _, err := readCalendar([]byte(text)); err == nil {
+			t.Error("accepted:", text)
+		}
+	}
+	if _, err := readClimate([]byte(`{"warmer": -22, "spell_percent": {"winter": 100}, "fog_percent": {"autumn": 0}}`)); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{`{"warmer": -9223372036854775808}`, `{"spell_percent": {"sommer": 50}}`, `{"spell_percent": {"summer": 500}}`, `{"fog_percent": {"summer": -1}}`, `{"always": {"fog": 101}}`} {
+		if _, err := readClimate([]byte(text)); err == nil {
+			t.Error("accepted:", text)
+		}
+	}
+}
