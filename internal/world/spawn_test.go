@@ -135,6 +135,11 @@ func TestOddCreatures(t *testing.T) {
 	if err != nil || made != (Creature{Weight: 1e6, Look: 1, Level: 1, MostLevel: 1, Wanders: true, StandsStill: true}) {
 		t.Errorf("%+v %v", made, err)
 	}
+	for _, field := range []string{"is_flying", "is_at_home_in_snow"} {
+		if made, err := surveyor.creature(&twpack.Object{}, fields{field: true}, levelZone{}); err != nil || !made.IsOverSnow {
+			t.Error(field, "does not keep a creature from being slowed by snow", err)
+		}
+	}
 	if _, err := surveyor.creature(&twpack.Object{}, fields{"faction.name": "open"}, levelZone{}); err == nil {
 		t.Error("a faction above itself is accepted")
 	}
