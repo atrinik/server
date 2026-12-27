@@ -82,7 +82,7 @@ func (game *Game) breathe() {
 		before := air.sight
 		air.sight = sightTiles
 		if air.Any() {
-			air.Here = game.options.Sky.Here(index)
+			air.Here = game.here(index)
 			if air.LimitsSight {
 				air.sight = air.Sight()
 			}

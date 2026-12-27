@@ -226,3 +226,51 @@ func TestBadCalendarsAndClimates(t *testing.T) {
 		}
 	}
 }
+
+func TestOutside(t *testing.T) {
+	world, err := Load(t.Context(), "testdata/winter.twpack")
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := weather.Effects{SnowSlows: true, LimitsSight: true, Chills: true, ChangesHarm: true}
+	for _, area := range world.WeatherAreas() {
+		if want := map[bool]weather.Effects{true: all}[area.ID == "mountains"]; area.Effects != want {
+			t.Errorf("the effects in %s are %+v", area.ID, area.Effects) // The isle is gentle.
+		}
+	}
+	at := func(level int32, x, y int64) string {
+		outside := world.Level("overworld", level).Outside(x, y)
+		if outside.Area == 0 {
+			return "none"
+		}
+		return fmt.Sprintf("%s %d", world.WeatherAreas()[outside.Area-1].ID, outside.Floor)
+	}
+	for _, test := range []struct {
+		level int32
+		x, y  int64
+		want  string
+	}{
+		{0, 192, 1640, "mountains 0"}, {0, 193, 1640, "mountains 2"}, {0, 194, 1640, "mountains 3"}, {0, 195, 1640, "mountains 0"}, {0, 196, 1640, "mountains 1"},
+		{0, 215, 1654, "none"}, {0, 212, 1662, "mountains 1"}, {0, 230, 1640, "isle 1"}, {0, 36, 1651, "village 1"}, {0, 9999, 1, "none"},
+		{0, 43, 1636, "none"}, {0, 53, 1633, "none"}, {1, 53, 1633, "village 1"}, // under a roof, below a bridge, and on it
+		{-1, 62, 1658, "secret_vault 2"}, {-1, 52, 1658, "none"}, // in the hidden room, where fog is inside too, and in the cellar
+	} {
+		if got := at(test.level, test.x, test.y); got != test.want {
+			t.Errorf("%d,%d,%d: %s, not %s", test.level, test.x, test.y, got, test.want)
+		}
+	}
+	var fires []string
+	for _, edge := range [][4]int64{{202, 1639, 208, 1645}, {206, 1639, 212, 1645}, {214, 1652, 220, 1658}} {
+		world.Level("overworld", 0).Fires(edge[0], edge[1], edge[2], edge[3], func(x, y int64) { fires = append(fires, fmt.Sprint(x, ",", y)) })
+	}
+	if want := []string{"205,1642", "217,1655"}; !slices.Equal(fires, want) {
+		t.Errorf("the fires are %q", fires)
+	}
+	for _, spawn := range world.Spawns() {
+		for _, creature := range spawn.Creatures {
+			if creature.IsOverSnow != (world.Look(creature.Look).Name == "bat") {
+				t.Error("the wrong creature is not slowed by snow")
+			}
+		}
+	}
+}

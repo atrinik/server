@@ -133,6 +133,7 @@ type Game struct {
 	// airs is the weather of each area, or nil if it does nothing anywhere. isShort: one
 	// sees less far somewhere, and sightChanged: that is different since the last tick.
 	airs                  []air
+	here                  func(area int) weather.Here
 	isShort, sightChanged bool
 	chills                map[session.Character]chill
 	grid                  *sightGrid // the last one that was asked for
@@ -176,7 +177,7 @@ func New(options Options) *Game {
 		}
 	}
 	if areas := options.World.WeatherAreas(); options.Sky != nil && slices.ContainsFunc(areas, func(area weather.Area) bool { return area.Effects.Any() }) {
-		game.airs, game.chills = make([]air, len(areas)), make(map[session.Character]chill)
+		game.airs, game.chills, game.here = make([]air, len(areas)), make(map[session.Character]chill), options.Sky.Here
 		for index := range areas {
 			game.airs[index].Effects, game.airs[index].sight = areas[index].Effects, sightTiles
 		}
