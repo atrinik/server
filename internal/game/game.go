@@ -176,11 +176,8 @@ func New(options Options) *Game {
 			panic(err)
 		}
 	}
-	if areas := options.World.WeatherAreas(); options.Sky != nil && slices.ContainsFunc(areas, func(area weather.Area) bool { return area.Effects.Any() }) {
-		game.airs, game.chills, game.here = make([]air, len(areas)), make(map[session.Character]chill), options.Sky.Here
-		for index := range areas {
-			game.airs[index].Effects, game.airs[index].sight = areas[index].Effects, sightTiles
-		}
+	if options.Sky != nil {
+		game.airs, game.chills, game.here = newAirs(options.World.WeatherAreas()), make(map[session.Character]chill), options.Sky.Here
 	}
 	game.furnish()
 	game.populate(options.World.Spawns())

@@ -254,10 +254,11 @@ func storm(places *world.World, settings settings) (*weather.Sky, error) {
 		return nil, errors.New("-weather needs a world with a calendar")
 	}
 	var forced []weather.Forced
+	deepest := uint8(100)
 	for _, area := range places.WeatherAreas() {
 		wanted := weather.Forced{Area: area.ID, Strengths: [weather.Wind]uint8{weather.Rain: 100, weather.Fog: 100}}
 		if settings.snow {
-			wanted.Strengths, wanted.Depth = [weather.Wind]uint8{weather.Snow: 100, weather.Fog: 100}, 100
+			wanted.Strengths, wanted.Depth = [weather.Wind]uint8{weather.Snow: 100, weather.Fog: 100}, &deepest
 		}
 		forced = append(forced, wanted)
 	}

@@ -240,8 +240,9 @@ func (game *Game) serve(character *character) {
 	if character.weighed != character.carried {
 		character.load = character.carried.Load()
 		character.weighed = character.carried
-		game.setSpeed(character, character.slowness())
 	}
+	// Load, snow and cold are told as one change, or the page would hear of only the last.
+	game.setSpeed(character, character.slowness())
 	if character.hero.geared != character.carried {
 		game.embody(character)
 	}
@@ -713,7 +714,8 @@ const (
 	mostSpeedAhead = 20
 )
 
-// setSpeed makes a character as slow as what it carries, a few steps later.
+// setSpeed makes a character as slow as wanted, a few steps later. It is called once in a
+// tick, because one change is told.
 func (game *Game) setSpeed(character *character, slow int) {
 	last := character.slow
 	if count := len(character.slower); count > 0 {

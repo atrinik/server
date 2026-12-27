@@ -70,9 +70,9 @@ type Area struct {
 type Forced struct {
 	Area      string
 	Strengths [Wind]uint8
-	// Depth is how much of the deepest snow lies at the beginning, in percent, or 0 for
-	// what the weather before has left.
-	Depth uint8
+	// Depth is how much of the deepest snow lies at the beginning, in percent. Without it
+	// that is what the weather before has left.
+	Depth *uint8
 }
 
 // Secret keeps players from working out the weather to come.
@@ -142,12 +142,12 @@ func New(areas []Area, secret Secret, begins Moment, forced []Forced) (*Sky, err
 		if index < 0 {
 			return nil, fmt.Errorf("the world has no weather area %q", wanted.Area)
 		}
-		if max(wanted.Strengths[Rain], wanted.Strengths[Snow], wanted.Strengths[Fog], wanted.Depth) > 100 {
+		if max(wanted.Strengths[Rain], wanted.Strengths[Snow], wanted.Strengths[Fog]) > 100 || wanted.Depth != nil && *wanted.Depth > 100 {
 			return nil, errors.New("weather has a strength and a depth from 0 to 100")
 		}
 		sky.areas[index].force(wanted.Strengths, begins)
-		if wanted.Depth > 0 {
-			sky.areas[index].ground.Snow = int64(wanted.Depth) * MostGround / 100
+		if wanted.Depth != nil {
+			sky.areas[index].ground.Snow = int64(*wanted.Depth) * MostGround / 100
 		}
 	}
 	for _, area := range sky.areas {

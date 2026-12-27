@@ -174,8 +174,8 @@ func TestDateAndWeather(t *testing.T) {
 			t.Error(text, date)
 		}
 	}
-	forced, err := (WorldConfig{Weather: []string{"brynknot,0,60,100", "asteria,1,0,0,90"}}).ForcedWeather()
-	if err != nil || !reflect.DeepEqual(forced, []weather.Forced{{Area: "brynknot", Strengths: [weather.Wind]uint8{0, 60, 100}}, {Area: "asteria", Strengths: [weather.Wind]uint8{1, 0, 0}, Depth: 90}}) {
+	forced, err := (WorldConfig{Weather: []string{"brynknot,0,60,100", "asteria,1,0,0,0"}}).ForcedWeather()
+	if err != nil || !reflect.DeepEqual(forced, []weather.Forced{{Area: "brynknot", Strengths: [weather.Wind]uint8{0, 60, 100}}, {Area: "asteria", Strengths: [weather.Wind]uint8{1, 0, 0}, Depth: new(uint8)}}) {
 		t.Error(forced, err)
 	}
 	for _, text := range []string{"", "brynknot", "brynknot,1,2", "brynknot,1,2,101", "brynknot,1,2,-3", "brynknot,1,2,3,101", "brynknot,1,2,3,4,5", ",1,2,3"} {

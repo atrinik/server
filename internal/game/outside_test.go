@@ -595,14 +595,51 @@ func TestSwitches(t *testing.T) {
 			t.Errorf("%+v: %v", effects, got)
 		}
 	}
-	// In the usual test world only the snow of the mountains has an effect, and without
-	// any the game does not even look at the weather.
-	places, err := loadShots()
+}
+
+// Where the weather does nothing anywhere, the game does not even look at it.
+func TestNoSwitches(t *testing.T) {
+	t.Parallel()
+	places, err := loadWinter()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if game := New(Options{World: places}); game.airs != nil {
-		t.Error("a world without weather has effects")
+	for _, does := range []bool{true, false} {
+		areas := slices.Clone(places.WeatherAreas())
+		for index := range areas {
+			if !does {
+				areas[index].Effects = weather.Effects{}
+			}
+		}
+		if got := newAirs(areas) != nil; got != does {
+			t.Errorf("with effects: %t, and the game looks at the weather: %t", does, got)
+		}
+	}
+}
+
+// Many players in fog that comes and goes, for the race detector: their sights are looked
+// at side by side.
+func TestManyInFog(t *testing.T) {
+	t.Parallel()
+	here := &weather.Here{}
+	game := newWinter(t, here)
+	game.lookers = 4
+	var all []*Visit
+	for id := range 40 {
+		state := at(archer(), place{"overworld", 0, 198.5 + float64(id%8), 1630.5 + 3*float64(id/8)})
+		all = append(all, game.Enter(Entry{ID: session.Character(id + 1), Seat: 1, Name: "Hero", State: state, Strength: 100, SeesItems: true, SeesWeather: true}))
+	}
+	for tick := range uint32(5 * ticksPerSecond) {
+		if here.Fog = 0; tick/ticksPerSecond%2 == 1 {
+			here.Fog = 100
+		}
+		game.Tick()
+		for index, visit := range all {
+			visit.Steps(tick+1, []Direction{{int8(index%3*60 - 60), 90}})
+			if _, err := visit.Take(); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }
 

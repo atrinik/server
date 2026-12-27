@@ -229,8 +229,9 @@ func serveFrom(t *testing.T, state, pack string, beginning *twpiece.Tile, log io
 	loop, stopLoop := context.WithCancel(context.Background())
 	var sky *weather.Sky
 	if calendar := town.Calendar(town.Start().Plane); calendar != nil {
-		// It snows in the village.
-		sky, err = weather.New(town.WeatherAreas(), weather.Secret{}, calendar.When(weather.Date{Year: 3, Month: 1, Day: 5, Hour: 12}), []weather.Forced{{Area: "village", Strengths: [weather.Wind]uint8{0, 100, 0}}, {Area: "mountains", Strengths: [weather.Wind]uint8{0, 60, 80}, Depth: 90}})
+		// It snows in the village, and lies deep in the mountains.
+		depth := uint8(90)
+		sky, err = weather.New(town.WeatherAreas(), weather.Secret{}, calendar.When(weather.Date{Year: 3, Month: 1, Day: 5, Hour: 12}), []weather.Forced{{Area: "village", Strengths: [weather.Wind]uint8{0, 100, 0}}, {Area: "mountains", Strengths: [weather.Wind]uint8{0, 60, 80}, Depth: &depth}})
 		if err != nil {
 			t.Fatal(err)
 		}

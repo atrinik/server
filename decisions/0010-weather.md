@@ -303,7 +303,7 @@ messages by the rule above. Nothing is told for each tile but its area and its k
 | | Estimate for 500 players |
 | --- | --- |
 | Weather and ground of 25 areas | One step of the rule every 5 seconds each: nothing that can be measured |
-| Speed, cold and open sky for each character | A few comparisons once a second, spread over 20 ticks |
+| Speed, cold and open sky for each character | A few comparisons once a second: for all players in the same tick, for creatures spread over 20 |
 | Sight | One more number to compare for each pair that is compared today. In fog there is less to tell |
 | Sent | About 20 bytes for each point and page, some six points for each spell and area |
 | Memory | A bit for each tile. Loading looks at each tile once more |
@@ -313,7 +313,7 @@ The goal stays that of 0006. Row E3 and E4 measure it with 500 players in a snow
 ## Trying it out
 
 The operator can start a server at any moment of the calendar, with `-date`, and with any weather, with `-weather=AREA,RAIN,SNOW,FOG` or `-weather=AREA,RAIN,SNOW,FOG,DEPTH`, where the last is how deep snow lies at the beginning. Both are for trying out and say so in the log. Only what the operator starts can have them, no player. The command-line client shows
-date, weather and cold with `weather`.
+date and weather with `weather`, and cold with `self`.
 
 ## As built
 

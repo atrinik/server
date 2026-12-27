@@ -1,6 +1,8 @@
 package game
 
 import (
+	"slices"
+
 	"github.com/atrinik/server/internal/fight"
 	"github.com/atrinik/server/internal/items"
 	"github.com/atrinik/server/internal/session"
@@ -71,6 +73,18 @@ type air struct {
 	weather.Effects
 	weather.Here
 	sight int64
+}
+
+// newAirs is for the areas of a world, or nil if the weather does nothing in any of them.
+func newAirs(areas []weather.Area) []air {
+	if !slices.ContainsFunc(areas, func(area weather.Area) bool { return area.Effects.Any() }) {
+		return nil
+	}
+	airs := make([]air, len(areas))
+	for index := range areas {
+		airs[index].Effects, airs[index].sight = areas[index].Effects, sightTiles
+	}
+	return airs
 }
 
 // breathe finds out what the weather does in this tick. Where all effects are switched
@@ -165,7 +179,6 @@ func (game *Game) feel(one *character) {
 	} else {
 		outside.cold = max(outside.cold-changes, goal*coldPoint)
 	}
-	game.setSpeed(one, one.slowness())
 	game.drown(one, air)
 }
 

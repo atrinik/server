@@ -85,8 +85,12 @@ func (configuration WorldConfig) ForcedWeather() ([]weather.Forced, error) {
 	for _, text := range configuration.Weather {
 		parts := strings.Split(text, ",")
 		forced := weather.Forced{Area: parts[0]}
-		wanted := []*uint8{&forced.Strengths[weather.Rain], &forced.Strengths[weather.Snow], &forced.Strengths[weather.Fog], &forced.Depth}
-		isGood := (len(parts) == len(wanted) || len(parts) == 1+len(wanted)) && parts[0] != ""
+		wanted := []*uint8{&forced.Strengths[weather.Rain], &forced.Strengths[weather.Snow], &forced.Strengths[weather.Fog]}
+		if len(parts) == 2+len(wanted) {
+			forced.Depth = new(uint8)
+			wanted = append(wanted, forced.Depth)
+		}
+		isGood := len(parts) == 1+len(wanted) && parts[0] != ""
 		for index := 1; isGood && index < len(parts); index++ {
 			number, err := strconv.ParseUint(parts[index], 10, 8)
 			isGood = err == nil && number <= 100

@@ -23,7 +23,11 @@ and slot NUMBER item ITEM, slot NUMBER spell SPELL or slot NUMBER for nothing.`
 	longestFight = 5 * time.Minute
 	// closeTiles is how near the client goes to somebody it fights.
 	closeTiles = 1.2
+	// tiringCold is from when on nobody recovers outside.
+	tiringCold = 50
 )
+
+var errTooCold = errors.New("you are too cold to recover outside; go indoors or to a fire")
 
 // arms is what the client knows about fights. The mutex of the picture protects
 // it.
@@ -313,6 +317,11 @@ func (client *client) handleFight(words []string) (bool, error) {
 			}
 		}
 		if err := client.waitFor(longestFight, func() bool { return client.vitals != nil && client.vitals.GetHealth() == client.vitals.GetMaxHealth() }); err != nil {
+			client.mu.Lock()
+			defer client.mu.Unlock()
+			if client.cold.GetNow() >= tiringCold {
+				return true, errTooCold
+			}
 			return true, err
 		}
 		fmt.Fprintln(client.output, "You are well.")
