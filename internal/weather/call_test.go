@@ -1,6 +1,11 @@
 package weather
 
-import "testing"
+import (
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+)
 
 // called is a sky and the same one in which nobody calls.
 func called(t *testing.T, climate *Climate, secret byte, begins Moment, forced ...Forced) (sky, usual *Sky) {
@@ -200,15 +205,16 @@ func TestOutlook(t *testing.T) {
 			begins := brynknot().When(Date{Year: 1, Month: 8, Day: 5})
 			const step = 1_000
 			sky := one(t, climates()[climate], secret, begins)
-			type report struct {
-				at      Moment
-				outlook string
-			}
-			var reports []report
 			type begin struct {
 				at   Moment
 				what string
 			}
+			type report struct {
+				at      Moment
+				outlook []string
+			}
+			var stops []begin
+			var reports []report
 			var seen []begin
 			before := [kinds]int64{}
 			for tick := uint32(1); tick < 400_000; tick++ {
@@ -221,6 +227,9 @@ func TestOutlook(t *testing.T) {
 					if now > 0 && before[kind] == 0 {
 						seen = append(seen, begin{sky.now, name})
 					}
+					if now == 0 && before[kind] > 0 {
+						stops = append(stops, begin{sky.now, name})
+					}
 					if now >= Storm && kind != Fog {
 						seen[len(seen)-1].what = "storm"
 					}
@@ -228,18 +237,31 @@ func TestOutlook(t *testing.T) {
 				}
 			}
 			for _, one := range reports {
-				said[one.outlook]++
+				for _, name := range one.outlook {
+					said[name]++
+				}
+				next := one.outlook[len(one.outlook)-1]
 				// A point is not to be seen until its strength is 1, some ticks later.
 				const slack = 60
-				isTrue := one.outlook == "nothing"
+				ends := false
+				for _, stop := range stops {
+					ends = ends || stop.at > one.at && stop.at <= one.at+hours+slack && (strings.TrimPrefix(one.outlook[0], "now_") == stop.what || one.outlook[0] == "now_storm" && stop.what != "fog")
+				}
+				if next == "ends" && !ends || next == "stays" && ends && !slices.ContainsFunc(stops, func(stop begin) bool { return stop.at > one.at+hours-slack && stop.at <= one.at+hours+slack }) {
+					t.Errorf("at %d they say %q", one.at, one.outlook)
+				}
+				if next == "ends" || next == "stays" {
+					next = "nothing"
+				}
+				isTrue := next == "nothing"
 				for _, begin := range seen {
 					if begin.at <= one.at+slack || begin.at > one.at+hours+slack {
 						continue
 					}
-					if one.outlook == "nothing" && begin.at <= one.at+hours {
+					if next == "nothing" && begin.at <= one.at+hours {
 						isTrue = false
 					}
-					isTrue = isTrue || begin.what == one.outlook
+					isTrue = isTrue || begin.what == next
 				}
 				if !isTrue {
 					t.Errorf("at %d they say %q", one.at, one.outlook)
@@ -250,6 +272,33 @@ func TestOutlook(t *testing.T) {
 	for _, name := range Outlooks {
 		if said[name] < 5 {
 			t.Error("hardly ever said:", name, said)
+		}
+	}
+}
+
+// What somebody called is seen, but nobody knows it before. What the operator wants stays.
+func TestOutlookOnACall(t *testing.T) {
+	quiet := climates()["mild"]
+	quiet.SpellPercent, quiet.FogPercent = [4]int64{}, [4]int64{}
+	sky, _ := called(t, quiet, 1, 0)
+	sky.Advance(1)
+	sky.Call(0, CallSnow)
+	if said := sky.Outlook(0); !reflect.DeepEqual(said, []string{"nothing"}) {
+		t.Error(said)
+	}
+	for tick := uint32(2); tick < 2*aheadTicks; tick++ {
+		sky.Advance(tick)
+	}
+	if said := sky.Outlook(0); !reflect.DeepEqual(said, []string{"now_snow", "ends"}) {
+		t.Error(said)
+	}
+	for strengths, want := range map[[Wind]uint8]string{{Rain: 50}: "now_rain", {Snow: 95}: "now_storm", {Fog: 60}: "now_fog"} {
+		sky, _ := called(t, climates()["mild"], 1, 0, Forced{Area: "here", Strengths: strengths})
+		for tick := uint32(1); tick < 3*aheadTicks; tick++ {
+			sky.Advance(tick)
+		}
+		if said := sky.Outlook(0); !reflect.DeepEqual(said, []string{want, "stays"}) {
+			t.Error(want, said)
 		}
 	}
 }

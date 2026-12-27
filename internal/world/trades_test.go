@@ -366,7 +366,7 @@ func opens(book *story.Book, one *Creature, own story.Own, random *rand.Rand, ke
 		}
 		seen[topic] = true
 		scene := &story.Scene{Own: own, Player: "Somebody", Speaker: "Another", Option: one.Option, IsMale: true, HasTrade: true, HasOffers: true,
-			Now: time.Unix(1_800_000_000, 0), Keys: keys, Random: random, Outlook: func() string { return weather.Outlooks[0] }}
+			Now: time.Unix(1_800_000_000, 0), Keys: keys, Random: random, Outlook: func() []string { return weather.Outlooks[:1] }}
 		reply, err := book.Say(scene, one.Talk, topic)
 		if err != nil {
 			refusal = cmp.Or(refusal, err)

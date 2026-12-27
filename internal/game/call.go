@@ -62,9 +62,9 @@ func (game *Game) callWeather(one *character, key uint64, call weather.Call) (re
 }
 
 // outlook is what comes where a character is. Indoors nobody can tell.
-func (game *Game) outlook(one *character) string {
+func (game *Game) outlook(one *character) []string {
 	if area := int(game.outsideOf(one).Area) - 1; area >= 0 && game.options.Sky != nil {
 		return game.options.Sky.Outlook(area)
 	}
-	return weather.Outlooks[0]
+	return weather.Outlooks[:1]
 }

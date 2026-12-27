@@ -84,7 +84,7 @@ func TestRealStories(t *testing.T) {
 	}
 	say := func(own story.Own, talk, topic, option string) (*story.Reply, error) {
 		scene := &story.Scene{HasTrade: hasTrade[talk], HasOffers: hasTrade[talk], Own: own, Player: "Somebody", Speaker: "Another", Option: option, IsMale: random.IntN(2) == 0, IsFemale: random.IntN(2) == 0, Now: now, Keys: keys, Random: random,
-			Outlook: func() string { return weather.Outlooks[random.IntN(len(weather.Outlooks))] }}
+			Outlook: func() []string { return weather.Outlooks[random.IntN(len(weather.Outlooks)):] }}
 		reply, err := book.Say(scene, talk, topic)
 		if errors.Is(err, story.ErrNotPossible) {
 			unbuilt[err.Error()]++

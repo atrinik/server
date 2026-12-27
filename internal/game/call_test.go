@@ -145,13 +145,15 @@ func TestOutlookOfAPlace(t *testing.T) {
 		for range 5 * 60 * ticksPerSecond {
 			game.Tick()
 		}
-		said[game.outlook(player.me())] = true
+		for _, name := range game.outlook(player.me()) {
+			said[name] = true
+		}
 	}
-	if !said["snow"] || said["rain"] {
+	if !said["snow"] || !said["now_snow"] || said["rain"] {
 		t.Error(said)
 	}
 	player.move(hut)
-	if game.outlook(player.me()) != "nothing" {
+	if said := game.outlook(player.me()); !slices.Equal(said, []string{"nothing"}) {
 		t.Error("somebody indoors knows the weather")
 	}
 }

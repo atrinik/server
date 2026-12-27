@@ -391,7 +391,11 @@ func (run *run) act(step *Step) error {
 	case "say_aloud_one_of":
 		run.line(Line{Kind: Aloud, Text: run.fill(step.Texts[run.scene.Random.IntN(len(step.Texts))], step)})
 	case "tell_weather":
-		run.show(SpeechPart{Text: run.fill(step.Forecast[run.scene.Outlook()], step), Color: step.Color})
+		var texts []string
+		for _, name := range run.scene.Outlook() {
+			texts = append(texts, step.Forecast[name])
+		}
+		run.show(SpeechPart{Text: run.fill(strings.Join(texts, " "), step), Color: step.Color})
 	case "hint":
 		run.line(Line{Kind: Hint, Text: run.fill(step.Text, step), Help: step.Help, Seconds: min(max(step.Seconds, 0), mostSeconds)})
 	case "change_item":

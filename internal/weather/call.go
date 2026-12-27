@@ -98,37 +98,66 @@ func directionAt(points []Point, moment Moment) (direction uint8) {
 	return direction
 }
 
-// Outlooks are what somebody can say of the weather to come, by the names that the world
-// has for them.
-var Outlooks = []string{"nothing", "rain", "snow", "storm", "fog"}
+// Outlooks are what somebody can say of the weather, by the names that the world has for
+// them: what comes, what there is now, and whether that ends.
+var Outlooks = []string{"nothing", "rain", "snow", "storm", "fog", "now_rain", "now_snow", "now_storm", "now_fog", "ends", "stays"}
 
 // outlookHours is how far ahead people see.
 const outlookHours = 3
 
-// Outlook is what begins in an area within the next hours, by its ordinary weather: a storm
-// if there is one, or else what comes first. What somebody will call nobody knows.
-func (sky *Sky) Outlook(index int) string {
+// Outlook is what somebody in an area says, one or two of Outlooks. First what there is
+// now, if anything, and then what begins within the next hours: a storm if there is one, or
+// else what comes first. If nothing does, it is whether what there is ends by then. All that
+// is to come is by the ordinary weather: what somebody has called or will call nobody knows.
+func (sky *Sky) Outlook(index int) []string {
 	area := sky.areas[index]
-	outlook, first := "nothing", sky.now+Moment(outlookHours*area.Calendar.DayTicks/hoursPerDay)+1
-	last := first
+	last := sky.now + Moment(outlookHours*area.Calendar.DayTicks/hoursPerDay) + 1
+	now := func(kind Kind) int64 { return StrengthAt(area.lines[kind].points, sky.now) }
+	isNow, isFog := "", false
+	switch rain, snow := now(Rain), now(Snow); {
+	case max(rain, snow) >= Storm:
+		isNow = "now_storm"
+	case snow > 0 && snow >= rain:
+		isNow = "now_snow"
+	case rain > 0:
+		isNow = "now_rain"
+	case now(Fog) > 0:
+		isNow, isFog = "now_fog", true
+	}
+	next, first := "", last
+	// What the operator or the climate wants never ends.
+	stays := area.isForced || isFog && !area.hasFog() || !isFog && !area.hasSpells()
 	for window := down(int64(sky.now), windowTicks); area.hasSpells() && window*windowTicks < int64(last); window++ {
 		spell, comes := sky.spellIn(area, window)
-		if !comes || spell.begins <= sky.now || spell.begins >= last {
-			continue
-		}
-		if spell.strength >= Storm {
-			return "storm"
-		}
-		if spell.begins < first {
-			if outlook, first = "rain", spell.begins; spell.kind == Snow {
-				outlook = "snow"
+		if comes && spell.begins <= sky.now {
+			stays = stays || !isFog && spell.ends >= last
+		} else if comes && spell.begins < last && next != "storm" {
+			if spell.strength >= Storm {
+				next = "storm"
+			} else if spell.begins < first {
+				if next, first = "rain", spell.begins; spell.kind == Snow {
+					next = "snow"
+				}
 			}
 		}
 	}
 	for day := down(int64(sky.now), area.Calendar.DayTicks); area.hasFog() && day*area.Calendar.DayTicks < int64(last); day++ {
-		if fog, comes := sky.fogIn(area, day); comes && fog.begins > sky.now && fog.begins < first {
-			outlook, first = "fog", fog.begins
+		fog, comes := sky.fogIn(area, day)
+		if comes && fog.begins <= sky.now {
+			stays = stays || isFog && fog.ends >= last
+		} else if comes && fog.begins < first && next != "storm" {
+			next, first = "fog", fog.begins
 		}
 	}
-	return outlook
+	switch {
+	case isNow == "" && next == "":
+		return []string{"nothing"}
+	case isNow == "":
+		return []string{next}
+	case next != "":
+		return []string{isNow, next}
+	case stays:
+		return []string{isNow, "stays"}
+	}
+	return []string{isNow, "ends"}
 }

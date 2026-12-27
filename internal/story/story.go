@@ -316,8 +316,8 @@ type Scene struct {
 	Faces  string
 	IsNear func(layer, named string, tiles int64) bool
 
-	// Outlook is what weather comes, as one of weather.Outlooks.
-	Outlook func() string
+	// Outlook is what weather there is and comes, as some of weather.Outlooks.
+	Outlook func() []string
 
 	Now    time.Time
 	Keys   *items.NewKeys
