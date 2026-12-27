@@ -627,7 +627,7 @@ fit together. An item made at random gets the line of its picture.
 - **What a browser does not know** it leaves out, and draws plain clothes there, as where nothing is
   worn. They follow from the character's name, by a rule in the content. So do skin and hair, until the player has
   chosen them. [ADR 0011](0011-look-choices.md) says how, and uses the numbers that the protocol sets aside in the figure.
-- **Bodies.** The browser takes the body from `animation`, as before. There are a man and a woman, for humans and half-elves.
+- **Bodies.** The browser takes the body from `animation`, as before, until the player has chosen one by [ADR 0011](0011-look-choices.md). There are a man and a woman, for humans and half-elves.
   Dwarves and thelra keep their old pictures until they have bodies, and their figures are told all the same.
 - **Creatures and townspeople** have no figure. What they carry stays unknown, as before. Clothes for guards can use the
   same field later, but must not show what one can win from them.
@@ -1176,7 +1176,7 @@ saving on.
 
 Chat, parties, guilds, houses, bank, post and auctions; making dyes ([ADR 0009](0009-dyes.md)); players against players; other
 quests and skills beyond what Brynknot needs; creatures of more than one tile; random
-dungeons; saving what lies in the world. They belong to step 4. Choosing skin and hair comes earlier, by the rows of
+dungeons; saving what lies in the world. They belong to step 4. Choosing body, skin and hair comes earlier, by the rows of
 [ADR 0011](0011-look-choices.md#what-goes-in-which-order). Scripts belong to step 4, too; their rows
 in [ADR 0008](0008-starlark-scripts.md#order-of-the-work) come right after C5 and S9.
 
