@@ -99,6 +99,7 @@ type character struct {
 	view                  view
 	holding               holding
 	seesItems, knowsSpeed bool
+	seesWeather           bool
 	// seesFights: the page can show a fight. Creatures strike nobody who would
 	// not know what happens.
 	seesFights bool

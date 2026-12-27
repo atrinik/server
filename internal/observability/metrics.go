@@ -113,7 +113,7 @@ var (
 	SentKinds = []string{"unknown", "hello", "logged-in", "login-refused", "alive-check", "goodbye", "arrived", "pieces", "place", "sight", "positions",
 		"characters", "refused", "leaving", "saving",
 		"done", "inventory", "contents", "closed", "item-details", "reading",
-		"own", "targeted", "fight", "died", "speech", "talk-ended", "line", "journal", "trade", "trade-ended", "dyed"}
+		"own", "targeted", "fight", "died", "speech", "talk-ended", "line", "journal", "trade", "trade-ended", "dyed", "calendar", "weather", "lightning", "weather-called"}
 	ReceivedKinds = []string{"unknown", "hello", "login", "resume", "token-received", "alive", "steps", "use-exit", "corrections",
 		"register", "make-character", "name-character", "enter", "leave", "stay",
 		"take", "take-all", "drop", "drop-money", "put", "wear", "take-off", "use-bag", "use-item", "examine", "open", "close",
@@ -168,7 +168,7 @@ func defaultDescriptors() []Descriptor {
 		{Name: "atrinik_path_searches_total", Help: "Searches for the way of a creature", Unit: "searches", Kind: Counter},
 		{Name: "atrinik_path_places_total", Help: "Places that searches for a way looked at", Unit: "places", Kind: Counter},
 		{Name: "atrinik_path_searches_waited_total", Help: "Times that a search was left for the next tick", Unit: "searches", Kind: Counter},
-		{Name: "atrinik_tick_seconds", Help: "How long a tick of the game and its parts took", Unit: "seconds", Kind: Histogram, Labels: map[string][]string{"part": {"walking", "fights", "creatures", "paths", "items", "telling", "saving", "all"}}, Buckets: []float64{0.0001, 0.00025, 0.001, 0.005, 0.01, 0.025, 0.05, 0.1}},
+		{Name: "atrinik_tick_seconds", Help: "How long a tick of the game and its parts took", Unit: "seconds", Kind: Histogram, Labels: map[string][]string{"part": {"weather", "walking", "fights", "creatures", "paths", "items", "telling", "saving", "all"}}, Buckets: []float64{0.0001, 0.00025, 0.001, 0.005, 0.01, 0.025, 0.05, 0.1}},
 		{Name: "atrinik_operation_seconds", Help: "Bounded operation duration", Unit: "seconds", Kind: Histogram, Labels: map[string][]string{"operation": {"packet", "map-load", "save", "content-handler", "password-check"}}, Buckets: []float64{0.001, 0.01, 0.1, 1, 5}},
 	}
 }

@@ -79,6 +79,9 @@ func messages(update *game.Update, places *world.World) []*playv1alpha1.ServerMe
 			},
 		}}})
 	}
+	if update.Calendar != nil {
+		messages = append(messages, calendarMessage(update.Calendar))
+	}
 	if len(update.Chunks) > 0 || update.Arrived != nil {
 		chunks := make([]*playv1alpha1.Chunk, len(update.Chunks))
 		for index, chunk := range update.Chunks {
@@ -90,6 +93,7 @@ func messages(update *game.Update, places *world.World) []*playv1alpha1.ServerMe
 		}
 		messages = append(messages, &playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Pieces{Pieces: &playv1alpha1.Pieces{Chunks: chunks}}})
 	}
+	messages = append(messages, weatherMessages(update)...)
 	if place := update.Place; place != nil {
 		messages = append(messages, &playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Place{Place: &playv1alpha1.Place{Name: place.Name, Music: place.Music}}})
 	}

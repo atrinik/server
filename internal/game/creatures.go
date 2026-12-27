@@ -73,6 +73,8 @@ type den struct {
 	random *rand.Rand
 	// due is the tick in which the next creature appears, if there is none.
 	due uint32
+	// isCertain: nothing was here yet, and the first try succeeds.
+	isCertain bool
 
 	isAwake bool
 	who     *character
@@ -178,7 +180,7 @@ func (game *Game) populate(spawns []world.Spawn) {
 		one.due = uint32(one.random.Int64N(int64(spawn.Every/TickTime) + 1))
 		if !spawn.FirstIsCertain {
 			one.wait(one.due)
-		} else if slices.ContainsFunc(spawn.Creatures, func(kind world.Creature) bool { return kind.Talk != "" }) {
+		} else if one.isCertain = true; slices.ContainsFunc(spawn.Creatures, func(kind world.Creature) bool { return kind.Talk != "" }) {
 			one.due = 0 // A new player may need them right after the server started.
 		}
 		at := area{spawn.At.Plane, x >> 5, y >> 5}
@@ -196,26 +198,36 @@ func (den *den) wait(first uint32) {
 	den.due = uint32(min(due, never))
 }
 
-// appear lets a new creature be there.
-func (game *Game) appear(den *den) {
+// appear lets a new creature be there, one of those whose hours it is. If there is
+// none, the den waits.
+func (game *Game) appear(den *den) bool {
 	all := 0
 	for index := range den.spawn.Creatures {
-		all += den.spawn.Creatures[index].Weight
-	}
-	rolled := den.random.IntN(all)
-	kind := &den.spawn.Creatures[0]
-	for index := range den.spawn.Creatures {
-		kind = &den.spawn.Creatures[index]
-		if rolled -= kind.Weight; rolled < 0 {
-			break
+		if kind := &den.spawn.Creatures[index]; game.isOut(den, kind) {
+			all += kind.Weight
 		}
 	}
+	if all == 0 {
+		game.waitForHours(den)
+		return false
+	}
+	rolled := den.random.IntN(all)
+	var kind *world.Creature
+	for index := range den.spawn.Creatures {
+		if one := &den.spawn.Creatures[index]; game.isOut(den, one) {
+			if kind, rolled = one, rolled-one.Weight; rolled < 0 {
+				break
+			}
+		}
+	}
+	den.isCertain = false
 	calm, fast := game.gaitOf(kind.Speed), game.gaitOf(chaseTimes*kind.Speed)
 	den.who = &character{plane: den.spawn.At.Plane, level: den.spawn.At.Level, at: den.at, facing: facingSouth, look: kind.Look,
 		idle: 2 * stoppedTicks, creature: &creature{den: den, kind: kind, calm: calm, fast: fast,
 			// With the finder of the fast one, a way that it has begun goes on without a step back.
 			near: &gait{walker: calm.walker, finder: fast.finder, step: calm.step}}}
 	game.arm(den.who)
+	return true
 }
 
 // gaitOf returns how to move at so many tiles a second. Whoever is slower or
@@ -334,10 +346,11 @@ func (game *Game) live() {
 	})
 	for _, den := range game.awake {
 		if den.who == nil {
-			if game.tick < den.due {
+			if game.tick < den.due || !game.appear(den) {
 				continue
 			}
-			game.appear(den)
+		} else if game.goesHome(den) {
+			continue
 		} else {
 			game.contain(den.who, game.act)
 		}

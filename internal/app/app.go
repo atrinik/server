@@ -111,7 +111,7 @@ func (application *App) SetReady(what string) { application.health.SetReady(true
 // Ticked records one tick of the game and how long its parts took.
 func (application *App) Ticked(ticked game.Ticked) {
 	application.health.Tick(time.Now())
-	for part, took := range map[string]time.Duration{"walking": ticked.Walking, "fights": ticked.Fights, "creatures": ticked.Creatures, "items": ticked.Items,
+	for part, took := range map[string]time.Duration{"weather": ticked.Weather, "walking": ticked.Walking, "fights": ticked.Fights, "creatures": ticked.Creatures, "items": ticked.Items,
 		"paths": ticked.Paths, "telling": ticked.Telling, "saving": ticked.Saving, "all": ticked.All()} {
 		_ = application.metrics.Observe("atrinik_tick_seconds", took.Seconds(), map[string]string{"part": part})
 	}

@@ -73,7 +73,7 @@ func TestWorldSettings(t *testing.T) {
 		t.Error("accepted a path that no file can have")
 	}
 	configuration.World = WorldConfig{Pack: "/srv/world.twpack", ArtRelease: "v1.2.3"}
-	if configuration.Redacted().World != configuration.World {
+	if !reflect.DeepEqual(configuration.Redacted().World, configuration.World) {
 		t.Error("the world is not shown")
 	}
 }

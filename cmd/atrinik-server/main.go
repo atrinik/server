@@ -121,6 +121,11 @@ func parseConfig(arguments []string, stderr io.Writer) (config.Config, error) {
 	flags.StringVar(&settings.World.Pack, "pack", settings.World.Pack, "compiled world `file`, a Tilewright pack")
 	flags.StringVar(&settings.World.ArtRelease, "art-release", settings.World.ArtRelease, "`release` of atrinik/content that the pack was made from, such as v1.2.3")
 	flags.StringVar(&settings.World.Start, "start", settings.World.Start, "`tile` where new characters begin, as plane,level,x,y (default: the ship at the Deserted Island, or Brynknot in a world without it)")
+	flags.StringVar(&settings.World.Date, "date", settings.World.Date, "`date` of the world's calendar at which the server starts, as year-month-day or year-month-day,hour:minute; only for trying out")
+	flags.Func("weather", "weather that an area has all the time, as `AREA,RAIN,SNOW,FOG` with strengths from 0 to 100; repeat for more areas; only for trying out", func(weather string) error {
+		settings.World.Weather = append(settings.World.Weather, weather)
+		return nil
+	})
 	settings.AdminToken = os.Getenv("ATRINIK_ADMIN_TOKEN")
 	if err := flags.Parse(arguments); err != nil {
 		return config.Config{}, err
@@ -415,12 +420,16 @@ func serve(ctx context.Context, arguments []string, stdout, stderr io.Writer) (f
 		logger.Event(ctx, slog.LevelWarn, "storage", "accounts.upgraded",
 			"the accounts now have the form of this version, which older servers cannot read; a copy of them as they were is beside them, with accounts-version in its name")
 	}
+	sky, err := openSky(ctx, places, settings, time.Now(), logger)
+	if err != nil {
+		return errors.Join(err, store.Close())
+	}
 	runtime := app.New(settings, logger)
 	saver := saving.New(saving.Options{Store: store, Reported: runtime.Saved, Working: runtime.Saving})
 	play := settings.Play
 	var seed [16]byte
 	_, _ = rand.Read(seed[:]) // It never fails.
-	world := game.New(game.Options{World: places, Seed: [2]uint64{binary.LittleEndian.Uint64(seed[:8]), binary.LittleEndian.Uint64(seed[8:])}, Save: saver.Take, Unknown: runtime.Unknown, Fought: runtime.Fought, Dyed: runtime.Dyed, Ticked: runtime.Ticked, Panicked: func() {
+	world := game.New(game.Options{World: places, Sky: sky, Seed: [2]uint64{binary.LittleEndian.Uint64(seed[:8]), binary.LittleEndian.Uint64(seed[8:])}, Save: saver.Take, Unknown: runtime.Unknown, Fought: runtime.Fought, Dyed: runtime.Dyed, Ticked: runtime.Ticked, Panicked: func() {
 		logger.Event(context.Background(), slog.LevelError, "simulation", "game.panic",
 			"a character left the world because of a mistake in the server", observability.String("diagnostic-id", observability.PanicPlace()))
 	}})
