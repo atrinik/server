@@ -196,6 +196,22 @@ func TestCallOverForced(t *testing.T) {
 }
 
 // People are right: what they say comes within the hours, and after "nothing" nothing does.
+// isNow is what an outlook has to begin with.
+func isNow(sky *Sky) []string {
+	rain, snow, fog := sky.strength(Rain), sky.strength(Snow), sky.strength(Fog)
+	switch {
+	case max(rain, snow) >= Storm:
+		return []string{"now_storm"}
+	case snow > 0:
+		return []string{"now_snow"}
+	case rain > 0:
+		return []string{"now_rain"}
+	case fog > 0:
+		return []string{"now_fog"}
+	}
+	return []string{}
+}
+
 func TestOutlook(t *testing.T) {
 	t.Parallel()
 	said := make(map[string]int)
@@ -212,6 +228,7 @@ func TestOutlook(t *testing.T) {
 			type report struct {
 				at      Moment
 				outlook []string
+				now     []string
 			}
 			var stops []begin
 			var reports []report
@@ -219,7 +236,7 @@ func TestOutlook(t *testing.T) {
 			before := [kinds]int64{}
 			for tick := uint32(1); tick < 400_000; tick++ {
 				if tick < 380_000 && tick%step == 0 {
-					reports = append(reports, report{sky.now, sky.Outlook(0)})
+					reports = append(reports, report{sky.now, sky.Outlook(0), isNow(sky)})
 				}
 				sky.Advance(tick)
 				for kind, name := range map[Kind]string{Rain: "rain", Snow: "snow", Fog: "fog"} {
@@ -237,6 +254,9 @@ func TestOutlook(t *testing.T) {
 				}
 			}
 			for _, one := range reports {
+				if !slices.Equal(one.outlook[:len(one.outlook)-1], one.now) {
+					t.Errorf("at %d there is %q, but they say %q", one.at, one.now, one.outlook)
+				}
 				for _, name := range one.outlook {
 					said[name]++
 				}
@@ -255,6 +275,8 @@ func TestOutlook(t *testing.T) {
 				}
 				isTrue := next == "nothing"
 				for _, begin := range seen {
+					// In its first minute it is still on its way to what it will be.
+					isTrue = isTrue || begin.what == next && begin.at > one.at-growTicks && begin.at <= one.at+slack
 					if begin.at <= one.at+slack || begin.at > one.at+hours+slack {
 						continue
 					}
@@ -300,5 +322,66 @@ func TestOutlookOnACall(t *testing.T) {
 		if said := sky.Outlook(0); !reflect.DeepEqual(said, []string{want, "stays"}) {
 			t.Error(want, said)
 		}
+	}
+}
+
+// A storm is announced until it is one, and rain until the first drop.
+func TestOutlookWhileItGrows(t *testing.T) {
+	t.Parallel()
+	storms := 0
+	for secret := range byte(40) {
+		sky, _ := called(t, climates()["warm"], secret, 0)
+		var next spell
+		for window, comes := int64(1), false; !comes; window++ {
+			next, comes = sky.spellIn(sky.areas[0], window)
+		}
+		if next.kind != Rain || next.strength < Storm && storms > 0 && secret > 10 {
+			continue
+		}
+		sky, _ = called(t, climates()["warm"], secret, 0)
+		for tick := uint32(1); Moment(tick) < next.begins+growTicks+5; tick++ {
+			if sky.Advance(tick); sky.now < next.begins-growTicks {
+				continue
+			}
+			said, isHere := sky.Outlook(0), sky.strength(Rain) > 0
+			if next.strength >= Storm {
+				if storms++; !slices.Contains(said, "storm") && !slices.Contains(said, "now_storm") {
+					t.Fatal("nobody speaks of the storm:", said)
+				}
+			} else if !isHere && !slices.Contains(said, "rain") || isHere && !slices.Contains(said, "now_rain") {
+				t.Fatal("nobody speaks of the rain:", said)
+			}
+		}
+	}
+	if storms == 0 {
+		t.Error("no storm")
+	}
+}
+
+// Nobody says that rain is on its way while it rains.
+func TestOutlookOnMoreOfTheSame(t *testing.T) {
+	t.Parallel()
+	met := 0
+	for secret := range byte(12) {
+		sky, _ := called(t, climates()["cold"], secret, 0)
+		var next spell
+		for window, comes := int64(1), false; !comes; window++ {
+			next, comes = sky.spellIn(sky.areas[0], window)
+		}
+		if sky, _ = called(t, climates()["cold"], secret, 0); next.kind != Snow || next.strength >= Storm {
+			continue
+		}
+		met++
+		for tick := uint32(1); Moment(tick) < next.begins-aheadTicks; tick++ {
+			if sky.Advance(tick); sky.now == next.begins-3*aheadTicks {
+				sky.Call(0, CallSnow)
+			}
+		}
+		if said := sky.Outlook(0); !reflect.DeepEqual(said, []string{"now_snow", "stays"}) {
+			t.Error(secret, said)
+		}
+	}
+	if met < 3 {
+		t.Error("hardly ever tried", met)
 	}
 }

@@ -248,8 +248,8 @@ What counts is the weather where the one stands who is hit. The strengths apply 
 
 **People can say what comes.** A talk gets a new step, `tell_weather`. The server chooses among the texts that the content has for the weather there is, and for what comes in this area within the next three game hours, about ten real minutes: nothing, rain,
 snow, a storm, fog. The first is a fisherman in Brynknot. The owner sees the texts. What somebody will call later is not known to anyone.
-First they say what there is now: `now_rain`, `now_snow`, `now_storm` or `now_fog`. Then what comes: a storm before anything else, or else what begins first. If nothing new does, they say whether what there is ends within those hours
-(`ends`) or not (`stays`), and under a clear sky `nothing`. The content has one text for each, in `forecast` of the step. A world with a text missing does not load. Whoever asks indoors hears `nothing`, but only people outside should have this step.
+First they say what there is now: `now_rain`, `now_snow`, `now_storm` or `now_fog`. Then what comes: a storm before anything else, or else what begins first. If nothing else does, they say whether what there is ends within those hours
+(`ends`) or not (`stays`), which more of the same counts as, and under a clear sky `nothing`. The content has one text for each, in `forecast` of the step. A world with a text missing does not load. What somebody has called looks to them like any other weather that ends soon, and they do not know of what comes after it. Whoever asks indoors hears `nothing`, but only people outside should have this step.
 
 ### Calling the weather
 

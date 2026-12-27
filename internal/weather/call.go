@@ -107,7 +107,7 @@ const outlookHours = 3
 
 // Outlook is what somebody in an area says, one or two of Outlooks. First what there is
 // now, if anything, and then what begins within the next hours: a storm if there is one, or
-// else what comes first. If nothing does, it is whether what there is ends by then. All that
+// else what comes first. If nothing else does, it is whether what there is ends by then. All that
 // is to come is by the ordinary weather: what somebody has called or will call nobody knows.
 func (sky *Sky) Outlook(index int) []string {
 	area := sky.areas[index]
@@ -125,12 +125,16 @@ func (sky *Sky) Outlook(index int) []string {
 		isNow, isFog = "now_fog", true
 	}
 	next, first := "", last
-	// What the operator or the climate wants never ends.
-	stays := area.isForced || isFog && !area.hasFog() || !isFog && !area.hasSpells()
+	// What the operator or the climate wants never ends. During a call the ordinary weather
+	// is not to be seen, so it says nothing of the end.
+	isOrdinary := area.usual == nil
+	stays := isOrdinary && (area.isForced || isFog && !area.hasFog() || !isFog && !area.hasSpells())
 	for window := down(int64(sky.now), windowTicks); area.hasSpells() && window*windowTicks < int64(last); window++ {
 		spell, comes := sky.spellIn(area, window)
-		if comes && spell.begins <= sky.now {
-			stays = stays || !isFog && spell.ends >= last
+		// In its first minute it may still have to become what it is.
+		isGrowing := isOrdinary && sky.now < spell.begins+growTicks && (isNow == "" || spell.strength >= Storm && isNow != "now_storm")
+		if comes && spell.begins <= sky.now && !isGrowing {
+			stays = stays || isOrdinary && !isFog && spell.ends >= last
 		} else if comes && spell.begins < last && next != "storm" {
 			if spell.strength >= Storm {
 				next = "storm"
@@ -144,7 +148,7 @@ func (sky *Sky) Outlook(index int) []string {
 	for day := down(int64(sky.now), area.Calendar.DayTicks); area.hasFog() && day*area.Calendar.DayTicks < int64(last); day++ {
 		fog, comes := sky.fogIn(area, day)
 		if comes && fog.begins <= sky.now {
-			stays = stays || isFog && fog.ends >= last
+			stays = stays || isOrdinary && isFog && fog.ends >= last
 		} else if comes && fog.begins < first && next != "storm" {
 			next, first = "fog", fog.begins
 		}
@@ -154,6 +158,9 @@ func (sky *Sky) Outlook(index int) []string {
 		return []string{"nothing"}
 	case isNow == "":
 		return []string{next}
+	case isNow == "now_"+next:
+		// More of the same, after a short break at most.
+		return []string{isNow, "stays"}
 	case next != "":
 		return []string{isNow, next}
 	case stays:
