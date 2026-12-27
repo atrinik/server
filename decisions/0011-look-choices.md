@@ -20,7 +20,7 @@ the messages or of what is saved.
 | What can be changed | Everything that was chosen, also what comes later. Race and gender stay |
 | Dwarves and thelra | They get new bodies in today's pictures too, so that they can choose as well. There is no date |
 
-Open, and asked with the first pictures: whether gender and body are one choice or two, beards of dwarf women, how the new bodies look, and which hair styles there are.
+Open, and asked with the first pictures: whether gender and body are one choice or two, beards of dwarf women, and how the new bodies look.
 
 ## What a look is made of
 
@@ -29,11 +29,13 @@ Open, and asked with the first pictures: whether gender and body are one choice 
 
 | Value | Means |
 | --- | --- |
-| 0 | None, such as no hair. Only where the list offers it |
+| 0 | None, such as a bald head that somebody **chose**. Only where the list offers it |
 | 1 to 16,777,215 | An entry of the list |
 | 16,777,216 to 33,554,431 | A colour, written as `0x01RRGGBB` like `FigurePart.colours`. Only where the list allows free colours. The first lists do not |
 
 The numbers mean the same in every release of the content, so the server and the page do not need each other's names. The first three options are skin, hair colour and hair style. A size, a pattern or a horn later is one more option.
+
+**A missing pair is not 0.** It means that nothing was chosen there, and then it looks as it does without choices: skin and hair colour follow from the name, and the hair is that of the body.
 
 **Clothes are not part of it.** What somebody wears stays in `parts`, and the plain clothes under it still follow from the name.
 
@@ -42,18 +44,18 @@ The numbers mean the same in every release of the content, so the server and the
 **Nothing is saved, and the look follows from the name, exactly as today.** That is every character that exists now, and every new one whose player
 changes nothing. The lists in `figures/outfits.json` keep their order and length.
 
-- So that a player can start from the present look, the new list has every skin tone and hair colour of `outfits.json`, and today's hair as a style. All of them stay **offered** to every people whose look can come from there. Otherwise somebody who only wants other hair could not keep the skin that the name gave. The content's check watches both.
+- So that a player can go back to such a look, the new list has every skin tone and hair colour of `outfits.json`. The style `hair_parted` looks like the man's hair of today and `hair_shoulder` like the woman's. Today's hair itself, `hair`, stays for all who have chosen no style, and is no choice. The content's check compares the tones.
 - The page begins with the look that the name gives. While a new name is typed, the figure changes with it. After the first choice it stays.
 - Whoever closes the window, or goes back to the look from before, has changed nothing. Nothing is sent, saved or paid.
 
-**The first choice saves every option of the people**, not only the one that was changed. So nobody looks different when a list gets another start value.
+**Only what somebody chose is sent and saved.** Who only takes another hair colour keeps the skin that the name gives, and the hair of the body. So the lists need no start values, and an option that is added later is simply missing for everybody: no beard, no tail.
 
 ## The list
 
 `figures/choices.json` in `atrinik/content` is a file of its own. It has
 
 - the **options**, each with number, name, kind (colour, shape and later others), whether free colours are allowed, and its values. A value has a number, a name such as `chestnut`, and its colour or the shape to draw;
-- the **peoples**, each with number, name, the body for each of its animations, start values, and for each option the values that it offers, in the order on the screen.
+- the **peoples**, each with number, name, the body for each of its animations, and for each option the values that it offers, in the order on the screen.
 
 The names are for programs and for the page's words, so that every colour can also be read.
 What nobody offers any more stays in the list, so those who have it keep it.
@@ -61,13 +63,14 @@ What nobody offers any more stays in the list, so those who have it keep it.
 The page gets the file with the figures. The converter puts it into the world as one definition, `look_choices`, like `item_looks`, and gives each look of a new character its people.
 So the server still reads one file.
 
-**The page takes the body from this list**, such as `man` for `half_elf_male`. Today that is written in the page itself. So a people whose bodies are drawn later needs a change of the content only.
-What a name gives on a new body, clothes included, is written here as well, and not in `outfits.json`: its skins are for humans and half-elves, and pages of today read that file. A style is offered to a people only if each of its bodies has the picture. The check knows both.
+**The page takes the body from this list**, such as `man` for `half_elf_male`. Today that is written in the page itself. So a people whose bodies are drawn later needs no change of the protocol or the server.
+What a name gives on a new body, clothes included, is written here as well, and not in `outfits.json`: its skins are for humans and half-elves, and pages of today read that file. A style is offered to a people only if each of its bodies has the picture. The check knows both. The server uses only the numbers of this list, and ignores all other fields.
 
 **Numbers are never lost or used again.** `figures/choices_kept.json` holds each people, option and value that was once released, with its name and kind, after the pattern of `dyes_kept.json`.
-`tools/validate.py` stops if one is gone or means something else, and a command adds new ones. A tone may be corrected; it then changes for everybody who has it. What is offered, its order and the start values may change freely.
+`tools/validate.py` stops if one is gone or means something else, and a command adds new ones. A tone may be corrected; it then changes for everybody who has it. What is offered and its order may change freely.
 
-**An option that is added later** is missing for those who chose before. So its start value must look like before: no beard, no tail.
+**Hair styles.** The owner has chosen six: `hair_parted`, `hair_shoulder`, `hair_shaved`, `hair_coils`, `hair_buns` and `hair_rows`. More are planned, and get a number only when the owner has seen them drawn and kept them.
+Every style fits every body and has one area for a colour, `hair`. The version for under a hat has a name that ends in `_low`, and is no choice.
 
 ## Messages
 
@@ -104,9 +107,9 @@ It never refuses the look of somebody else.
 | It finds | It shows |
 | --- | --- |
 | An unknown option | Everything else |
-| An unknown value | The start value of the people |
+| An unknown value | As if the pair were missing |
 | An unknown people | The body that `animation` names, with the values that it knows |
-| A value whose picture is missing | The usual hair |
+| A value whose picture is missing | The same |
 
 At the barber the page keeps the pairs that it does not know and does not touch them.
 
@@ -114,14 +117,14 @@ At the barber the page keeps the pairs that it does not know and does not touch 
 
 **It is strict only about what changes.** For a request it does this:
 
-1. It begins with what is saved, or with the start values of the people if nothing is.
+1. It begins with what is saved, or with nothing.
 2. It puts the pairs from the request over that. A pair that is missing in the request stays as it is, so an older page takes nothing away.
 3. Every pair that differs from what was **saved** must be offered by the server's own world, to this people. Otherwise it refuses with `REASON_LOOK_NOT_OFFERED`, and nothing happens.
 4. If the request is empty, or the result equals what is saved, it refuses with `REASON_SAME_LOOK`. Nobody pays for nothing.
 
 So somebody whose hair is no longer offered can still change the skin and keep the hair. The people is never read from the browser. It follows from the character.
 
-**While loading**, the server checks that each start value is offered, that a people has a start value for each option that it offers, and that each look of a new character has a people.
+**While loading**, the server checks that the lists keep the limits, that each value that is offered exists, and that each look of a new character has a people.
 
 ### Saving
 
@@ -153,9 +156,9 @@ A new look reaches everybody through `Sight.figures`, and nothing is sent if not
 
 ## Making a character
 
-The page shows the choices beside the figure. It is seen from all sides, with and without a hat, and larger than in the game. Everything can be done with keys, and each colour and style has its name as text. "By name" goes back to the look that the name gives.
+The page shows the choices beside the figure. It is seen from all sides, with and without a hat, and larger than in the game. Everything can be done with keys, and each colour and style has its name as text. For a new character "By name" takes all choices back.
 
-`MakeCharacter` sends all values of the page once something was chosen. What the page does not know gets its start value.
+`MakeCharacter` sends what was chosen, and nothing else.
 
 ## At the barber
 
@@ -175,8 +178,8 @@ The service is offered only to characters of a people that can choose something.
 **Choices show on humans and half-elves only.** They share the bodies of a man and a woman. Dwarves and thelra still have their old pictures, whose colours cannot be changed.
 
 - **Their players cannot choose yet.** The list has their numbers but offers nothing. The page says so where the choices would be: they come with the new pictures of this people. Nobody pays for, or decides on, something that cannot be seen.
-- **Their bodies follow through the content alone**: `dwarf_man`, `dwarf_woman`, `thelra_man` and `thelra_woman`, each when it is ready. Then the list offers them choices. Neither protocol nor server changes. Their characters have nothing saved, so their first change is free.
-- A people is offered choices only when the bodies of both genders are there.
+- **Their bodies follow without a change of protocol or server**: `dwarf_man`, `dwarf_woman`, `thelra_man` and `thelra_woman`, each when it is ready. Then the list offers them choices, and the page takes the new release of the figures. Their characters have nothing saved, so their first change is free.
+- A people is offered choices only when the bodies of both genders are there. The page offers them only if it has the character's body itself. Otherwise a page that was opened earlier would let somebody pay for what it cannot show.
 - A half-elf looks like a human, as today. Pointed ears come with the option for ears.
 
 **Townspeople and creatures** have no figure, and this design does not give them one. Thelra who already live in the world stay as they are.
@@ -219,15 +222,15 @@ Counted are looks that were made and changed, and refusals, without names and wi
 | | Repository | What | After | Try it |
 | --- | --- | --- | --- | --- |
 | K1 | `protocol` | `FEATURE_CHOICES`, the limits, shared good and bad examples | This design | The examples pass in Go and TypeScript |
-| K2 | `content` | `choices.json` with skin and hair colours and today's hair, the kept file and its check, `look_choices` in the world. The owner sees the colours first | This design | Taking a number away stops the check |
-| KP | Pictures | Hair styles for the man and the woman: standing, walking, running, fighting and sitting, in both sizes, and each with a version for under a hat. The owner chooses them | This design | They are drawn on both bodies, also with a hat |
+| K2 | `content` | `choices.json` with skin and hair colours, the kept file and its check, `look_choices` in the world. The owner sees the colours first | This design | Taking a number away stops the check |
+| KP | Pictures | The hair styles for the man and the woman: standing, walking, running, fighting and sitting, in both sizes, and each with a version for under a hat | This design | They are drawn on both bodies, also with a hat |
 | K3 | `server` | Reading, checking, saving, telling, the service, the two conditions; 500 players | K1, K2 | The command-line client makes a character with red hair, another one sees it, and it changes at a barber in the small world for tests |
 | K4 | `web-client` | Drawing choices, the window for a new character and for the barber | K3 | **Make a character with blue hair and look at it first** |
-| K5 | `content` | The new styles in the list | KP, K4 | **Choose a hair style** |
+| K5 | `content` | The styles in the list | KP, K4 | **Choose a hair style** |
 | K6 | `content` | Rosalind Combe, her mirror and words beside Hilda Woolcott | K3 and K4 released, words shown to the owner | **Go to the barber and come out with another look** |
-| K7 | `web-client` | The files of a body are loaded only when somebody in sight has it, or the player looks at it while choosing. Until they are there, the old picture shows | K4 | No file of a dwarf is asked for in a town without dwarves |
+| K7 | `web-client` | The files of a body are loaded only when somebody in sight has it, or the player looks at it while choosing. Until they are there, the old picture shows. What the page knows of each body today, such as the height of the head and the poses for sitting, comes from the content's files | K4 | No file of a dwarf is asked for in a town without dwarves |
 | KB | Pictures | The four bodies for dwarves and thelra, with everything that can be worn and the hair styles. The owner sees them first | KP | They are drawn beside man and woman |
-| K8 | `content` | These bodies in the list, and what they are offered. One people after the other | KB, K4 and K7 released | **Choose hair and skin for a dwarf** |
+| K8 | `content`, `web-client` | These bodies in the list, and what they are offered. One people after the other. The content's check, which wants every body in `outfits.json` today, looks into the new list as well. The page takes the new release | KB, K4 and K7 released | **Choose hair and skin for a dwarf** |
 
 - K1, K2 and KP can be made at the same time, and so can K5, K6 and K7. Humans and half-elves wait for none of the rows for dwarves and thelra.
 - K7 comes before K8 because the pictures of people are about 30 MB today, and about three times as much with six bodies.
