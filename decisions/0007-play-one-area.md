@@ -625,9 +625,9 @@ fit together. An item made at random gets the line of its picture.
 - **Of several talismans** that are worn at once one part is told, in a fixed order: flames, frost, sparks, gleam, no magic. An item gives at most two parts, which the content checks. Whatever
   still goes beyond 20 parts is left out. It never ends a connection.
 - **What a browser does not know** it leaves out, and draws plain clothes there, as where nothing is
-  worn. These, skin and hair follow from the character's name, by a rule in the content, until players can choose them. The
-  protocol sets numbers aside for a body, a skin and hair.
-- **Bodies.** The browser takes the body from `animation`, as before. There are a man and a woman, for humans and half-elves.
+  worn. They follow from the character's name, by a rule in the content. So do skin and hair, until the player has
+  chosen them. [ADR 0011](0011-look-choices.md) says how, and uses the numbers that the protocol sets aside in the figure.
+- **Bodies.** The browser takes the body from `animation`, as before, until the player has chosen one by [ADR 0011](0011-look-choices.md). There are a man and a woman, for humans and half-elves.
   Dwarves and thelra keep their old pictures until they have bodies, and their figures are told all the same.
 - **Creatures and townspeople** have no figure. What they carry stays unknown, as before. Clothes for guards can use the
   same field later, but must not show what one can win from them.
@@ -649,7 +649,7 @@ no condition. That somebody is invisible is never told as a condition.
 | | |
 | --- | --- |
 | Somebody comes into sight | Figure and conditions come with all else about them |
-| Gear or dyes change | The whole new figure, at most once a second for each character. What changes in between is told together afterwards. The player's own comes at once |
+| Gear, dyes or the chosen look change | The whole new figure, at most once a second for each character. What changes in between is told together afterwards. The player's own comes at once |
 | Conditions change | The whole new list, in the same tick. At most 200 in one update, as with health; the rest follow in the next |
 
 - A player gets at most 8 changed figures of others a tick. Those that wait longest come first. So 100 people who keep
@@ -703,7 +703,7 @@ How players find, make and use dyes, what one costs, and what can be dyed is in 
 
 ### Saving and upgrades
 
-The figure is never saved. It is worked out from the worn items when a character comes into the world. So characters made before need no
+The figure is never saved. It is worked out from the worn items, and later from what the player [chose](0011-look-choices.md#saving), when a character comes into the world. So characters made before need no
 change, and neither does the database: an item's dyes fit into its named fields, which older servers keep. Going back to an older server
 loses nothing. G3 tests this with a dyed item.
 
@@ -1174,9 +1174,10 @@ saving on.
 
 ## Not in step 3
 
-Chat, parties, guilds, houses, bank, post and auctions; choosing skin and hair, and making dyes ([ADR 0009](0009-dyes.md)); players against players; other
+Chat, parties, guilds, houses, bank, post and auctions; making dyes ([ADR 0009](0009-dyes.md)); players against players; other
 quests and skills beyond what Brynknot needs; creatures of more than one tile; random
-dungeons; saving what lies in the world. They belong to step 4. So do scripts, whose rows
+dungeons; saving what lies in the world. They belong to step 4. Choosing body, skin and hair comes earlier, by the rows of
+[ADR 0011](0011-look-choices.md#what-goes-in-which-order). Scripts belong to step 4, too; their rows
 in [ADR 0008](0008-starlark-scripts.md#order-of-the-work) come right after C5 and S9.
 
 ## Smaller open points
