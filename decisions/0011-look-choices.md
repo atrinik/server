@@ -1,10 +1,10 @@
 # ADR 0011: choosing how a character looks
 
-Status: accepted, 2026-12-27. Built for humans and half-elves; what is still to come stands in [the order](#what-goes-in-which-order). [Decided later](#decided-later-2026-12-27) says what the owner has added or changed since. It continues [Play one area](0007-play-one-area.md#what-others-see), which settles how
+Status: accepted, 2026-12-27. Built for humans and half-elves: K1 to K7 and KP of [the order](#what-goes-in-which-order). KB, K8, K9 and [what waits](#what-waits) are still to come. [Decided later](#decided-later-2026-12-27) says what the owner has added or changed since. It continues [Play one area](0007-play-one-area.md#what-others-see), which settles how
 others see what somebody wears.
 
-Players choose the body, skin colour, hair colour and hair style of a character, and everybody sees it. Today the body follows from the gender, and the rest from
-the name. Later more can be chosen, such as beards, ears, horns and tails. They need pictures or models that do not exist yet, but no change of
+Players choose the body, skin colour, hair colour and hair style of a character, and everybody sees it. Without a choice the body follows from the gender, and the rest from
+the name. Beards came later, and more will follow, such as ears, horns and tails. They need pictures or models that do not exist yet, but no change of
 the messages or of what is saved.
 
 ## Decisions by the owner, 2026-12-27
@@ -13,7 +13,7 @@ the messages or of what is saved.
 | --- | --- |
 | When does it come? | Early, in today's pictures: skin colour, hair colour and hair styles |
 | May thelra have horns, tails, fur or unusual skin colours? | Yes, as choices, once there are pictures or models |
-| Horns under a closed helmet | Both can be done, hiding them or letting them peek through. It is a setting of the drawing |
+| Horns under a closed helmet | Both can be done, hiding them or letting them peek through. It is a setting of the drawing, so the page decides it and not the server. [Later](#decided-later-2026-12-27): they are set on the helmet |
 | Where is a look changed later? | At a shop: Rosalind Combe, a barber with a mirror, in Brynknot. The owner sees her words before they go in. [Later](#decided-later-2026-12-27): inside Hilda Woolcott's house |
 | Price | 50 copper for one change, however much is changed at once. The first is free for a character that has not chosen before |
 | Colours for humans and half-elves | Fixed lists. About ten natural skin tones. Hair in natural tones and in bright ones like the game's dyes. The owner sees all of them as pictures first |
@@ -36,7 +36,7 @@ The owner decided this after the design was merged. Where it differs from the re
 | Ears | By choice, four for each people, humans too. [The table below](#ears) has them |
 | Horns and ears under something on the head | A hat lets the horns and the upright ears of thelra through. A closed helmet has the horns set on it |
 | Horns | By choice, for thelra only: four shapes and four colours. Nothing chosen means none |
-| Tail | By choice, for thelra only |
+| Tail | By choice, for thelra only, with a colour of its own and another at the tip. Its colour follows the hair until one is chosen |
 | Mane | One more hair style, offered to thelra only |
 | Skins of thelra | The ten natural ones and eight unusual ones |
 | Thelra who live in the world | All 37 get the usual upright ears. About half of them get a tail, by a fixed list of names. None has horns |
@@ -54,7 +54,7 @@ The owner decided this after the design was merged. Where it differs from the re
 Elves cannot be played. Those in the world get ears that are swept back, large.
 
 **These ears are an exception.** [Who has not chosen](#who-has-not-chosen) promises that nobody who has chosen nothing looks different. For the ears the owner decided otherwise: half-elves and dwarves who exist get the usual ears of their people as well, and so change a little by themselves.
-Nothing is saved for it. The list says for each body and people what it has of its own, as it does for hair and beard.
+Nothing is saved for it. The list says for each body and people what it has of its own, as it does for hair.
 
 ### Numbers so far
 
@@ -251,13 +251,14 @@ Townspeople and creatures have no figure, and this design does not give them one
 
 | | Waits for |
 | --- | --- |
-| Ears, horns, tails and the mane | Pictures |
+| Ears of humans and half-elves | Pictures. They come last, after the new bodies |
+| Horns, tail, mane, ears and unusual skins of thelra; ears of dwarves | The new bodies, with K8 |
 | Eyes, fur, stripes and spots | The game in 3D |
 | Wings and sizes | Pictures or models |
 | Dwarves and thelra | Their new bodies, with all that can be worn |
 | "Do not show my hat" | A decision of its own. It would be a setting of the player and not a choice in this list |
 
-The first four rows are each a change of the content, and of the page if it has to draw something new. **An option that waits gets no number yet.**
+The first five rows are each a change of the content, and of the page if it has to draw something new. **An option that waits gets no number yet.**
 
 **A text is owed.** The story of the thelra does not mention horns, tails, fur or unusual skin. Before they can be chosen, it needs a new part. The owner sees it first. Nothing about it is written here.
 
@@ -293,8 +294,8 @@ Counted are looks that were made and changed, and refusals, without names and wi
 | K6 | `content` | Rosalind Combe, her mirror and words, inside Hilda Woolcott's house | K3 and K4 released, words shown to the owner | **Go to the barber and come out with another look** |
 | K7 | `web-client` | The files of a body are loaded only when somebody in sight has it, or the player looks at it while choosing. Until they are there, the old picture shows. What the page knows of each body today, such as the height of the head and the poses for sitting, comes from the content's files | K4 | No file of a dwarf is asked for in a town without dwarves |
 | KB | Pictures | The four bodies for dwarves and thelra, with everything that can be worn and the hair styles. The owner sees them first | KP | They are drawn beside man and woman |
-| K8 | `content`, `web-client` | These bodies in the list, and what they are offered. One people after the other. The content's check, which wants every body in `outfits.json` today, looks into the new list as well. The page takes the new release | KB, K4 and K7 released | **Choose hair and skin for a dwarf** |
-| K9 | `content`, `web-client` | The thelra who live in the world: all 37 with the new body, the mages in robes. The owner sees them as pictures first. The page takes the new release before the world uses the new names, because an animation that it does not know stands still | K8 for the thelra | **Meet a thelra mage who looks like one** |
+| K8 | `content`, `web-client` | These bodies in the list, and what they are offered, with their ears, and with horns, tail, mane and unusual skins for thelra. One people after the other. The content's check, which wants every body in `outfits.json` today, looks into the new list as well. The page takes the new release | KB, K4 and K7 released | **Choose hair and skin for a dwarf** |
+| K9 | `content`, `web-client` | The thelra who live in the world: all 37 with the new body and upright ears, about half with a tail, the mages in robes. The owner sees them as pictures first. The page takes the new release before the world uses the new names, because an animation that it does not know stands still | K8 for the thelra | **Meet a thelra mage who looks like one** |
 
 - K1, K2 and KP can be made at the same time, and so can K5, K6 and K7. Humans and half-elves wait for none of the rows for dwarves and thelra.
 - K7 comes before K8 because the pictures of people are about 30 MB today, and about three times as much with six bodies.
