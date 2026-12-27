@@ -162,7 +162,7 @@ func (game *Game) answerTalk(one *character, request *Request) items.Refusal {
 // ownScene is what conditions look at when nobody speaks.
 func (game *Game) ownScene(one *character) story.Scene {
 	return story.Scene{Own: one.ownStory(), Player: one.name, IsMale: one.isMale, IsFemale: one.isFemale,
-		Now: game.options.Now(), Keys: &game.piles.keys, Random: game.random()}
+		Now: game.options.Now(), Keys: &game.piles.keys, Random: game.random(), Outlook: func() []string { return game.outlook(one) }}
 }
 
 // scene is what conditions look at when somebody speaks with a player.

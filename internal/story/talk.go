@@ -10,6 +10,7 @@ import (
 
 	"github.com/atrinik/server/internal/character"
 	"github.com/atrinik/server/internal/items"
+	"github.com/atrinik/server/internal/weather"
 )
 
 // Hello is the topic that a talk begins with.
@@ -389,6 +390,12 @@ func (run *run) act(step *Step) error {
 		run.line(Line{Kind: Aloud, Text: run.fill(step.Text, step)})
 	case "say_aloud_one_of":
 		run.line(Line{Kind: Aloud, Text: run.fill(step.Texts[run.scene.Random.IntN(len(step.Texts))], step)})
+	case "tell_weather":
+		var texts []string
+		for _, name := range run.scene.Outlook() {
+			texts = append(texts, step.Forecast[name])
+		}
+		run.show(SpeechPart{Text: run.fill(strings.Join(texts, " "), step), Color: step.Color})
 	case "hint":
 		run.line(Line{Kind: Hint, Text: run.fill(step.Text, step), Help: step.Help, Seconds: min(max(step.Seconds, 0), mostSeconds)})
 	case "change_item":
@@ -561,6 +568,8 @@ func (book *Book) Check() error {
 					return fmt.Errorf("the part %q of the quest %q is missing", step.Part, step.Quest)
 				case step.Do == "say_aloud_one_of" && len(step.Texts) == 0:
 					return errors.New("there is nothing to say aloud")
+				case step.Do == "tell_weather" && slices.ContainsFunc(weather.Outlooks, func(name string) bool { return step.Forecast[name] == "" }):
+					return errors.New("some weather has no words")
 				}
 				for _, one := range step.Choose {
 					if err := errors.Join(conditions(one.If), look(one.Steps)); err != nil {

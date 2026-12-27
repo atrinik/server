@@ -201,6 +201,7 @@ func (surveyor *surveyor) readWeather() error {
 	type kind struct {
 		Climate, Follows string
 		IsGentle         bool `json:"is_gentle"`
+		IsTown           bool `json:"is_town"`
 	}
 	kinds := make(map[string]kind)
 	if err := surveyor.each("weather_area", func(id string, document []byte) error {
@@ -220,6 +221,7 @@ func (surveyor *surveyor) readWeather() error {
 		if !read.IsGentle {
 			area.Effects = area.Climate.Effects
 		}
+		area.CanBeCalled = !read.IsTown && !read.IsGentle && !area.Climate.IsInsideToo && !area.Climate.CannotBeCalled
 		into.areas = append(into.areas, area)
 		return nil
 	}); err != nil {
@@ -305,6 +307,7 @@ func readClimate(document []byte) (*weather.Climate, error) {
 		FogPercent   map[string]int64                `json:"fog_percent"`
 		Always       struct{ Rain, Snow, Fog uint8 } `json:"always"`
 		IsInsideToo  bool                            `json:"is_inside_too"`
+		Refuses      bool                            `json:"cannot_be_called"`
 		Effects      struct {
 			SnowSlows   bool `json:"snow_slows"`
 			LimitsSight bool `json:"limits_sight"`
@@ -315,7 +318,7 @@ func readClimate(document []byte) (*weather.Climate, error) {
 	if err := json.Unmarshal(document, &read); err != nil {
 		return nil, err
 	}
-	made := &weather.Climate{Warmer: read.Warmer, IsInsideToo: read.IsInsideToo, Effects: weather.Effects(read.Effects),
+	made := &weather.Climate{Warmer: read.Warmer, IsInsideToo: read.IsInsideToo, CannotBeCalled: read.Refuses, Effects: weather.Effects(read.Effects),
 		Always: [weather.Wind]uint8{weather.Rain: read.Always.Rain, weather.Snow: read.Always.Snow, weather.Fog: read.Always.Fog}}
 	if !isDegrees(read.Warmer) || slices.Max(made.Always[:]) > play.MaximumStrength {
 		return nil, errors.New("a temperature or strength is out of bounds")

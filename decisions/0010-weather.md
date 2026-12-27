@@ -246,18 +246,22 @@ What counts is the weather where the one stands who is hit. The strengths apply 
 
 ## Asking, and calling the weather
 
-**People can say what comes.** A talk gets a new step, `tell_weather`. The server chooses one of the texts that the content has for what comes in this area within the next three game hours, about ten real minutes: nothing, rain,
+**People can say what comes.** A talk gets a new step, `tell_weather`. The server chooses among the texts that the content has for the weather there is, and for what comes in this area within the next three game hours, about ten real minutes: nothing, rain,
 snow, a storm, fog. The first is a fisherman in Brynknot. The owner sees the texts. What somebody will call later is not known to anyone.
+First they say what there is now: `now_rain`, `now_snow`, `now_storm` or `now_fog`. Then what comes: a storm before anything else, or else what begins first. If nothing else does, they say whether what there is ends within those hours
+(`ends`) or not (`stays`), which more of the same counts as, and under a clear sky `nothing`. The content has one text for each, in `forecast` of the step. A world with a text missing does not load. What somebody has called looks to them like any other weather that ends soon, and they do not know of what comes after it. Whoever asks indoors hears `nothing`, but only people outside should have this step.
 
 ### Calling the weather
 
 Three scrolls: of rain, of snow and of a clear sky. They are read like others, and are in lists of their own that no trader may use, checked like the special dyes.
 
 - It takes the usual 2 minutes to come, stays 10 and fades. The ordinary weather is left out meanwhile. When the call is over, the page is told what the ordinary weather is by then. A spell that is under way comes in within a minute.
+- What there is goes in the first minute, and what is called comes in the second. So it never rains and snows at once.
 - **Snow in summer** is possible: nothing melts while it falls, so after 10 minutes it lies about 30 % deep, and just begins to slow. At 19 °C it is gone after 3 minutes.
-- The climate `dry`, places under a roof, towns and gentle areas refuse all three.
+- The climate `dry`, places under a roof, towns and gentle areas refuse all three. A climate refuses if the content gives it `cannot_be_called`, a town by its `is_town`.
+- Each area is for itself: a call never passes to an area that follows this one, or that this one follows. The northern sea follows Lyondale without being a town, and can have a call of its own.
 - **Once an hour** for each area, and by one character once an hour anywhere. Whoever tries earlier is refused and keeps the scroll. The refusal says how long it still takes.
-- **Everybody in the area is told**: "Mira has called the snow." The strength is 60, never a storm, so nobody can trap others in a blizzard.
+- **Everybody in the area who is under the open sky is told**: "Mira has called the snow." The strength is 60, never a storm, so nobody can trap others in a blizzard.
 - It is only in memory. A restart ends it, with the snow that only it has brought and with the hour of waiting. A restart is announced and rare, so this costs a scroll at most now and then.
 
 ## Messages

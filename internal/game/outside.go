@@ -114,6 +114,11 @@ func (game *Game) breathe() {
 				delete(game.chills, id)
 			}
 		}
+		for id, next := range game.callers {
+			if game.tick >= next {
+				delete(game.callers, id)
+			}
+		}
 	}
 }
 

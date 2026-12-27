@@ -53,7 +53,7 @@ func (stack *Stack) View() View {
 		view.Name, view.Plural = kind.fullName(), kind.fullPlural()
 		view.Quality, view.Condition, view.IsMagical = kind.quality, kind.condition, kind.isMagical
 		view.Pot.Name = kind.dyesWith
-		if (kind.kind == "potion" || kind.kind == "scroll") && kind.spell == nil {
+		if (kind.kind == "potion" || kind.kind == "scroll") && kind.spell == nil && kind.calls == "" {
 			view.Use = NoUse
 		}
 		if kind.identifiedImage != "" {

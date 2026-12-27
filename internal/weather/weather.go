@@ -51,7 +51,9 @@ type Climate struct {
 	Always [Wind]uint8
 	// IsInsideToo: the weather is also under roofs and in caves.
 	IsInsideToo bool
-	Effects     Effects
+	// CannotBeCalled: nobody can change it.
+	CannotBeCalled bool
+	Effects        Effects
 }
 
 // Area is a part of the world with one weather.
@@ -64,6 +66,8 @@ type Area struct {
 	Calendar *Calendar
 	// Effects are those of the climate, or none in a gentle area.
 	Effects Effects
+	// CanBeCalled: players can call the weather there.
+	CanBeCalled bool
 }
 
 // Forced is weather that the operator wants, to try it out.
@@ -99,6 +103,10 @@ type area struct {
 	window, day int64
 	isForced    bool
 	flash       Moment // the next one, or 0
+	// usual is the ordinary weather while there is one that somebody has called, until
+	// callEnds. From callable on somebody can.
+	usual              *[kinds]line
+	callEnds, callable Moment
 }
 
 // News are points that the lines of an area have from now on, and that players may
@@ -106,6 +114,8 @@ type area struct {
 type News struct {
 	Area  int
 	Lines [kinds][]Point
+	// IsAnew: the area is another one now, as State says.
+	IsAnew bool
 }
 
 // State is an area as a player is told of it who does not know it yet.
@@ -122,7 +132,7 @@ func New(areas []Area, secret Secret, begins Moment, forced []Forced) (*Sky, err
 	dice := sky.decide("flash", "", int64(begins))
 	sky.random = rand.New(rand.NewPCG(uint64(dice.below(1<<32)), uint64(dice.below(1<<32))))
 	for _, kind := range areas {
-		one := &area{Area: kind}
+		one := &area{Area: kind, callable: begins}
 		one.stepped = Moment(down(int64(begins)-pastTicks, StepTicks) * StepTicks)
 		one.window = down(int64(one.stepped), windowTicks)
 		one.day = down(int64(one.stepped), kind.Calendar.DayTicks)
@@ -192,6 +202,10 @@ func (sky *Sky) Advance(tick uint32) (news []News, flashes []int) {
 	for index, area := range sky.areas {
 		sky.move(area, sky.now)
 		fresh, isFresh := News{Area: index}, false
+		if area.usual != nil && sky.now >= area.callEnds {
+			sky.endCall(area)
+			fresh.IsAnew, isFresh = true, true
+		}
 		for kind := range area.lines {
 			if points := area.lines[kind].tell(sky.now); len(points) > 0 {
 				fresh.Lines[kind], isFresh = slices.Clone(points), true
@@ -242,6 +256,9 @@ func (sky *Sky) move(area *area, now Moment) {
 			area.Calendar.Temperature(area.stepped)+area.Climate.Warmer)
 		for kind := range area.lines {
 			area.lines[kind].forget(area.stepped)
+			if area.usual != nil {
+				area.usual[kind].forget(area.stepped)
+			}
 		}
 	}
 	sky.foresee(area, now)
@@ -254,22 +271,48 @@ func (sky *Sky) foresee(area *area, now Moment) {
 		return
 	}
 	for ; area.window*windowTicks <= int64(now)+aheadTicks+growTicks; area.window++ {
-		if area.Climate.Always[Rain] == 0 && area.Climate.Always[Snow] == 0 {
+		if area.hasSpells() {
 			sky.addSpell(area, area.window)
 		}
 	}
 	for ; area.day*area.Calendar.DayTicks <= int64(now)+aheadTicks; area.day++ {
-		if area.Climate.Always[Fog] == 0 && area.Calendar.DayTicks >= leastFogDay {
+		if area.hasFog() {
 			sky.addFog(area, area.day)
 		}
 	}
 }
 
-func (sky *Sky) addSpell(area *area, window int64) {
+// hasSpells and hasFog say whether these come and go in an area.
+func (area *area) hasSpells() bool {
+	return !area.isForced && area.Climate.Always[Rain] == 0 && area.Climate.Always[Snow] == 0
+}
+
+func (area *area) hasFog() bool {
+	return !area.isForced && area.Climate.Always[Fog] == 0 && area.Calendar.DayTicks >= leastFogDay
+}
+
+// ordinary are the lines without what somebody has called.
+func (area *area) ordinary() *[kinds]line {
+	if area.usual != nil {
+		return area.usual
+	}
+	return &area.lines
+}
+
+// spell is something that comes and goes.
+type spell struct {
+	kind                Kind
+	begins, fades, ends Moment
+	strength            uint8
+	wind, direction     uint8
+}
+
+// spellIn is the rain or snow of a window, if there is any.
+func (sky *Sky) spellIn(area *area, window int64) (spell, bool) {
 	begins := Moment(window * windowTicks)
 	dice := sky.decide("spell", area.Source, window)
 	if dice.below(100) >= area.Climate.SpellPercent[area.Calendar.month(begins).Season] {
-		return
+		return spell{}, false
 	}
 	length := shortestSpell + dice.below(longestSpell-shortestSpell+1)
 	begins += Moment(growTicks + dice.below(windowTicks-growTicks-length))
@@ -286,21 +329,34 @@ func (sky *Sky) addSpell(area *area, window int64) {
 	if area.Calendar.Temperature(begins)+area.Climate.Warmer < 1 {
 		kind = Snow
 	}
-	area.lines[kind].spell(begins, begins+growTicks, fades, ends, uint8(strength), 0)
-	area.lines[Wind].spell(begins-growTicks, begins, fades, ends, uint8(wind), direction)
+	return spell{kind, begins, fades, ends, uint8(strength), uint8(wind), direction}, true
 }
 
-func (sky *Sky) addFog(area *area, day int64) {
+func (sky *Sky) addSpell(area *area, window int64) {
+	if spell, comes := sky.spellIn(area, window); comes {
+		lines := area.ordinary()
+		lines[spell.kind].spell(spell.begins, spell.begins+growTicks, spell.fades, spell.ends, spell.strength, 0)
+		lines[Wind].spell(spell.begins-growTicks, spell.begins, spell.fades, spell.ends, spell.wind, spell.direction)
+	}
+}
+
+// fogIn is the fog of a day, if there is any. It fades as fast as it has come.
+func (sky *Sky) fogIn(area *area, day int64) (spell, bool) {
 	midnight, hour := Moment(day*area.Calendar.DayTicks), area.Calendar.DayTicks/hoursPerDay
 	dice := sky.decide("fog", area.Source, day)
 	if dice.below(100) >= area.Climate.FogPercent[area.Calendar.month(midnight).Season] {
-		return
+		return spell{}, false
 	}
 	begins := midnight + Moment(firstFogHour*hour+dice.below(3*hour))
 	length := 2*hour + dice.below(2*hour+1)
-	grows := Moment(min(growTicks, length/3))
 	ends := begins + Moment(length)
-	area.lines[Fog].spell(begins, begins+grows, ends-grows, ends, uint8(30+dice.below(61)), 0)
+	return spell{kind: Fog, begins: begins, fades: ends - Moment(min(growTicks, length/3)), ends: ends, strength: uint8(30 + dice.below(61))}, true
+}
+
+func (sky *Sky) addFog(area *area, day int64) {
+	if fog, comes := sky.fogIn(area, day); comes {
+		area.ordinary()[Fog].spell(fog.begins, fog.begins+fog.ends-fog.fades, fog.fades, fog.ends, fog.strength, 0)
+	}
 }
 
 // spell adds something that comes and goes. Its end is told only once it is near.

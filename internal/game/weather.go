@@ -63,7 +63,7 @@ type flash struct {
 
 // blow lets the weather go on by a tick.
 func (game *Game) blow() {
-	game.changes, game.flashes = game.changes[:0], game.flashes[:0]
+	game.changes, game.flashes, game.called = game.changes[:0], game.flashes[:0], game.called[:0]
 	if game.options.Sky == nil {
 		return
 	}
@@ -71,6 +71,10 @@ func (game *Game) blow() {
 	game.breathe()
 	areas := game.options.World.WeatherAreas()
 	for _, one := range news {
+		if one.IsAnew {
+			game.changes = append(game.changes, areaChange{one.Area, game.areaAnew(one.Area)})
+			continue
+		}
 		game.changes = append(game.changes, areaChange{one.Area, AreaTold{Name: areas[one.Area].ID, Lines: game.points(one.Lines)}})
 	}
 	for _, area := range flashing {
@@ -126,9 +130,7 @@ func (game *Game) tellWeather(player *character, update *Update) {
 			if slices.Contains(known, area) {
 				continue
 			}
-			state, climate := sky.State(area), areas[area].Climate
-			told().Areas = append(told().Areas, AreaTold{Name: areas[area].ID, Lines: game.points(state.Lines), Start: &AreaStart{
-				Warmer: climate.Warmer, IsInsideToo: climate.IsInsideToo, Effects: areas[area].Effects, Ground: state.Ground, Tick: sky.Tick(state.Stepped)}})
+			told().Areas = append(told().Areas, game.areaAnew(area))
 		}
 	}
 	for index := range game.changes {
@@ -147,6 +149,19 @@ func (game *Game) tellWeather(player *character, update *Update) {
 		}
 		update.Flashes = append(update.Flashes, flash)
 	}
+	for _, called := range game.called {
+		if game.outsideOf(player).Area == uint8(called.area+1) {
+			update.Called = append(update.Called, CallTold{areas[called.area].ID, called.by, called.call})
+		}
+	}
+}
+
+// areaAnew is all that a player has to know of an area.
+func (game *Game) areaAnew(area int) AreaTold {
+	sky, kind := game.options.Sky, &game.options.World.WeatherAreas()[area]
+	state := sky.State(area)
+	return AreaTold{Name: kind.ID, Lines: game.points(state.Lines), Start: &AreaStart{
+		Warmer: kind.Climate.Warmer, IsInsideToo: kind.Climate.IsInsideToo, Effects: kind.Effects, Ground: state.Ground, Tick: sky.Tick(state.Stepped)}}
 }
 
 // areasIn returns the areas of the pieces, in order.

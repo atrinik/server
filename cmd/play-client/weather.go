@@ -57,6 +57,9 @@ func (client *client) hearWeather(message *playv1alpha1.ServerMessage) {
 			where = fmt.Sprintf(" over tile %d,%d", tile.GetX(), tile.GetY())
 		}
 		fmt.Fprintf(client.output, "Lightning in %s%s.\n", kind.Lightning.GetArea(), where)
+	case *playv1alpha1.ServerMessage_WeatherCalled:
+		what := map[playv1alpha1.WeatherCalled_Call]string{playv1alpha1.WeatherCalled_CALL_RAIN: "has called the rain", playv1alpha1.WeatherCalled_CALL_SNOW: "has called the snow", playv1alpha1.WeatherCalled_CALL_CLEAR: "has cleared the sky"}
+		fmt.Fprintf(client.output, "%s %s in %s.\n", kind.WeatherCalled.GetBy(), what[kind.WeatherCalled.GetCall()], kind.WeatherCalled.GetArea())
 	}
 }
 

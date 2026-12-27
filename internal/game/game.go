@@ -136,7 +136,11 @@ type Game struct {
 	here                  func(area int) weather.Here
 	isShort, sightChanged bool
 	chills                map[session.Character]chill
-	grid                  *sightGrid // the last one that was asked for
+	// callers has the tick from which on somebody can call the weather again who has. called
+	// is what has been called in this tick.
+	callers map[session.Character]uint32
+	called  []called
+	grid    *sightGrid // the last one that was asked for
 	// glances has for each player whom they see, failed where that made a
 	// mistake, and grids is what the other goroutines work with.
 	glances [][]glance
@@ -178,6 +182,7 @@ func New(options Options) *Game {
 	}
 	if options.Sky != nil {
 		game.airs, game.chills, game.here = newAirs(options.World.WeatherAreas()), make(map[session.Character]chill), options.Sky.Here
+		game.callers = make(map[session.Character]uint32)
 	}
 	game.furnish()
 	game.populate(options.World.Spawns())
