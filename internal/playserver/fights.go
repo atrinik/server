@@ -81,6 +81,9 @@ func ownMessages(update *game.Update, places *world.World) []*playv1alpha1.Serve
 		if vitals := own.Vitals; vitals != nil {
 			message.Vitals = &playv1alpha1.Vitals{Health: vitals.Health, MaxHealth: vitals.MaxHealth, Mana: vitals.Mana, MaxMana: vitals.MaxMana}
 		}
+		if cold := own.Cold; cold != nil {
+			message.Cold = &playv1alpha1.Cold{Now: uint32(cold.Now), Goal: uint32(cold.Goal)}
+		}
 		if own.Progress != nil {
 			message.Progress = progress(own.Progress)
 		}

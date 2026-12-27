@@ -102,6 +102,7 @@ func (catalog *Catalog) newKind(all Fields) *Kind {
 		burnsOut:   all.flag("light.burns_out"), fuel: all.whole(fieldFuel, 0, 1e9), fuelCapacity: all.whole("light.fuel_capacity", 0, 1e9),
 		fuelPerSecond: max(all.number("light.fuel_per_second"), 0), burntOut: all.text("light.becomes_when_burnt_out"),
 		refillType: all.text("refill_type"), refillAmount: all.whole("refill_amount", 0, 1e9),
+		isOpenFlame: all.flag("is_open_flame"), warmth: all.whole("warmth", 0, mostWarmth),
 		dyes: all.dyes(), isDyed: all.isDyed(), dyesWith: all.text(fieldDyesWith), fields: all,
 	}
 	kind.plain = kind

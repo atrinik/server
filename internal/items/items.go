@@ -122,6 +122,7 @@ const (
 	AlreadyKnown
 	Interrupted // by a newer shot or spell, a death or another plane
 	TooLittleMana
+	TooWet // for a flame
 	NoAmmunition
 	CannotDye // This colour of the item does not take this dye.
 	SameDye
@@ -210,6 +211,8 @@ type Kind struct {
 	bagOnlyFor              Group
 	key                     string // the lock that it opens
 	burnsOut                bool
+	isOpenFlame             bool
+	warmth                  int64
 	fuel, fuelCapacity      int64
 	fuelPerSecond           float64
 	burntOut                string // what it becomes

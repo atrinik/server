@@ -84,6 +84,7 @@ type settings struct {
 	dyes    bool
 	rests   bool
 	weather bool
+	snow    bool
 	profile string
 	connect string
 	state   string
@@ -112,6 +113,7 @@ func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) erro
 	flags.BoolVar(&settings.dyes, "dyes", false, "like -gear, and everybody dyes something that is worn twice a second")
 	flags.BoolVar(&settings.rests, "rests", false, "everybody stands still, and sits down or stands up twice a second")
 	flags.BoolVar(&settings.weather, "weather", false, "everybody is told of the weather, and a thunderstorm with fog is everywhere")
+	flags.BoolVar(&settings.snow, "snow", false, "as -weather, with a snow storm and deep snow")
 	flags.StringVar(&settings.profile, "cpuprofile", "", "write what the server spends its time on to a `file` for go tool pprof")
 	flags.StringVar(&settings.state, "state", "", "`folder` on the disk to save to, for a while (default: that for temporary files)")
 	flags.StringVar(&settings.connect, "connect", "", "only for play-load itself: be the players of this server")
@@ -119,8 +121,9 @@ func run(ctx context.Context, arguments []string, stdout, stderr io.Writer) erro
 		return err
 	}
 	if flags.NArg() != 0 || settings.players < 1 || settings.players > mostPlayers || settings.time <= 0 || (settings.pack == "") == (settings.connect == "") {
-		return errors.New("usage: play-load -pack FILE [-start TILE] [-players NUMBER] [-time DURATION] [-crowd] [-items] [-fights] [-talks] [-trades] [-shots] [-gear] [-dress] [-dyes] [-rests] [-weather] [-state FOLDER] [-cpuprofile FILE]")
+		return errors.New("usage: play-load -pack FILE [-start TILE] [-players NUMBER] [-time DURATION] [-crowd] [-items] [-fights] [-talks] [-trades] [-shots] [-gear] [-dress] [-dyes] [-rests] [-weather] [-snow] [-state FOLDER] [-cpuprofile FILE]")
 	}
+	settings.weather = settings.weather || settings.snow
 	settings.talks = settings.talks || settings.trades
 	settings.fights = settings.fights || settings.shots
 	settings.gear = settings.gear || settings.dress || settings.dyes
@@ -251,8 +254,13 @@ func storm(places *world.World, settings settings) (*weather.Sky, error) {
 		return nil, errors.New("-weather needs a world with a calendar")
 	}
 	var forced []weather.Forced
+	deepest := uint8(100)
 	for _, area := range places.WeatherAreas() {
-		forced = append(forced, weather.Forced{Area: area.ID, Strengths: [weather.Wind]uint8{weather.Rain: 100, weather.Fog: 100}})
+		wanted := weather.Forced{Area: area.ID, Strengths: [weather.Wind]uint8{weather.Rain: 100, weather.Fog: 100}}
+		if settings.snow {
+			wanted.Strengths, wanted.Depth = [weather.Wind]uint8{weather.Snow: 100, weather.Fog: 100}, &deepest
+		}
+		forced = append(forced, wanted)
 	}
 	return weather.New(places.WeatherAreas(), weather.Secret{}, calendar.When(weather.Date{Year: 3, Month: 1, Day: 5}), forced)
 }
@@ -415,7 +423,7 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 		"play for a tick":  ticks.count,
 		"be told anything": func() uint64 { return count(metrics, sent) - before },
 	}
-	if settings.weather {
+	if settings.weather && !settings.snow {
 		needed["see lightning"] = flashes
 	}
 	if settings.items || settings.shots || settings.dress || settings.dyes || settings.rests {

@@ -320,7 +320,7 @@ func (game *Game) tellPlace(character *character) Update {
 		}
 	}
 	game.tellWeather(character, &update)
-	if hasMoved || game.doorsChanged || view.hasMore {
+	if hasMoved || game.doorsChanged || game.sightChanged || view.hasMore {
 		game.tellTiles(character, &update)
 	}
 	stopped := character.hasStopped()
@@ -430,13 +430,13 @@ func (game *Game) tellTiles(character *character, update *Update) {
 	view.hasMore = false
 	at := character.at.Tile()
 	eye := sight.Point{Layer: character.level, X: character.at.X, Y: character.at.Y}
-	grid := game.gridOf(character.plane)
+	grid, own := game.gridOf(character.plane), game.sightOf(character)
 	for number := character.level - sightLevels; number <= character.level+sightLevels; number++ {
 		level := grid.at(number).level
 		level.Spots(at.X-sightTiles, at.Y-sightTiles, at.X+sightTiles, at.Y+sightTiles, func(spot *world.Spot) {
 			center := sight.Center(spot.Level, int64(spot.X), int64(spot.Y))
 			x, y := center.X-eye.X, center.Y-eye.Y
-			if x*x+y*y > (sightTiles*walk.UnitsPerTile)*(sightTiles*walk.UnitsPerTile) {
+			if reach := min(own, game.sightAt(character.plane, spot.Level, walk.TileXY{X: int64(spot.X), Y: int64(spot.Y)})) * walk.UnitsPerTile; x*x+y*y > reach*reach {
 				return
 			}
 			told, known := view.tiles[spot]

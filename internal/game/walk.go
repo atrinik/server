@@ -35,11 +35,12 @@ type character struct {
 	level  int32
 	facing uint8
 	moved  bool
-	jumped bool // was moved by an exit in this tick
-	inWall bool // is in a secret passage
-	inRoom bool // is in a hidden room
-	idle   int  // ticks without a step, or since it stopped
-	index  int  // in Game.everybody, in this tick
+	jumped bool  // was moved by an exit in this tick
+	inWall bool  // is in a secret passage
+	inRoom bool  // is in a hidden room
+	sight  uint8 // in tiles, if isShort
+	idle   int   // ticks without a step, or since it stopped
+	index  int   // in Game.everybody, in this tick
 	visit  *Visit
 	look   uint16
 	names  uint32 // how often the name has changed
@@ -78,8 +79,6 @@ type character struct {
 	found        []int
 	unsavedRooms int // at the end of found, not in state
 	state, saved saved.State
-	// mustSave: it has entered, which is to be saved even if nothing changed.
-	mustSave bool
 
 	// carried is what the character has, and savedItems the same as it is in
 	// state. load is what weighed weighs.
@@ -108,8 +107,12 @@ type character struct {
 	// seesFigures: the page can show what others wear, and what is the matter
 	// with them.
 	seesFigures bool
-	rest        rest
-	own         ownTold
+	// mustSave: it has entered, which is to be saved even if nothing changed.
+	mustSave bool
+	rest     rest
+	// outside is nil for a creature.
+	outside *outside
+	own     ownTold
 
 	// piles are those that the player sees, of all if allPiles is set, and of
 	// those that have changed otherwise. They were looked at from pilesFrom, with
@@ -126,16 +129,15 @@ type character struct {
 	later []Answer
 	talk  *talk
 	// speech, lines and talkEnded are what the player is to be told of talks.
-	speech    *story.Speech
-	lines     []line
-	talkEnded bool
+	speech *story.Speech
+	lines  []line
 	// shop is the trade window that is open, and shopEnded says that it has just
 	// closed by itself. seesTrade: the page can show one.
 	shop                 *shop
 	shopEnded, seesTrade bool
-
-	isMale, isFemale bool
-	newSpeed         *SpeedChange
+	talkEnded            bool
+	isMale, isFemale     bool
+	newSpeed             *SpeedChange
 
 	// The rest is for a single tick, except how many ticks the character was
 	// moved to stand apart since it last walked.

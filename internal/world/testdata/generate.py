@@ -15,6 +15,8 @@ four something happens to whoever gets to a place, uses an item or picks one up,
 `triggers.twpack`. With `dyes` after the six of `looks.twpack` there are pots of dye, and
 somebody who makes them and washes, for `dyes.twpack`. With `weather` after `creatures`
 there are a calendar, climates and areas, and a creature of the night, for `weather.twpack`.
+With `weather` after the five of `shots.twpack` the field in the east is in the mountains, with
+each kind of ground, a hut, fires, and an island beyond where the weather does nothing, for `winter.twpack`.
 
 `tilewright` is the command of a tilewright-world release; 0.41.0 wrote the
 pack. Players start at tile 36,1651 of `overworld`, as rules.json says.
@@ -139,6 +141,13 @@ for kind in ("floor", "misc", "door", "gate"):
             SECRETS.append(name)
             DEFINITIONS[name] = {"layer": "item", "kind": kind, "image": f"secret_{name}", "is_animated": animated,
                                  "cannot_be_picked_up": True, reason: value}
+
+# The mountains of `winter.twpack`. The first four columns are a path, a road, old snow and
+# water. A fire burns in the meadow, and one in the hut.
+HUT = {20: "#######", 23: "#____F#", 26: "#######"}
+WINTER = "\n" + "\n".join(
+    "psiw......" + ("...f" if row == 10 else "....") + "......" + (HUT.get(row, "#_____#") if 20 <= row <= 26 else "D......" if row == 30 else ".......") + "." * 5
+    + "." * SIZE for row in range(SIZE))
 
 LEGEND = {
     ".": ("grass",), "@": ("grass",), ",": ("stone",), "#": ("stone", "wall"), "%": ("stone", "false_wall"),
@@ -830,6 +839,21 @@ def main():
         DEFINITIONS["bat"] = CREATURE | {"name": "bat", "image": "bat.111", "is_animated": False, "spawn": {"weight": 1, "hours": "19:00 - 6:59"}}
         SPAWNS[0].append(spawn(38, 1656, ("bat", {}), tries_per_second=5.0))
     lying = "items" in sys.argv[2:]
+    freezing = raining and lying
+    if freezing:
+        for name in ("path", "ice"):
+            DEFINITIONS[name] = DEFINITIONS["stone"] | {"image": f"{name}.111", "weather_ground": {"ice": "snow"}.get(name, name)}
+        DEFINITIONS["fire"] = {"layer": "item", "kind": "misc", "image": "fire.111", "is_fire": True, **FIXED}
+        NAMES.update({"path": "p", "ice": "i"})
+        LEGEND.update({"p": ("path",), "s": ("stone",), "i": ("ice",), "w": ("water",), "f": ("grass", "fire"), "F": ("grass", "planks", "roof", "fire")})
+        DEFINITIONS["bat"]["is_flying"] = True
+        ITEMS["torch"] = {"kind": "lamp", "group": "tools", "name": "torch", "plural_name": "torches", "image": "torch.111", "is_identified": True,
+                          "is_open_flame": True, "light": {"strength": 0, "strength_when_lit": 3}}
+        for name, warmth in (("fur_coat", 20), ("fur_boots", 6), ("fur_hat", 9)):
+            ITEMS[name] = {"kind": {"fur_coat": "cloak", "fur_boots": "boots", "fur_hat": "helmet"}[name], "group": "clothing", "name": name, "image": f"{name}.111",
+                           "is_identified": True, "warmth": warmth}
+        CLIMATES["cold"]["effects"] = dict.fromkeys(("snow_slows", "limits_sight", "chills", "changes_harm"), True)
+        AREAS["isle"] = {"name": "Isle", "climate": "cold", "is_gentle": True}
     if lying:
         for name, values in ITEMS.items():
             DEFINITIONS[name] = ITEM | {"is_invisible": False} | values
@@ -980,6 +1004,7 @@ def main():
         {"id": "cellar", "name": "Secret Cellar", "properties": {"sky_above": "closed", **difficulty[1]}},
         *([{"id": "vault", "parent": "cellar", "properties": area("secret_vault")},
            {"id": "peak", "parent": "island", "properties": area("mountains")}] if raining else []),
+        *([{"id": "isle", "parent": "island", "properties": area("isle")}] if freezing else []),
     ]})
     if raining:
         write(root / "planes/hall/zones.jsonc", {"format": "tilewright.zones/1", "zones": [
@@ -988,7 +1013,10 @@ def main():
         LEGEND["_"] = ("grass", "planks", "roof")
         chunks(root, "overworld", 1, "\n" + "\n".join(["." * 0, " " * 20 + "..."]))
     chunks(root, "overworld", 0, MEADOW, more=SECRETS, other=("island", lambda x, y: x >= SIZE) if raining else None)
-    chunks(root, "overworld", 0, FIELD, cx=CX + 5, zone="peak" if raining else None)
+    if freezing:
+        chunks(root, "overworld", 0, WINTER, cx=CX + 5, zone="peak", other=("isle", lambda x, y: x >= SIZE))
+    else:
+        chunks(root, "overworld", 0, FIELD, cx=CX + 5, zone="peak" if raining else None)
     chunks(root, "overworld", -1, CELLAR, zone="cellar", other=("vault", lambda x, y: 30 <= x <= 34 and 25 <= y <= 27) if raining else None)
     chunks(root, "hall", 0, HALL)
 

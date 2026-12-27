@@ -2,6 +2,7 @@ package items
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -127,6 +128,32 @@ func (carried *Carried) Gear() fight.Gear {
 		gear.Add(gives)
 	}
 	return gear
+}
+
+// mostWarmth is how warm clothes are at most, all together.
+const mostWarmth = 30
+
+// Warmth is how many degrees warmer it feels in what the character wears.
+func (carried *Carried) Warmth() int64 {
+	var warmth int64
+	for index := range carried.Stacks {
+		if stack := &carried.Stacks[index]; stack.Slot != NoSlot && !stack.isUnusable {
+			warmth += stack.warmth
+		}
+	}
+	return min(warmth, mostWarmth)
+}
+
+// IsOpenFlame says whether rain puts out the item while it burns.
+func (item *Item) IsOpenFlame() bool { return item.isOpenFlame }
+
+// OpenFlame is the key of the open flame that burns in the hand.
+func (carried *Carried) OpenFlame() (key uint64, isBurning bool) {
+	index := slices.IndexFunc(carried.Stacks, func(stack Stack) bool { return stack.Slot == Light && stack.isOpenFlame })
+	if index < 0 {
+		return 0, false
+	}
+	return carried.Stacks[index].Key, true
 }
 
 // Meal is what eating or drinking something does, in thousandths. What is

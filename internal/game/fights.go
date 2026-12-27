@@ -257,7 +257,7 @@ func (game *Game) strikeTarget(one *character) {
 		game.tick < one.fighter.ready || !game.canStrike(one, target) {
 		return
 	}
-	blow := fight.Strike(&one.fighter.Body, &target.fighter.Body, target.creature.den.random)
+	blow := fight.Strike(&one.fighter.Body, game.bodyOf(target), target.creature.den.random)
 	delay := inTicks(one.fighter.Delay)
 	one.acts(game, strikes, delay)
 	hero.isFighting(game.tick)
@@ -277,7 +277,7 @@ func (game *Game) strikePlayer(one *character) {
 	}
 	one.acts(game, strikes, inTicks(one.fighter.Delay))
 	one.turnTo(target.at)
-	game.strike(one, target, fight.Strike(&one.fighter.Body, &target.fighter.Body, creature.den.random), "")
+	game.strike(one, target, fight.Strike(&one.fighter.Body, game.bodyOf(target), creature.den.random), "")
 }
 
 // canBeStruck says whether creatures strike a player: not if the page shows no
@@ -383,6 +383,9 @@ func (creature *creature) addShare(who *character, skill string, harm int64) {
 
 // passSecond is what happens to somebody once a second.
 func (game *Game) passSecond(one *character) {
+	if one.hero != nil {
+		game.feel(one)
+	}
 	fighter, times := one.fighter, one.recovery(game.tick)
 	if one.hero != nil {
 		hero := one.hero
@@ -411,7 +414,7 @@ func (game *Game) takeHurts(one *character) {
 	hurts := hero.hurts
 	hero.hurts = nil
 	for index := range hurts {
-		blow := fight.Hurt(hurts[index].damage, &hurts[index].attack, &one.fighter.Body, game.random())
+		blow := fight.Hurt(hurts[index].damage, &hurts[index].attack, game.bodyOf(one), game.random())
 		if blow.Poison > 0 {
 			one.fighter.poison.add(blow.Poison, nil, "")
 			one.changeState()

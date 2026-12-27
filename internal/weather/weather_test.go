@@ -297,7 +297,7 @@ func TestRestart(t *testing.T) {
 
 func TestAreasAndSecrets(t *testing.T) {
 	climate, calendar := climates()["mild"], brynknot()
-	areas := []Area{{"wood", "wood", climate, calendar}, {"town", "wood", climate, calendar}, {"far", "far", climate, calendar}}
+	areas := []Area{{ID: "wood", Source: "wood", Climate: climate, Calendar: calendar}, {ID: "town", Source: "wood", Climate: climate, Calendar: calendar}, {ID: "far", Source: "far", Climate: climate, Calendar: calendar}}
 	weather := func(secret byte) (text [3]string) {
 		sky, err := New(areas, Secret{secret}, 0, nil)
 		if err != nil {
@@ -321,7 +321,11 @@ func TestAreasAndSecrets(t *testing.T) {
 
 func TestForced(t *testing.T) {
 	begins := brynknot().When(Date{Year: 1, Month: 7, Day: 3, Hour: 12})
-	sky := one(t, climates()["mild"], 3, begins, Forced{"here", [3]uint8{90, 0, 40}})
+	depth := uint8(70)
+	sky := one(t, climates()["mild"], 3, begins, Forced{Area: "here", Strengths: [3]uint8{90, 0, 40}, Depth: &depth})
+	if got := sky.State(0).Ground.Snow; got != 70_000 {
+		t.Error("the snow is", got, "deep")
+	}
 	flashes := []uint32{}
 	for tick := uint32(1); tick < 20_000; tick++ {
 		news, flashing := sky.Advance(tick)
@@ -344,7 +348,8 @@ func TestForced(t *testing.T) {
 	if len(flashes) < 15 {
 		t.Errorf("only %d flashes", len(flashes))
 	}
-	for _, wrong := range []Forced{{"nowhere", [3]uint8{}}, {"here", [3]uint8{101, 0, 0}}} {
+	tooDeep := uint8(101)
+	for _, wrong := range []Forced{{Area: "nowhere"}, {Area: "here", Strengths: [3]uint8{101, 0, 0}}, {Area: "here", Depth: &tooDeep}} {
 		if _, err := New([]Area{sky.areas[0].Area}, Secret{}, 0, []Forced{wrong}); err == nil {
 			t.Errorf("%v is possible", wrong)
 		}

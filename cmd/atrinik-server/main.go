@@ -122,7 +122,7 @@ func parseConfig(arguments []string, stderr io.Writer) (config.Config, error) {
 	flags.StringVar(&settings.World.ArtRelease, "art-release", settings.World.ArtRelease, "`release` of atrinik/content that the pack was made from, such as v1.2.3")
 	flags.StringVar(&settings.World.Start, "start", settings.World.Start, "`tile` where new characters begin, as plane,level,x,y (default: the ship at the Deserted Island, or Brynknot in a world without it)")
 	flags.StringVar(&settings.World.Date, "date", settings.World.Date, "`date` of the world's calendar at which the server starts, as year-month-day or year-month-day,hour:minute; only for trying out")
-	flags.Func("weather", "weather that an area has all the time, as `AREA,RAIN,SNOW,FOG` with strengths from 0 to 100; repeat for more areas; only for trying out", func(weather string) error {
+	flags.Func("weather", "weather that an area has all the time, as `AREA,RAIN,SNOW,FOG` with strengths from 0 to 100, and with a fifth number for how deep snow lies at the beginning; repeat for more areas; only for trying out", func(weather string) error {
 		settings.World.Weather = append(settings.World.Weather, weather)
 		return nil
 	})

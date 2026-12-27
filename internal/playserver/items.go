@@ -274,6 +274,7 @@ var refusals = [items.RefusalCount]struct {
 	items.TooLittleMana:  {playv1alpha1.Refused_REASON_TOO_LITTLE_MANA, "too-little-mana"},
 	items.NoAmmunition:   {playv1alpha1.Refused_REASON_NO_AMMUNITION, "no-ammunition"},
 	items.CannotDye:      {playv1alpha1.Refused_REASON_CANNOT_DYE, "cannot-dye"},
+	items.TooWet:         {playv1alpha1.Refused_REASON_TOO_WET, "too-wet"},
 	items.SameDye:        {playv1alpha1.Refused_REASON_SAME_DYE, "same-dye"},
 }
 

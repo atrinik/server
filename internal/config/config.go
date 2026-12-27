@@ -85,14 +85,19 @@ func (configuration WorldConfig) ForcedWeather() ([]weather.Forced, error) {
 	for _, text := range configuration.Weather {
 		parts := strings.Split(text, ",")
 		forced := weather.Forced{Area: parts[0]}
-		isGood := len(parts) == 1+len(forced.Strengths) && parts[0] != ""
-		for index := 0; isGood && index < len(forced.Strengths); index++ {
-			strength, err := strconv.ParseUint(parts[index+1], 10, 8)
-			isGood = err == nil && strength <= 100
-			forced.Strengths[index] = uint8(strength)
+		wanted := []*uint8{&forced.Strengths[weather.Rain], &forced.Strengths[weather.Snow], &forced.Strengths[weather.Fog]}
+		if len(parts) == 2+len(wanted) {
+			forced.Depth = new(uint8)
+			wanted = append(wanted, forced.Depth)
+		}
+		isGood := len(parts) == 1+len(wanted) && parts[0] != ""
+		for index := 1; isGood && index < len(parts); index++ {
+			number, err := strconv.ParseUint(parts[index], 10, 8)
+			isGood = err == nil && number <= 100
+			*wanted[index-1] = uint8(number)
 		}
 		if !isGood {
-			return nil, errors.New("weather must be an area and strengths of rain, snow and fog from 0 to 100, such as brynknot,0,60,0")
+			return nil, errors.New("weather must be an area, strengths of rain, snow and fog, and if wanted how deep snow lies, all from 0 to 100, such as brynknot,0,60,0 or brynknot,0,60,0,90")
 		}
 		all = append(all, forced)
 	}

@@ -50,6 +50,42 @@ type openChunk struct {
 	openTiles int
 }
 
+// Outside is the weather that a tile has. The zero value is a tile without any.
+type Outside struct {
+	// Area is an index in WeatherAreas, counted from 1.
+	Area  uint8
+	Floor weather.Floor
+}
+
+const mostWeatherAreas = 255
+
+// Outside returns the weather of a tile. Those under a roof have none, unless the climate
+// says so. A tile in a hidden room has what whoever has found the room sees there.
+func (level *Level) Outside(x, y int64) Outside {
+	if area, index := level.area(x, y); area != nil && area.outside != nil {
+		return area.outside[index]
+	}
+	return Outside{}
+}
+
+// Fires calls visit for each fire that warms, from tile (fromX, fromY) up to and with tile
+// (toX, toY).
+func (level *Level) Fires(fromX, fromY, toX, toY int64, visit func(x, y int64)) {
+	for cy := fromY >> chunkBits; cy <= toY>>chunkBits; cy++ {
+		for cx := fromX >> chunkBits; cx <= toX>>chunkBits; cx++ {
+			area, _ := level.area(cx<<chunkBits, cy<<chunkBits)
+			if area == nil {
+				continue
+			}
+			for _, tile := range area.fires {
+				if x, y := cx<<chunkBits+int64(tile)%ChunkTiles, cy<<chunkBits+int64(tile)/ChunkTiles; x >= fromX && x <= toX && y >= fromY && y <= toY {
+					visit(x, y)
+				}
+			}
+		}
+	}
+}
+
 // Calendar is that of a plane, or nil in a world without one. Such a world has no
 // weather and no hours either.
 func (world *World) Calendar(plane string) *weather.Calendar {
@@ -162,7 +198,10 @@ func (surveyor *surveyor) readWeather() error {
 	}); err != nil {
 		return err
 	}
-	type kind struct{ Climate, Follows string }
+	type kind struct {
+		Climate, Follows string
+		IsGentle         bool `json:"is_gentle"`
+	}
 	kinds := make(map[string]kind)
 	if err := surveyor.each("weather_area", func(id string, document []byte) error {
 		var read kind
@@ -177,7 +216,11 @@ func (surveyor *surveyor) readWeather() error {
 		}
 		kinds[id] = read
 		into.index[id] = len(into.areas)
-		into.areas = append(into.areas, weather.Area{ID: id, Source: id, Climate: climates[read.Climate]})
+		area := weather.Area{ID: id, Source: id, Climate: climates[read.Climate]}
+		if !read.IsGentle {
+			area.Effects = area.Climate.Effects
+		}
+		into.areas = append(into.areas, area)
 		return nil
 	}); err != nil {
 		return err
@@ -191,6 +234,9 @@ func (surveyor *surveyor) readWeather() error {
 			}
 			area.Source = next
 		}
+	}
+	if len(into.areas) > mostWeatherAreas {
+		return errors.New("the world has too many weather areas")
 	}
 	into.open = make([][]openChunk, len(into.areas))
 	return nil
@@ -259,11 +305,17 @@ func readClimate(document []byte) (*weather.Climate, error) {
 		FogPercent   map[string]int64                `json:"fog_percent"`
 		Always       struct{ Rain, Snow, Fog uint8 } `json:"always"`
 		IsInsideToo  bool                            `json:"is_inside_too"`
+		Effects      struct {
+			SnowSlows   bool `json:"snow_slows"`
+			LimitsSight bool `json:"limits_sight"`
+			Chills      bool `json:"chills"`
+			ChangesHarm bool `json:"changes_harm"`
+		} `json:"effects"`
 	}
 	if err := json.Unmarshal(document, &read); err != nil {
 		return nil, err
 	}
-	made := &weather.Climate{Warmer: read.Warmer, IsInsideToo: read.IsInsideToo,
+	made := &weather.Climate{Warmer: read.Warmer, IsInsideToo: read.IsInsideToo, Effects: weather.Effects(read.Effects),
 		Always: [weather.Wind]uint8{weather.Rain: read.Always.Rain, weather.Snow: read.Always.Snow, weather.Fog: read.Always.Fog}}
 	if !isDegrees(read.Warmer) || slices.Max(made.Always[:]) > play.MaximumStrength {
 		return nil, errors.New("a temperature or strength is out of bounds")
@@ -300,6 +352,13 @@ func (surveyor *surveyor) findSky() error {
 		x, y  int64
 	}
 	covered := make(map[column]*[ChunkTiles * ChunkTiles]bool)
+	// roofs are what else is above for those who have found a room.
+	type roomColumn struct {
+		plane string
+		x, y  int64
+		room  int
+	}
+	roofs := make(map[roomColumn]*[ChunkTiles * ChunkTiles]bool)
 	for _, at := range places {
 		above := covered[column{at.Plane, at.CX, at.CY}]
 		if above == nil {
@@ -307,6 +366,12 @@ func (surveyor *surveyor) findSky() error {
 			covered[column{at.Plane, at.CX, at.CY}] = above
 		}
 		here := *above
+		type roomPiece struct {
+			*twpiece.Piece
+			zones []int
+			room  int
+		}
+		var rooms []roomPiece
 		for _, placed := range world.chunks[at] {
 			piece, err := twpiece.Decode(world.pieces[placed.name].Plain)
 			if err != nil {
@@ -320,6 +385,7 @@ func (surveyor *surveyor) findSky() error {
 				return err
 			}
 			if placed.room != ordinary {
+				rooms = append(rooms, roomPiece{piece, zones, placed.room})
 				continue
 			}
 			for _, thing := range piece.Things {
@@ -332,17 +398,80 @@ func (surveyor *surveyor) findSky() error {
 					continue
 				}
 				above[tile] = true
-				if zone == 0 || zones[zone-1] < 0 || here[tile] || !surveyor.isOpen(piece.Zones[zone-1]) {
+				if zone == 0 || zones[zone-1] < 0 {
 					continue
 				}
-				if _, isHidden := world.cut.RoomAt(twpiece.Tile{Plane: at.Plane, Layer: at.Layer,
-					X: at.CX*ChunkTiles + int64(tile)%ChunkTiles, Y: at.CY*ChunkTiles + int64(tile)/ChunkTiles}); !isHidden {
+				if _, isHidden := world.cut.RoomAt(tileOf(at, tile)); isHidden {
+					continue
+				}
+				isOpen := !here[tile] && surveyor.isOpen(piece.Zones[zone-1])
+				if isOpen {
 					world.climate.add(zones[zone-1], at, tile)
 				}
+				if isOpen || world.climate.areas[zones[zone-1]].Climate.IsInsideToo {
+					world.expose(at, tile, zones[zone-1], piece)
+				}
+			}
+		}
+		for _, piece := range rooms {
+			above := roofs[roomColumn{at.Plane, at.CX, at.CY, piece.room}]
+			if above == nil {
+				above = new([ChunkTiles * ChunkTiles]bool)
+				roofs[roomColumn{at.Plane, at.CX, at.CY, piece.room}] = above
+			}
+			for _, thing := range piece.Things {
+				above[thing.Tile] = above[thing.Tile] || piece.Looks[thing.Look].Roof
+			}
+			for tile, zone := range piece.ZoneGrid {
+				if room, isHidden := world.cut.RoomAt(tileOf(at, tile)); !isHidden || room != piece.room || !hasGround(piece.Piece, uint16(tile)) {
+					continue
+				}
+				if zone != 0 && piece.zones[zone-1] >= 0 && (!here[tile] && !above[tile] && surveyor.isOpen(piece.Zones[zone-1]) ||
+					world.climate.areas[piece.zones[zone-1]].Climate.IsInsideToo) {
+					world.expose(at, tile, piece.zones[zone-1], piece.Piece)
+				}
+				above[tile] = true
 			}
 		}
 	}
 	return nil
+}
+
+func tileOf(at twpiece.Position, tile int) twpiece.Tile {
+	return twpiece.Tile{Plane: at.Plane, Layer: at.Layer, X: at.CX*ChunkTiles + int64(tile)%ChunkTiles, Y: at.CY*ChunkTiles + int64(tile)/ChunkTiles}
+}
+
+var floors = map[string]weather.Floor{"soil": weather.Soil, "hard": weather.Hard, "snow": weather.Snowy}
+
+// expose notes the weather of a tile. What lies on top of its ground counts, if it
+// says what snow does there.
+func (world *World) expose(at twpiece.Position, tile, weatherArea int, piece *twpiece.Piece) {
+	chunk := world.planes[at.Plane][at.Layer].areas[[2]int32{int32(at.CX), int32(at.CY)}]
+	if chunk == nil {
+		return
+	}
+	if chunk.outside == nil {
+		chunk.outside = new([ChunkTiles * ChunkTiles]Outside)
+	}
+	outside := Outside{Area: uint8(weatherArea + 1)}
+	look := func(look *twpiece.Look) {
+		if kind, _ := look.Fields[groundField].(string); kind != "" {
+			outside.Floor = floors[kind]
+		}
+	}
+	for _, grid := range piece.Ground {
+		if grid[tile] != 0 {
+			look(&piece.Looks[grid[tile]-1])
+		}
+	}
+	first, _ := slices.BinarySearchFunc(piece.Things, uint16(tile), func(thing twpiece.Thing, tile uint16) int { return cmp.Compare(thing.Tile, tile) })
+	for _, thing := range piece.Things[first:] {
+		if thing.Tile != uint16(tile) {
+			break
+		}
+		look(&piece.Looks[thing.Look])
+	}
+	chunk.outside[tile] = outside
 }
 
 func comparePlaces(a, b twpiece.Position) int {

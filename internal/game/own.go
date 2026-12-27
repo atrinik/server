@@ -55,6 +55,7 @@ type OwnState struct {
 	Spells   []SpellState
 	Slots    []SlotState
 	Facts    []items.Fact
+	Cold     *Cold
 }
 
 // Vitals are in whole points, rounded up.
@@ -98,6 +99,7 @@ type Target struct {
 // ownTold is what a connection was told of the player's character.
 type ownTold struct {
 	isTold   bool
+	cold     Cold
 	version  uint64
 	vitals   Vitals
 	progress Progress
@@ -266,7 +268,10 @@ func (game *Game) tellOwn(character *character, update *Update) {
 		told.facts = facts
 	}
 	game.tellSlots(character, &own)
-	if own.IsStart || own.Vitals != nil || own.Busy > 0 || len(own.Spells)+len(own.Slots) > 0 || own.Progress != nil || len(own.Skills)+len(own.Effects)+len(own.Gone)+len(own.Facts) > 0 {
+	if cold := character.outside.told(); character.seesWeather && cold != told.cold {
+		told.cold, own.Cold = cold, &cold
+	}
+	if own.IsStart || own.Vitals != nil || own.Cold != nil || own.Busy > 0 || len(own.Spells)+len(own.Slots) > 0 || own.Progress != nil || len(own.Skills)+len(own.Effects)+len(own.Gone)+len(own.Facts) > 0 {
 		told.isTold = true
 		update.Own = &own
 	}

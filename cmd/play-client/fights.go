@@ -23,12 +23,17 @@ and slot NUMBER item ITEM, slot NUMBER spell SPELL or slot NUMBER for nothing.`
 	longestFight = 5 * time.Minute
 	// closeTiles is how near the client goes to somebody it fights.
 	closeTiles = 1.2
+	// tiringCold is from when on nobody recovers outside.
+	tiringCold = 50
 )
+
+var errTooCold = errors.New("you are too cold to recover outside; go indoors or to a fire")
 
 // arms is what the client knows about fights. The mutex of the picture protects
 // it.
 type arms struct {
 	vitals   *playv1alpha1.Vitals
+	cold     *playv1alpha1.Cold
 	progress *playv1alpha1.Progress
 	skills   map[uint32]*playv1alpha1.Skill
 	effects  map[uint32]*playv1alpha1.Effect
@@ -46,7 +51,7 @@ type arms struct {
 }
 
 func (client *client) forgetFights() {
-	client.vitals, client.progress, client.target = nil, nil, nil
+	client.vitals, client.cold, client.progress, client.target = nil, nil, nil, nil
 	client.skills, client.effects, client.facts = make(map[uint32]*playv1alpha1.Skill), make(map[uint32]*playv1alpha1.Effect), make(map[string]*playv1alpha1.Fact)
 	client.foes = make(map[uint32]*playv1alpha1.Thing)
 	client.spells, client.slots = make(map[uint32]*playv1alpha1.Spell), make(map[uint32]*playv1alpha1.QuickSlot)
@@ -116,7 +121,7 @@ func (client *client) hearFights(message *playv1alpha1.ServerMessage) {
 			client.forgetFights()
 			client.foes = foes
 		}
-		client.vitals = cmp.Or(own.GetVitals(), client.vitals)
+		client.vitals, client.cold = cmp.Or(own.GetVitals(), client.vitals), cmp.Or(own.GetCold(), client.cold)
 		if progress := own.GetProgress(); progress != nil {
 			if client.progress != nil && client.progress.GetLevel() != progress.GetLevel() {
 				fmt.Fprintf(client.output, "You are level %d now.\n", progress.GetLevel())
@@ -150,6 +155,9 @@ func (client *client) hearFights(message *playv1alpha1.ServerMessage) {
 func (client *client) showSelf() {
 	fmt.Fprintf(client.output, "Health %d of %d, mana %d of %d, level %d with %d experience; the next begins with %d.\n", client.vitals.GetHealth(), client.vitals.GetMaxHealth(),
 		client.vitals.GetMana(), client.vitals.GetMaxMana(), client.progress.GetLevel(), client.progress.GetExperience(), client.progress.GetNextLevel())
+	if cold := client.cold; cold.GetNow() > 0 || cold.GetGoal() > 0 {
+		fmt.Fprintf(client.output, "You are %d cold of 100, and it goes to %d.\n", cold.GetNow(), cold.GetGoal())
+	}
 	for _, id := range slices.Sorted(maps.Keys(client.skills)) {
 		skill := client.skills[id]
 		fmt.Fprintf(client.output, "  skill %s: level %d, %d experience\n", skill.GetName(), skill.GetProgress().GetLevel(), skill.GetProgress().GetExperience())
@@ -308,8 +316,15 @@ func (client *client) handleFight(words []string) (bool, error) {
 				return true, err
 			}
 		}
-		if err := client.waitFor(longestFight, func() bool { return client.vitals != nil && client.vitals.GetHealth() == client.vitals.GetMaxHealth() }); err != nil {
+		isTooCold := false
+		if err := client.waitFor(longestFight, func() bool {
+			isTooCold = client.cold.GetNow() >= tiringCold && client.cold.GetGoal() >= tiringCold
+			return isTooCold || client.vitals != nil && client.vitals.GetHealth() == client.vitals.GetMaxHealth()
+		}); err != nil {
 			return true, err
+		}
+		if isTooCold {
+			return true, errTooCold
 		}
 		fmt.Fprintln(client.output, "You are well.")
 	case "fight":

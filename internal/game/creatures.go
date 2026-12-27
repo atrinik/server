@@ -96,6 +96,8 @@ type creature struct {
 	// calm and fast move it when it is calm and when it is after somebody,
 	// near for the last bit to them.
 	calm, fast, near *gait
+	// snow is how many steps deep snow makes it slower.
+	snow int
 
 	mood   mood
 	target *character
@@ -225,11 +227,9 @@ func (game *Game) appear(den *den) bool {
 		}
 	}
 	den.isCertain = false
-	calm, fast := game.gaitOf(kind.Speed), game.gaitOf(chaseTimes*kind.Speed)
 	den.who = &character{plane: den.spawn.At.Plane, level: den.spawn.At.Level, at: den.at, facing: facingSouth, look: kind.Look,
-		idle: 2 * stoppedTicks, creature: &creature{den: den, kind: kind, calm: calm, fast: fast,
-			// With the finder of the fast one, a way that it has begun goes on without a step back.
-			near: &gait{walker: calm.walker, finder: fast.finder, step: calm.step}}}
+		idle: 2 * stoppedTicks, creature: &creature{den: den, kind: kind}}
+	game.setGaits(den.who.creature)
 	game.arm(den.who)
 	return true
 }
@@ -378,6 +378,7 @@ func (game *Game) act(one *character) {
 	one.moved, one.jumped = false, false
 	one.idle++
 	creature := one.creature
+	game.trudge(one)
 	if creature.mood == calm && creature.kind.Notices > 0 && int(game.tick%noticeTicks) == creature.den.number%noticeTicks {
 		if two := game.notice(one); two != nil {
 			one.calmDown()
@@ -436,7 +437,7 @@ func isWithin(one, two walk.Position, tiles float64) bool {
 // a hidden room, because what it does would tell others.
 func (game *Game) sees(one, two *character) bool {
 	if two.hasLeft || two.broken || two.inWall || two.inRoom != one.creature.den.inRoom || two.level != one.level || two.plane != one.plane ||
-		!isWithin(one.at, two.at, sightTiles) {
+		!game.isInSight(one, two.level, two.at) {
 		return false
 	}
 	return game.gridOf(one.plane).isFree(one.level, one.at, two.level, two.at)
