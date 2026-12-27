@@ -324,6 +324,22 @@ Whoever carries a pot of dye can colour what they carry or wear, anywhere, and o
 - **`atrinik_dyeing_total`** counts pots that were used and items that were washed.
 - In the command line client, `examine ITEM` lists the colours of an item and `dye ITEM COLOUR POT` changes one.
 
+### Looks
+
+A player can choose how a new character looks, such as its body, skin and hair, and change it later at a barber. [ADR 0011](decisions/0011-look-choices.md)
+has the reasons, [`internal/looks`](internal/looks) the rules and [`internal/world/choices.go`](internal/world/choices.go) reads the list.
+
+- **All of it is numbers**: an option and a value. The server gives none of them a meaning, so the world can offer something new, such as a beard, without a change here.
+- **The world** says in one definition of the type `look_choices` what each people may choose. A world with a wrong list does not load. In one without a list
+  `FEATURE_CHOICES` is not offered. It needs `FEATURE_FIGURES`.
+- **Only what changes must be offered.** Whoever has something that is not offered any more keeps it, and it is saved, even if the world does not know it.
+- **Whoever has not chosen** looks as gender and name say, and nothing is saved.
+- **A barber** offers the service `change_look`. The conditions `can_choose_look` and `has_chosen_look` make the first change free, and let a barber talk to those who cannot choose.
+  Money and look are saved together.
+- **`atrinik_looks_total`** counts characters that were made with choices and looks that were changed.
+- In the command line client, `make 2 Mira 3=7` chooses value 7 of option 3 for a new character, `buy OFFER 3=1` changes it at a barber, and `3=#ff0000` is a free colour. `seen` lists what
+  others have chosen.
+
 ### Talks and quests
 
 [`internal/story`](internal/story) has the rules: each condition and each effect of the
@@ -411,6 +427,7 @@ go run ./cmd/play-load -pack world.twpack -shots
 go run ./cmd/play-load -pack world.twpack -crowd -gear
 go run ./cmd/play-load -pack world.twpack -crowd -dress
 go run ./cmd/play-load -pack world.twpack -crowd -dyes
+go run ./cmd/play-load -pack world.twpack -crowd -dress -looks
 go run ./cmd/play-load -pack world.twpack -crowd -gear -rests
 go run ./cmd/play-load -pack world.twpack -weather
 go run ./cmd/play-load -pack world.twpack -snow
@@ -421,7 +438,7 @@ and walk for a minute. It prints how long the ticks and the saves took, what eac
 memory was in use, and how many connections were lost. With `-crowd` all of them walk on a single
 spot, where everybody sees everybody. With `-items` everybody also takes or drops something twice a second, and with `-fights` everybody
 stands where creatures appear around the start, and attacks the nearest one. With `-talks` one in five stands beside somebody and talks without a pause, while the others walk. `-trades` does the same with traders, where they also buy and sell. With `-shots` everybody stands where creatures appear, and half of them shoot with bows and half cast magic bullet. With `-gear` everybody wears something everywhere and sees
-what the others wear, with `-dress` everybody also puts something on or takes it off twice a second, and with `-dyes` everybody dyes something instead. All need a world that says what items look like. With `-rests` everybody stands still, and sits down or stands up twice a second. With `-weather` everybody is told of the weather, and a thunderstorm with fog is everywhere; that needs a world with a calendar. `-snow` is the same with a snow storm and deep snow. `-start` names another tile where everybody begins, such as `overworld,0,-114,1843` at a lake with triggers around it. `-players`, `-time` and `-cpuprofile` change or explain the
+what the others wear, with `-dress` everybody also puts something on or takes it off twice a second, and with `-dyes` everybody dyes something instead. All need a world that says what items look like. With `-looks` everybody has also chosen all that can be chosen for a look. With `-rests` everybody stands still, and sits down or stands up twice a second. With `-weather` everybody is told of the weather, and a thunderstorm with fog is everywhere; that needs a world with a calendar. `-snow` is the same with a snow storm and deep snow. `-start` names another tile where everybody begins, such as `overworld,0,-114,1843` at a lake with triggers around it. `-players`, `-time` and `-cpuprofile` change or explain the
 result, and `-state` names a folder on the disk that should be measured. Nothing else heavy should run meanwhile.
 
 A measurement that would show nothing goes on for up to a minute longer, for example until creatures that have been shot are back. If there
