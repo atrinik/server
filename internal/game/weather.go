@@ -178,33 +178,40 @@ func (told *WeatherTold) size() int {
 	return bytes
 }
 
-// isOut says whether it is one of the hours of a creature. In a world without
-// a calendar it always is.
-func (game *Game) isOut(den *den, kind *world.Creature) bool {
-	if kind.Hours == nil || game.options.Sky == nil {
-		return true
-	}
-	return kind.Hours.Has(game.options.World.Calendar(den.spawn.At.Plane), game.options.Sky.Now())
+// isOut says whether a moment is one of the hours of a creature. In a world without
+// a calendar each is.
+func (game *Game) isOut(den *den, kind *world.Creature, moment weather.Moment) bool {
+	return kind.Hours == nil || game.options.Sky == nil || kind.Hours.Has(game.options.World.Calendar(den.spawn.At.Plane), moment)
 }
 
-// waitForHours finds out when the next creature comes to a den whose creatures all
-// have other hours. The tries begin with the hours: those of the day count for nobody who
-// comes at night.
-func (game *Game) waitForHours(den *den) {
-	calendar, now := game.options.World.Calendar(den.spawn.At.Plane), game.options.Sky.Now()
-	var first weather.Moment
-	for index := range den.spawn.Creatures {
-		if next, comes := den.spawn.Creatures[index].Hours.Next(calendar, now); comes && (first == 0 || next < first) {
-			first = next
-		}
-	}
-	if first == 0 {
-		den.due = never
+// skipHours moves on the try that succeeds as long as it falls into hours of none of the
+// den's creatures. Whoever comes in the evening finds no more than if they had been
+// there all day.
+func (game *Game) skipHours(den *den) {
+	if game.options.Sky == nil {
 		return
 	}
-	due := uint32(min(int64(game.tick)+int64(first-now), never))
-	if den.due = due; !den.isCertain {
-		den.wait(due)
+	for game.tick >= den.due {
+		moment := game.options.Sky.Moment(den.due)
+		if slices.ContainsFunc(den.spawn.Creatures, func(kind world.Creature) bool { return game.isOut(den, &kind, moment) }) {
+			return
+		}
+		game.waitForHours(den, den.due)
+	}
+}
+
+// waitForHours finds out when a den's next creature comes, if in a tick it is the hour of
+// none of them. The tries begin with the next hours.
+func (game *Game) waitForHours(den *den, tick uint32) {
+	calendar, now := game.options.World.Calendar(den.spawn.At.Plane), game.options.Sky.Moment(tick)
+	due := int64(never)
+	for index := range den.spawn.Creatures {
+		if next, comes := den.spawn.Creatures[index].Hours.Next(calendar, now); comes {
+			due = min(due, int64(tick)+int64(next-now))
+		}
+	}
+	if den.due = uint32(due); !den.isCertain && due < never {
+		den.wait(den.due)
 	}
 }
 
@@ -213,7 +220,7 @@ func (game *Game) waitForHours(den *den) {
 func (game *Game) goesHome(den *den) bool {
 	one := den.who
 	creature := one.creature
-	if creature.kind.Hours == nil || creature.mood != calm || game.tick <= creature.listens || game.isWatched(creature) || game.isOut(den, creature.kind) {
+	if creature.kind.Hours == nil || game.options.Sky == nil || creature.mood != calm || game.tick <= creature.listens || game.isWatched(creature) || game.isOut(den, creature.kind, game.options.Sky.Now()) {
 		return false
 	}
 	one.hasLeft, creature.target, den.who = true, nil, nil

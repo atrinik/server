@@ -10,6 +10,7 @@ import (
 
 	"github.com/atrinik/server/internal/items"
 	"github.com/atrinik/server/internal/story"
+	"github.com/atrinik/server/internal/weather"
 	"github.com/atrinik/server/internal/world"
 	"github.com/seraphinastudios/tilewright-world/go/nav"
 	"github.com/seraphinastudios/tilewright-world/go/walk"
@@ -201,20 +202,23 @@ func (den *den) wait(first uint32) {
 // appear lets a new creature be there, one of those whose hours it is. If there is
 // none, the den waits.
 func (game *Game) appear(den *den) bool {
-	all := 0
+	all, now := 0, weather.Moment(0)
+	if game.options.Sky != nil {
+		now = game.options.Sky.Now()
+	}
 	for index := range den.spawn.Creatures {
-		if kind := &den.spawn.Creatures[index]; game.isOut(den, kind) {
+		if kind := &den.spawn.Creatures[index]; game.isOut(den, kind, now) {
 			all += kind.Weight
 		}
 	}
 	if all == 0 {
-		game.waitForHours(den)
+		game.waitForHours(den, game.tick)
 		return false
 	}
 	rolled := den.random.IntN(all)
 	var kind *world.Creature
 	for index := range den.spawn.Creatures {
-		if one := &den.spawn.Creatures[index]; game.isOut(den, one) {
+		if one := &den.spawn.Creatures[index]; game.isOut(den, one, now) {
 			if kind, rolled = one, rolled-one.Weight; rolled < 0 {
 				break
 			}
@@ -346,6 +350,7 @@ func (game *Game) live() {
 	})
 	for _, den := range game.awake {
 		if den.who == nil {
+			game.skipHours(den)
 			if game.tick < den.due || !game.appear(den) {
 				continue
 			}
