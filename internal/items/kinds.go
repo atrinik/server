@@ -3,10 +3,13 @@ package items
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/atrinik/server/internal/weather"
 )
 
 // MostNameBytes is how long a name or the name of a picture can be.
@@ -60,6 +63,9 @@ func NewCatalog(definitions map[string]Definition, lists map[string]*List, mater
 		kind := catalog.newKind(definitions[id].All)
 		if max(len(strings.TrimSpace(kind.name+" "+kind.title)), len(strings.TrimSpace(kind.plural+" "+kind.title)), len(kind.image), len(kind.animation), len(kind.identifiedImage)) > MostNameBytes {
 			return nil, errors.New("the name or picture of an item is longer than browsers can be told")
+		}
+		if kind.calls != "" && (kind.kind != "scroll" || kind.spell != nil || weather.Calls[kind.calls] == 0) {
+			return nil, fmt.Errorf("%s does not call the weather as only a scroll can: %q", id, kind.calls)
 		}
 		if max(len(kind.image), len(kind.identifiedImage))+len(kind.animation) > mostPictureBytes {
 			return nil, errors.New("the pictures of an item have names that are too long")

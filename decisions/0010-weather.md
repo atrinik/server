@@ -259,7 +259,7 @@ Three scrolls: of rain, of snow and of a clear sky. They are read like others, a
 - **Snow in summer** is possible: nothing melts while it falls, so after 10 minutes it lies about 30 % deep, and just begins to slow. At 19 °C it is gone after 3 minutes.
 - The climate `dry`, places under a roof, towns and gentle areas refuse all three. A climate refuses if the content gives it `cannot_be_called`, a town by its `is_town`.
 - **Once an hour** for each area, and by one character once an hour anywhere. Whoever tries earlier is refused and keeps the scroll. The refusal says how long it still takes.
-- **Everybody in the area is told**: "Mira has called the snow." The strength is 60, never a storm, so nobody can trap others in a blizzard.
+- **Everybody in the area who is under the open sky is told**: "Mira has called the snow." The strength is 60, never a storm, so nobody can trap others in a blizzard.
 - It is only in memory. A restart ends it, with the snow that only it has brought and with the hour of waiting. A restart is announced and rare, so this costs a scroll at most now and then.
 
 ## Messages

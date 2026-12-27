@@ -1,5 +1,7 @@
 package weather
 
+import "slices"
+
 // Call is what somebody asks of the sky. The numbers are those of the protocol.
 type Call uint8
 
@@ -72,14 +74,14 @@ func (sky *Sky) endCall(area *area) {
 	for kind, usual := range area.usual {
 		line := &area.lines[kind]
 		line.points, line.told = nil, 0
-		if strength := StrengthAt(usual.points, back); strength > 0 {
+		later := slices.IndexFunc(usual.points, func(point Point) bool { return point.At > back })
+		// A line without a point before its first strong one would have that strength at once.
+		if strength := StrengthAt(usual.points, back); strength > 0 || later >= 0 && usual.points[later].Strength > 0 {
 			direction := directionAt(usual.points, back)
 			line.add(Point{area.callEnds, 0, direction, area.callEnds}, Point{back, uint8(strength), direction, area.callEnds})
 		}
-		for _, point := range usual.points {
-			if point.At > back {
-				line.add(point)
-			}
+		if later >= 0 {
+			line.add(usual.points[later:]...)
 		}
 		line.tell(sky.now)
 	}

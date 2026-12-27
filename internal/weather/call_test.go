@@ -104,6 +104,48 @@ func TestCall(t *testing.T) {
 	}
 }
 
+// A spell that begins just when a call has ended comes slowly, like any other.
+func TestSpellAtTheEndOfACall(t *testing.T) {
+	t.Parallel()
+	met := 0
+	for secret := range byte(12) {
+		sky, _ := called(t, climates()["mild"], secret, 0)
+		begins := Moment(0)
+		for window := int64(1); begins == 0; window++ {
+			if spell, comes := sky.spellIn(sky.areas[0], window); comes {
+				begins = spell.begins
+			}
+		}
+		for early := range Moment(10) {
+			sky, usual := called(t, climates()["mild"], secret, 0)
+			at := begins - (aheadTicks + callTicks + 2*growTicks) - 100 + 15*early
+			if at < 1 {
+				continue
+			}
+			met++
+			before := int64(0)
+			for tick := uint32(1); Moment(tick) < begins+3*growTicks; tick++ {
+				sky.Advance(tick)
+				usual.Advance(tick)
+				if sky.now == at {
+					sky.Call(0, CallClear)
+				}
+				now := sky.strength(Rain) + sky.strength(Snow)
+				if sky.now > at+aheadTicks && now-before > 1 {
+					t.Fatalf("it goes from %d to %d at once, %d ticks after the beginning", before, now, sky.now-begins)
+				}
+				before = now
+			}
+			if before == 0 {
+				t.Error("what begins does not come")
+			}
+		}
+	}
+	if met < 30 {
+		t.Errorf("only %d calls end when a spell begins", met)
+	}
+}
+
 func TestCallsHaveToWait(t *testing.T) {
 	sky, _ := called(t, climates()["mild"], 1, 0)
 	sky.Advance(1)

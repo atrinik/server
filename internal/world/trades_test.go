@@ -16,6 +16,7 @@ import (
 	"github.com/atrinik/server/internal/items"
 	"github.com/atrinik/server/internal/story"
 	"github.com/atrinik/server/internal/trade"
+	"github.com/atrinik/server/internal/weather"
 )
 
 // deal is what a trader gives for money and other things.
@@ -365,7 +366,7 @@ func opens(book *story.Book, one *Creature, own story.Own, random *rand.Rand, ke
 		}
 		seen[topic] = true
 		scene := &story.Scene{Own: own, Player: "Somebody", Speaker: "Another", Option: one.Option, IsMale: true, HasTrade: true, HasOffers: true,
-			Now: time.Unix(1_800_000_000, 0), Keys: keys, Random: random}
+			Now: time.Unix(1_800_000_000, 0), Keys: keys, Random: random, Outlook: func() string { return weather.Outlooks[0] }}
 		reply, err := book.Say(scene, one.Talk, topic)
 		if err != nil {
 			refusal = cmp.Or(refusal, err)

@@ -67,7 +67,7 @@ func TestCallingTheWeather(t *testing.T) {
 	if !slices.Equal(caller.heard(), told) || !slices.Equal(other.heard(), told) || len(away.heard()) > 0 {
 		t.Error(caller.heard(), other.heard(), away.heard())
 	}
-	// Neither can call again here, and the caller nowhere else either.
+	// Neither can call again here.
 	for _, one := range []*hiker{caller, other} {
 		before := one.count("rain_scroll")
 		if answer := one.read("scroll of rain"); answer.Refusal != items.WeatherCalled || answer.RetrySeconds < 3590 || answer.RetrySeconds > 3600 || one.count("rain_scroll") != before {
@@ -103,6 +103,20 @@ func TestCallersHaveToWait(t *testing.T) {
 	again := hike(t, game, 1, mountain, scrolls(3)...)
 	if answer := again.read("scroll of rain"); answer.Refusal != items.None {
 		t.Error(answer.Refusal, answer.RetrySeconds)
+	}
+}
+
+// Whoever has called has to wait where nobody has called yet, too.
+func TestCallersHaveToWaitElsewhere(t *testing.T) {
+	t.Parallel()
+	game := newUpland(t)
+	caller, other := hike(t, game, 1, mountain, scrolls(1)...), hike(t, game, 2, mountain, scrolls(1)...)
+	game.callers[1] = game.tick + 100*ticksPerSecond
+	if answer := caller.read("scroll of snow"); answer.Refusal != items.WeatherCalled || answer.RetrySeconds != 100 || caller.count("snow_scroll") != 1 {
+		t.Error(answer.Refusal, answer.RetrySeconds)
+	}
+	if answer := other.read("scroll of snow"); answer.Refusal != items.None || game.callers[2] < game.tick+callerTicks-10 {
+		t.Error(answer.Refusal, game.callers)
 	}
 }
 
