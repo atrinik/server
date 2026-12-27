@@ -255,6 +255,11 @@ func abs(value int32) int32 { return max(value, -value) }
 // nothing, so a few goroutines share it while the loop waits. What they found is
 // then noted in the usual order, so it does not matter how many they are.
 func (game *Game) look() {
+	if game.isShort {
+		for _, one := range game.everybody {
+			one.sight = game.sightOf(one)
+		}
+	}
 	for len(game.glances) < len(game.characters) {
 		game.glances = append(game.glances, nil)
 	}
@@ -337,7 +342,11 @@ func (game *Game) glance(grid **sightGrid, one *character, found []glance) []gla
 			return
 		}
 		x, y := one.at.X-two.at.X, one.at.Y-two.at.Y
-		if x*x+y*y > (sightTiles*walk.UnitsPerTile)*(sightTiles*walk.UnitsPerTile) || !sight.isFree(one.level, one.at, two.level, two.at) {
+		reach := int64(sightTiles)
+		if game.isShort {
+			reach = min(one.sight, two.sight)
+		}
+		if reach *= walk.UnitsPerTile; x*x+y*y > reach*reach || !sight.isFree(one.level, one.at, two.level, two.at) {
 			return
 		}
 		seen := glance{who: int32(two.index), sees: one.visit != nil && game.mayKnow(one, two), isSeen: two.visit != nil && game.mayKnow(two, one)}

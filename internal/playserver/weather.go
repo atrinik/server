@@ -29,8 +29,7 @@ func calendarMessage(told *game.CalendarTold) *playv1alpha1.ServerMessage {
 	return &playv1alpha1.ServerMessage{Message: &playv1alpha1.ServerMessage_Calendar{Calendar: calendar}}
 }
 
-// weatherMessages tell of areas and of flashes. That snow makes slower and fog shortens
-// sight is not said, because the server does neither yet.
+// weatherMessages tell of areas and of flashes.
 func weatherMessages(update *game.Update) []*playv1alpha1.ServerMessage {
 	var messages []*playv1alpha1.ServerMessage
 	if told := update.Weather; told != nil {
@@ -68,6 +67,7 @@ func areaWeather(told *game.AreaTold) *playv1alpha1.AreaWeather {
 	area := &playv1alpha1.AreaWeather{Area: told.Name}
 	if start := told.Start; start != nil {
 		area.Start = &playv1alpha1.AreaStart{Warmer: int32(start.Warmer), IsInsideToo: start.IsInsideToo,
+			SnowSlows: start.Effects.SnowSlows, LimitsSight: start.Effects.LimitsSight,
 			Ground: &playv1alpha1.Ground{Tick: start.Tick, Snow: uint32(start.Ground.Snow), Wet: uint32(start.Ground.Wet)}}
 	}
 	for kind, points := range told.Lines {

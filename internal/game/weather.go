@@ -34,6 +34,7 @@ type AreaTold struct {
 type AreaStart struct {
 	Warmer      int64
 	IsInsideToo bool
+	Effects     weather.Effects
 	Ground      weather.Ground
 	// Tick is that of the ground's last step.
 	Tick int32
@@ -67,6 +68,7 @@ func (game *Game) blow() {
 		return
 	}
 	news, flashing := game.options.Sky.Advance(game.tick)
+	game.breathe()
 	areas := game.options.World.WeatherAreas()
 	for _, one := range news {
 		game.changes = append(game.changes, areaChange{one.Area, AreaTold{Name: areas[one.Area].ID, Lines: game.points(one.Lines)}})
@@ -126,7 +128,7 @@ func (game *Game) tellWeather(player *character, update *Update) {
 			}
 			state, climate := sky.State(area), areas[area].Climate
 			told().Areas = append(told().Areas, AreaTold{Name: areas[area].ID, Lines: game.points(state.Lines), Start: &AreaStart{
-				Warmer: climate.Warmer, IsInsideToo: climate.IsInsideToo, Ground: state.Ground, Tick: sky.Tick(state.Stepped)}})
+				Warmer: climate.Warmer, IsInsideToo: climate.IsInsideToo, Effects: areas[area].Effects, Ground: state.Ground, Tick: sky.Tick(state.Stepped)}})
 		}
 	}
 	for index := range game.changes {

@@ -71,6 +71,7 @@ func (game *Game) copyOf(character *character) saving.Saved {
 // what it has now. Otherwise what it has given away since would be there twice,
 // and what it was given would be lost.
 func (game *Game) rescue(character *character) {
+	game.remember(character)
 	if character.saved.Self == nil {
 		return // It has just come and has done nothing yet.
 	}
@@ -105,6 +106,7 @@ func (game *Game) bring(entry *Entry) *character {
 	x, y := at.Tile()
 	made.plane, made.level = at.Plane, at.Level
 	made.at = walk.Position{X: int64(at.X), Y: int64(at.Y), Z: game.options.World.Level(at.Plane, at.Level).Cell(x, y).Height}
+	made.outside.cold = game.recall(entry.ID)
 	game.carry(made, entry)
 	game.prepare(made, entry)
 	return made

@@ -35,11 +35,12 @@ type character struct {
 	level  int32
 	facing uint8
 	moved  bool
-	jumped bool // was moved by an exit in this tick
-	inWall bool // is in a secret passage
-	inRoom bool // is in a hidden room
-	idle   int  // ticks without a step, or since it stopped
-	index  int  // in Game.everybody, in this tick
+	jumped bool  // was moved by an exit in this tick
+	inWall bool  // is in a secret passage
+	inRoom bool  // is in a hidden room
+	sight  int64 // in tiles, if isShort
+	idle   int   // ticks without a step, or since it stopped
+	index  int   // in Game.everybody, in this tick
 	visit  *Visit
 	look   uint16
 	names  uint32 // how often the name has changed
@@ -109,6 +110,7 @@ type character struct {
 	// with them.
 	seesFigures bool
 	rest        rest
+	outside     outside
 	own         ownTold
 
 	// piles are those that the player sees, of all if allPiles is set, and of

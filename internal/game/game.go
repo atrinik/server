@@ -130,7 +130,12 @@ type Game struct {
 	// changes are what is new about the weather in this tick, and flashes the lightning.
 	changes []areaChange
 	flashes []flash
-	grid    *sightGrid // the last one that was asked for
+	// airs is the weather of each area, or nil if it does nothing anywhere. isShort: one
+	// sees less far somewhere, and sightChanged: that is different since the last tick.
+	airs                  []air
+	isShort, sightChanged bool
+	chills                map[session.Character]chill
+	grid                  *sightGrid // the last one that was asked for
 	// glances has for each player whom they see, failed where that made a
 	// mistake, and grids is what the other goroutines work with.
 	glances [][]glance
@@ -168,6 +173,12 @@ func New(options Options) *Game {
 		game.speeds[slow] = StepTiles * (1 - float64(slow)/(2*items.SlowSteps))
 		if game.walkers[slow], err = walk.New(walk.Body{Radius: BodyRadius, Speed: game.speeds[slow], MaxClimb: MaximumStep}); err != nil {
 			panic(err)
+		}
+	}
+	if areas := options.World.WeatherAreas(); options.Sky != nil && slices.ContainsFunc(areas, func(area weather.Area) bool { return area.Effects.Any() }) {
+		game.airs, game.chills = make([]air, len(areas)), make(map[session.Character]chill)
+		for index := range areas {
+			game.airs[index].Effects, game.airs[index].sight = areas[index].Effects, sightTiles
 		}
 	}
 	game.furnish()
@@ -433,6 +444,7 @@ func (game *Game) Remove(id session.Character) {
 	game.later(func() {
 		if one := game.find(id); one != nil {
 			one.hasLeft = true
+			game.remember(one)
 			if !one.broken {
 				game.gone = append(game.gone, game.copyOf(one))
 			}

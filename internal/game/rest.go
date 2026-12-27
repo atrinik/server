@@ -103,6 +103,9 @@ func (one *character) takesBlow(harm int64) int64 {
 // second on the ground counts, so that nobody gains from sitting down just for
 // the moment.
 func (one *character) recovery(tick uint32) int64 {
+	if one.outside.isTired() {
+		return 0
+	}
 	if one.isSitting() && tick >= one.sits.Seated+ticksPerSecond {
 		return restTimes
 	}

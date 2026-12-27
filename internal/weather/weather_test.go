@@ -297,7 +297,7 @@ func TestRestart(t *testing.T) {
 
 func TestAreasAndSecrets(t *testing.T) {
 	climate, calendar := climates()["mild"], brynknot()
-	areas := []Area{{"wood", "wood", climate, calendar}, {"town", "wood", climate, calendar}, {"far", "far", climate, calendar}}
+	areas := []Area{{ID: "wood", Source: "wood", Climate: climate, Calendar: calendar}, {ID: "town", Source: "wood", Climate: climate, Calendar: calendar}, {ID: "far", Source: "far", Climate: climate, Calendar: calendar}}
 	weather := func(secret byte) (text [3]string) {
 		sky, err := New(areas, Secret{secret}, 0, nil)
 		if err != nil {

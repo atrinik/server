@@ -95,6 +95,9 @@ type Body struct {
 	// much of the damage never arrives, in percent.
 	Block, Absorb int64
 	Race, Slays   string
+	// Exposed is how much more of each kind of damage arrives because of the
+	// weather, in percent.
+	Exposed Percents
 	// Delay is the time from a strike to the next action.
 	Delay time.Duration
 	// Level counts for creatures that fight players: the further one is above
@@ -149,6 +152,7 @@ func Hurt(damage int64, attack *Percents, target *Body, random *rand.Rand) Blow 
 	var most int64
 	for kind := range Drain {
 		part := max(damage*attack[kind]/100, 0)
+		part += part * target.Exposed[kind] / 100
 		part -= part * min(target.Protection[kind], mostProtection) / 100
 		part -= part * min(max(target.Absorb, 0), mostAbsorb) / 100
 		if part > most {

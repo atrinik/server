@@ -240,7 +240,7 @@ func (game *Game) serve(character *character) {
 	if character.weighed != character.carried {
 		character.load = character.carried.Load()
 		character.weighed = character.carried
-		game.setSpeed(character, character.load.Slowness())
+		game.setSpeed(character, character.slowness())
 	}
 	if character.hero.geared != character.carried {
 		game.embody(character)
@@ -372,6 +372,9 @@ func (game *Game) do(character *character, request *Request, answer *Answer) ite
 			game.countDyes(false, 1)
 		}
 	case Wear:
+		if game.isTooWet(character, key) {
+			return items.TooWet
+		}
 		after, refusal = carried.Wear(keys, key, request.Slot, character.fighter.level)
 	case TakeOff:
 		after, refusal = carried.TakeOff(key)
@@ -400,6 +403,10 @@ func (game *Game) do(character *character, request *Request, answer *Answer) ite
 				if held := stack.HeldSpell(); held.Spell != nil {
 					return game.release(character, key, held)
 				}
+			}
+			if game.isTooWet(character, key) {
+				refusal = items.TooWet
+				break
 			}
 			var used items.Used
 			after, used, refusal = carried.Use(keys, key, character.fighter.level)
@@ -759,7 +766,7 @@ func (game *Game) carry(character *character, entry *Entry) {
 	}
 	character.carried = carried
 	character.load, character.weighed = carried.Load(), carried
-	character.slow = character.load.Slowness()
+	character.slow = character.slowness()
 	if entry.State.Items != nil {
 		character.savedItems = carried
 	}

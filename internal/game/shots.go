@@ -86,6 +86,7 @@ func (flight *flight) shot() Shot {
 
 // acts begins the time until somebody can act again.
 func (one *character) acts(game *Game, act ActKind, delay uint32) {
+	delay = one.numbed(delay)
 	one.standUp()
 	one.fighter.ready = game.tick + delay
 	game.shows(one, act)
@@ -294,7 +295,7 @@ func (game *Game) wayOf(one *character, x, y, length float64) (*character, walk.
 		awayX, awayY := float64(two.at.X-one.at.X), float64(two.at.Y-one.at.Y)
 		ahead, beside := awayX*x+awayY*y, awayX*y-awayY*x
 		isTouching := awayX*awayX+awayY*awayY <= bodyWidth*bodyWidth
-		if (ahead > 0 || isTouching) && ahead <= nearest && math.Abs(beside) <= bodyWidth && grid.isFree(one.level, one.at, two.level, two.at) {
+		if (ahead > 0 || isTouching) && ahead <= nearest && math.Abs(beside) <= bodyWidth && game.isInSight(one, two.level, two.at) && grid.isFree(one.level, one.at, two.level, two.at) {
 			first, nearest = two, ahead
 		}
 	}
@@ -352,9 +353,9 @@ func (game *Game) land(flight *flight) {
 	random := target.creature.den.random
 	var blow fight.Blow
 	if flight.isSpell {
-		blow = fight.Hurt(flight.damage, &flight.attack, &target.fighter.Body, random)
+		blow = fight.Hurt(flight.damage, &flight.attack, game.bodyOf(target), random)
 	} else {
-		blow = fight.Strike(&flight.body, &target.fighter.Body, random)
+		blow = fight.Strike(&flight.body, game.bodyOf(target), random)
 	}
 	one.hero.isFighting(game.tick)
 	game.strike(one, target, blow, flight.skill)
@@ -440,7 +441,7 @@ func (game *Game) shotFor(one *character, flight *flight) (Shot, bool) {
 	isSeen := func(part float64) bool {
 		end := at(part)
 		tile := end.Tile()
-		return isWithin(one.at, end, sightTiles) && game.options.World.IsKnown(flight.plane, flight.level, tile.X, tile.Y, one.found) &&
+		return game.isInSight(one, flight.level, end) && game.options.World.IsKnown(flight.plane, flight.level, tile.X, tile.Y, one.found) &&
 			grid.isFree(one.level, one.at, flight.level, end)
 	}
 	if one.plane != flight.plane || !isSeen(0) {

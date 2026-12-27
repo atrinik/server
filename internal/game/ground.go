@@ -357,9 +357,8 @@ func (game *Game) isAtHand(character *character, level int32, to walk.Position) 
 
 // isInView says whether a character sees a pile. It only reads.
 func (game *Game) isInView(grid *sightGrid, character *character, pile *pile) bool {
-	x, y := pile.at.X-character.at.X, pile.at.Y-character.at.Y
 	return !character.inWall && !pile.inWall && pile.isThereFor(character) && abs(pile.level-character.level) <= sightLevels &&
-		x*x+y*y <= (sightTiles*walk.UnitsPerTile)*(sightTiles*walk.UnitsPerTile) &&
+		game.isInSight(character, pile.level, pile.at) &&
 		game.options.World.IsKnown(pile.plane, pile.level, pile.tile.X, pile.tile.Y, character.found) &&
 		grid.isFree(character.level, character.at, pile.level, pile.at)
 }
@@ -375,7 +374,7 @@ func (game *Game) glancePiles(grid **sightGrid, one *character) {
 	sight := game.gridIn(grid, one.plane)
 	near := areaOf(one)
 	tile := Tile{one.level, int32(one.at.Tile().X), int32(one.at.Tile().Y)}
-	if one.allPiles = one.view.arrives || game.doorsChanged || one.view.morePiles || tile != one.view.pilesFrom ||
+	if one.allPiles = one.view.arrives || game.doorsChanged || game.sightChanged || one.view.morePiles || tile != one.view.pilesFrom ||
 		len(one.found) != one.view.pilesRooms; !one.allPiles {
 		for _, pile := range game.piles.changed {
 			at := pile.area()

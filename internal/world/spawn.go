@@ -57,6 +57,8 @@ type Creature struct {
 	Trade   string
 	Race    string
 	UsesBow bool
+	// IsOverSnow: deep snow does not slow it, because it flies or lives there.
+	IsOverSnow bool
 	// Hours are when it is there, in a world with a calendar. Without any it always
 	// is.
 	Hours *weather.Hours
@@ -128,6 +130,7 @@ func (surveyor *surveyor) creature(object *twpack.Object, own fields, zone level
 		Wanders: own.flag("monster.wanders") && (pattern == "" || pattern == "none") || pattern == "random",
 		WanderX: own.whole("monster.wander_distance_x", 0), WanderY: own.whole("monster.wander_distance_y", 0),
 		OpensDoors: has("opens_doors"), Race: own.text("race"), UsesBow: own.flag("monster.can_use_bows"),
+		IsOverSnow: own.flag("is_flying") || own.flag("is_at_home_in_snow"),
 	}
 	if err := surveyor.findTalk(&made, object); err != nil {
 		return Creature{}, err

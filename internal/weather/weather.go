@@ -51,6 +51,7 @@ type Climate struct {
 	Always [Wind]uint8
 	// IsInsideToo: the weather is also under roofs and in caves.
 	IsInsideToo bool
+	Effects     Effects
 }
 
 // Area is a part of the world with one weather.
@@ -61,6 +62,8 @@ type Area struct {
 	Source   string
 	Climate  *Climate
 	Calendar *Calendar
+	// Effects are those of the climate, or none in a gentle area.
+	Effects Effects
 }
 
 // Forced is weather that the operator wants, to try it out.

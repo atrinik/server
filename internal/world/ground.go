@@ -102,6 +102,9 @@ type area struct {
 	// reaches has the triggers of tiles, for whoever gets there. Most areas have
 	// none.
 	reaches map[int][]*story.Trigger
+	// outside is nil where no tile has weather, and fires are the tiles with one.
+	outside *[ChunkTiles * ChunkTiles]Outside
+	fires   []uint16
 }
 
 func (level *Level) area(x, y int64) (*area, int) {
@@ -408,6 +411,9 @@ func (surveyor *surveyor) surveyChunk(at twpiece.Position, chunk *twpack.Chunk, 
 			return nil, err
 		}
 		area.cells[object.Tile].add(verdict)
+		if judged.fields.flag("is_fire") && !slices.Contains(area.fires, object.Tile) {
+			area.fires = append(area.fires, object.Tile)
+		}
 		if verdict.door == NoDoor && !verdict.barred && !verdict.exit && !verdict.passage {
 			continue
 		}
