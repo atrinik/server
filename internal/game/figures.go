@@ -55,7 +55,7 @@ func (game *Game) dress(one *character) {
 	}
 	// What changes meanwhile is told together, or not at all if it is as before.
 	if one.figure == nil || one.print != one.ownFigure.Print && game.tick-one.figured >= figureTicks {
-		one.figure, one.print, one.plainPrint, one.figured = one.ownFigure, one.ownFigure.Print, one.ownFigure.Plain().Print, game.tick
+		one.figure, one.print, one.body.plainPrint, one.figured = one.ownFigure, one.ownFigure.Print, one.ownFigure.Plain().Print, game.tick
 	}
 }
 
@@ -69,10 +69,10 @@ func (one *character) sees(figure *items.Figure) *items.Figure {
 
 // printOf is the print of the figure that the page of this player should have.
 func (one *character) printOf(other *character) uint64 {
-	if one.seesChoices {
+	if one.seesChoices || other.body == nil {
 		return other.print
 	}
-	return other.plainPrint
+	return other.body.plainPrint
 }
 
 // tellOwnLook begins the look around, and tells what is new about how the

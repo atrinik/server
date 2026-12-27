@@ -47,7 +47,6 @@ type character struct {
 	// print is that of figure, or 0 for a creature, and conditions what is the
 	// matter with the character.
 	print      uint64
-	plainPrint uint64 // the same for pages that do not know what was chosen
 	conditions Conditions
 	sits       Sitting
 	health     uint8  // percent() in this tick, once everybody is dressed
@@ -92,7 +91,7 @@ type character struct {
 	figure, ownFigure *items.Figure
 	figured           uint32
 	dressed           *items.Carried
-	body              body
+	body              *body
 	// slow is how slow the character is now, and slower has what is ahead.
 	slow   int
 	slower []slowness

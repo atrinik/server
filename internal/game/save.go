@@ -90,7 +90,7 @@ func (game *Game) rescue(character *character) {
 // it was, it is at the start. One that never was anywhere begins at the beginning,
 // and wakes up there until it has another safe place.
 func (game *Game) bring(entry *Entry) *character {
-	made := &character{outside: &outside{cold: game.recall(entry.ID)}, id: entry.ID, name: entry.Name, look: entry.Look, facing: facingSouth, body: body{people: entry.People}, state: *entry.State, saved: *entry.State}
+	made := &character{outside: &outside{cold: game.recall(entry.ID)}, id: entry.ID, name: entry.Name, look: entry.Look, facing: facingSouth, body: &body{people: entry.People}, state: *entry.State, saved: *entry.State}
 	at := game.options.World.Start()
 	if self := made.state.Self; self != nil {
 		if place := world.Position(self.At); game.makeWay(place) {
