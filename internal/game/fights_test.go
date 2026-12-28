@@ -13,6 +13,7 @@ import (
 	"github.com/atrinik/server/internal/fight"
 	"github.com/atrinik/server/internal/items"
 	"github.com/atrinik/server/internal/session"
+	"github.com/atrinik/server/internal/story"
 	"github.com/atrinik/server/internal/world"
 	"github.com/seraphinastudios/tilewright-world/go/walk"
 )
@@ -371,11 +372,12 @@ func TestAPlayerBeatsARat(t *testing.T) {
 	if names["sword"] != 1 || names["apple"] != 1 || len(names) < 3 || names["bond"] != 0 {
 		t.Error(names)
 	}
-	if refusal := hero.ask(Request{Act: TakeAll, Thing: corpse.ID}); refusal != items.None || len(hero.contents) != 0 || len(hero.carried) == 0 {
-		t.Fatal(refusal, hero.contents)
-	}
+	hero.must(Request{Act: Take, Item: one(hero.contents, "apple").ID})
 	if refusal := hero.ask(Request{Act: Put, Thing: corpse.ID, Item: one(hero.carried, "apple").ID}); refusal != items.CannotPut {
 		t.Error("into a corpse:", refusal)
+	}
+	if refusal := hero.ask(Request{Act: TakeAll, Thing: corpse.ID}); refusal != items.None || len(hero.contents) != 0 || len(hero.carried) == 0 {
+		t.Fatal(refusal, hero.contents)
 	}
 	hero.until("saved", saveTicks+1, func() bool { return kept.states[1].Skills != nil })
 	if state := kept.states[1]; state.Skills.List[0].Name != "skill_unarmed" || state.Skills.List[0].Experience != 102 || state.Self.Health == nil || state.Effects != nil {
@@ -562,6 +564,86 @@ func TestSharing(t *testing.T) {
 				t.Error("the corpse is still in sight")
 			}
 		}
+	}
+}
+
+// TestALootedCorpse looks at when corpses go: at once when they are looted, and
+// after their time when they never had anything.
+func TestALootedCorpse(t *testing.T) {
+	t.Parallel()
+	rat := kindOf(t, "big rat")
+	game := newArena(t, spawnAt(beside(1, 0), rat), spawnAt(beside(0, 1), rat), spawnAt(beside(1, 1), rat))
+	one, two := fightWith(t, game, 1, arena, nil), fightWith(t, game, 2, arena, nil)
+	both := []*warrior{one, two}
+	catalog := game.options.World.Items()
+	// The first has two things, the second nothing, and the third one thing.
+	var corpses []*pile
+	for index, loot := range [][]items.Found{{{Item: catalog.Item("apple", nil), Count: 2}, {Item: catalog.Money(), Count: 3}}, nil, {{Item: catalog.Item("apple", nil), Count: 1}}} {
+		foe := game.creature(index)
+		foe.creature.loot, foe.creature.finds = loot, nil
+		foe.creature.shares = []share{{who: one.me(), skill: items.Unarmed, harm: 1}, {who: two.me(), skill: items.Unarmed, harm: 1}}
+		game.slay(foe)
+		corpses = append(corpses, game.piles.corpses[index])
+	}
+	tick := func() {
+		game.Tick()
+		one.hear()
+		two.hear()
+	}
+	tick()
+	number := func(warrior *warrior, pile *pile) uint32 {
+		if index, isKnown := warrior.me().view.findPile(pile); isKnown {
+			return warrior.things[warrior.me().view.piles[index].id].ID
+		}
+		return 0
+	}
+	for _, warrior := range both {
+		warrior.must(Request{Act: Open, Thing: number(warrior, corpses[0])})
+	}
+	two.hear()
+	one.must(Request{Act: Take, Item: carriedOne(one.contents, "apple").ID, Count: 1})
+	one.must(Request{Act: Take, Item: carriedOne(one.contents, "apple").ID})
+	if two.hear(); corpses[0].isRemoved || number(two, corpses[0]) == 0 || two.open == 0 {
+		t.Fatal("it is gone before it is looted")
+	}
+	one.must(Request{Act: TakeAll, Thing: one.open})
+	if two.hear(); number(one, corpses[0])+number(two, corpses[0]) != 0 || one.money != 3 {
+		t.Fatal("it is still there")
+	}
+	if tick(); one.open+two.open != 0 || len(two.contents) != 0 {
+		t.Error("it is still open")
+	}
+	// Nobody has taken anything out of the second.
+	one.must(Request{Act: Open, Thing: number(one, corpses[1])})
+	one.ask(Request{Act: TakeAll, Thing: one.open})
+	if two.hear(); corpses[1].isRemoved || number(one, corpses[1]) == 0 {
+		t.Error("an empty one is gone at once")
+	}
+	for corpses[1].owners != nil {
+		tick()
+	}
+	if game.piles.opened != 2 {
+		t.Fatal(game.piles.opened, "are open for all")
+	}
+	// Something in the third is for whoever has none yet. Both have one then, but
+	// somebody else is away.
+	game.addFind(corpses[2], &story.Find{Items: []story.Given{{Item: catalog.Item("apple", nil), Count: 1}}})
+	corpses[2].finders = append(slices.Clone(corpses[2].finders), 99)
+	two.must(Request{Act: Open, Thing: number(two, corpses[2])})
+	two.must(Request{Act: TakeAll, Thing: two.open})
+	if one.hear(); corpses[2].isRemoved || len(corpses[2].stacks) != 0 || !game.awaitsFinder(corpses[2]) {
+		t.Fatal("it does not wait for somebody who is away")
+	}
+	corpses[2].finders = corpses[2].finders[:2]
+	two.ask(Request{Act: TakeAll, Thing: two.open})
+	if one.hear(); !corpses[2].isRemoved || number(one, corpses[2]) != 0 || game.piles.opened != 1 || len(game.piles.corpses) != 1 {
+		t.Error("the last one is still there,", game.piles.opened, "are open for all")
+	}
+	for !corpses[1].isRemoved {
+		tick()
+	}
+	if game.tick != corpses[1].vanishesAt || len(game.piles.corpses) != 0 || game.piles.opened != 0 || number(one, corpses[1]) != 0 {
+		t.Error("the empty one went after", corpses[1].vanishesAt-game.tick)
 	}
 }
 

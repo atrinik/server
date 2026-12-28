@@ -513,12 +513,41 @@ func (game *Game) tidyCorpses() {
 		game.show(all.corpses[all.opened])
 	}
 	for len(all.corpses) > 0 && all.corpses[0].vanishesAt <= game.tick {
-		corpse := all.corpses[0]
-		all.corpses, all.opened = all.corpses[1:], all.opened-1
-		corpse.isRemoved, corpse.stacks = true, nil
-		game.forget(corpse)
-		game.show(corpse)
+		game.removeCorpse(0)
 	}
+}
+
+func (game *Game) removeCorpse(index int) {
+	all := &game.piles
+	corpse := all.corpses[index]
+	all.corpses = slices.Delete(all.corpses, index, index+1)
+	if index < all.opened {
+		all.opened--
+	}
+	corpse.isRemoved, corpse.stacks = true, nil
+	game.forget(corpse)
+	game.show(corpse)
+}
+
+// clearLooted lets the corpse of a creature vanish once somebody has taken the
+// last of it. One from which nothing was taken stays for its time, so that nobody
+// sees a creature vanish as it dies.
+func (game *Game) clearLooted(pile *pile) {
+	if pile.vanishesAt == 0 || pile.isRemoved || !pile.isTouched || len(pile.stacks) > 0 || pile.trap != "" || game.awaitsFinder(pile) {
+		return
+	}
+	if index := slices.Index(game.piles.corpses, pile); index >= 0 {
+		game.removeCorpse(index)
+	}
+}
+
+// awaitsFinder says whether somebody may still find something in a corpse. It
+// waits for those who are away, because they can come back.
+func (game *Game) awaitsFinder(pile *pile) bool {
+	return len(pile.finds) > 0 && slices.ContainsFunc(pile.finders, func(id session.Character) bool {
+		one := game.find(id)
+		return one == nil || len(game.findsFor(one, pile)) > 0
+	})
 }
 
 // mayOpen says whether a pile is not kept for others.

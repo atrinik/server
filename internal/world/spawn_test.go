@@ -143,6 +143,19 @@ func TestOddCreatures(t *testing.T) {
 	if _, err := surveyor.creature(&twpack.Object{}, fields{"faction.name": "open"}, levelZone{}); err == nil {
 		t.Error("a faction above itself is accepted")
 	}
+	long, err := surveyor.look(Look{Name: strings.Repeat("n", 100), Image: "i"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	drawn, err := surveyor.look(Look{Name: "bones", Animation: "bones"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, corpse := range []uint16{0, long, drawn} {
+		if after, err := surveyor.corpseOf(corpse, strings.Repeat("a", 60)); after != corpse || err != nil {
+			t.Error(corpse, after, err)
+		}
+	}
 	if _, err := surveyor.look(Look{Name: strings.Repeat("n", 100), Image: strings.Repeat("i", MostLookBytes-99)}); err == nil {
 		t.Error("long names are accepted")
 	}

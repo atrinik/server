@@ -369,7 +369,8 @@ table of levels is Classic's, up to 115, because old characters must keep their 
 several fought, each gets the share of the damage they did.
 
 **Death of a creature.** It leaves a corpse with what it carried. Those who had a share may
-open it, and after a minute anybody. It vanishes after 5 minutes.
+open it, and after a minute anybody. It vanishes after 5 minutes, or at once when somebody takes the
+last of what is in it.
 
 **Death of a player.** The character wakes up at once at its safe place with full health. It
 is weakened for 5 minutes: a fifth less health and damage. The time only counts while
@@ -417,6 +418,11 @@ player. Health and mana come back by themselves.
 
 - What a creature carries is decided when it appears. What an event needs is left out.
   A creature without a picture for its corpse drops its things on the ground.
+- A corpse from which everything was taken stays while somebody who had a share still needs something from it
+  for a quest. If it has such things, it also waits for those who are away. What counts is what they need when the
+  last thing is taken, not what they may need later. One from which nothing was taken stays its 5 minutes.
+- A corpse has the picture of its race, and names the animation of its creature. A page that has pictures of
+  how the creature falls shows it lying there.
 - Nothing can be put into such a corpse. Each player is told only whether they themselves may open
   it, and never who else may.
 - A player loses neither items nor experience.

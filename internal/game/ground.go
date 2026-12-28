@@ -58,6 +58,8 @@ type pile struct {
 	owners              []session.Character
 	opensAt, vanishesAt uint32
 	isRemoved           bool
+	// isTouched: somebody has taken something out of it.
+	isTouched bool
 
 	// finds are for those who need them, in a corpse only for finders. Whoever
 	// needs more than one is in findings, and waits for the next.
@@ -265,6 +267,7 @@ func (pile *pile) find(key uint64) int {
 
 // takeOut takes so many out of a stack in a pile.
 func (game *Game) takeOut(pile *pile, index int, count int64) {
+	pile.isTouched = true
 	one := &pile.stacks[index]
 	if one.Count -= count; one.Count <= 0 {
 		if one.loose > 0 {

@@ -366,7 +366,9 @@ func TestAQuest(t *testing.T) {
 	}
 	one.until("the rat is dead", 2000, func() bool { two.hear(); return one.hasCorpse() })
 	two.hear()
-	for _, hero := range both {
+	pile := one.game.piles.corpses[0]
+	pile.stacks = nil // Only what the two need is in it.
+	for index, hero := range both {
 		corpse := hero.corpse()
 		hero.moveBy(place{"overworld", 0, float64(corpse.Position.X) / unit, float64(corpse.Position.Y) / unit})
 		hero.must(Request{Act: Open, Thing: hero.corpse().ID})
@@ -377,6 +379,9 @@ func TestAQuest(t *testing.T) {
 		hero.reads(staffed)
 		if carriedOne(hero.contents, "Her Staff").ID != 0 || carriedOne(hero.carried, "Her Staff").Count != 1 {
 			t.Fatal(list(hero.contents), "and", list(hero.carried))
+		}
+		if pile.isRemoved != (index == 1) {
+			t.Fatal("after", index+1, "of the two it is gone:", pile.isRemoved)
 		}
 	}
 	restart()
