@@ -86,6 +86,15 @@ func (one *character) walksOff(number uint32) bool {
 	return true
 }
 
+// takeSeat lets a creature sit down at its place if the world says that it sits
+// there. That takes so many ticks, or none if nobody was there to see it stand.
+func (one *character) takeSeat(tick, ticks uint32) {
+	if kind := one.creature.kind; kind.Sits && !one.isSitting() {
+		tick = max(tick, 1) // 0 is nothing for browsers.
+		one.facing, one.sits = kind.Faces, Sitting{From: tick, Seated: tick + ticks}
+	}
+}
+
 // takesBlow makes a blow worse for whoever sits, or is sitting down, and lets
 // them stand up. It returns the harm.
 func (one *character) takesBlow(harm int64) int64 {

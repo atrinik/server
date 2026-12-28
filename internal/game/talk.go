@@ -241,7 +241,7 @@ func (game *Game) say(one *character, next talk, topic string, isAnswer bool) it
 		}
 		return items.None
 	}
-	if next.beside != nil && speaker.hasStopped() {
+	if next.beside != nil && speaker.hasStopped() && !speaker.isSitting() {
 		speaker.turnTo(one.at)
 	}
 	one.holding.speeches++

@@ -235,6 +235,8 @@ take up to three more goroutines, which change nothing, and waits for them.
   and they find no way for 5 seconds. They walk
   back, nobody can hurt them meanwhile, and they are well again. They do not use stairs, and open doors only if the world lets them. One that finds no way back
   is put there once nobody sees it.
+- **People can sit** at their place, with `monster.sits` in the world, and look where `direction` says, or south. They do not wander or turn to whoever talks to them.
+  If they have a reason to fight they stand up, and sit down again once they are back. Browsers are told of it in the same way as of players who [sit](#fights).
 - **Children and teens** have `age_group` in the world, `child` or `teen`. Nobody can harm them, neither players nor creatures, whatever
   their faction and values say, and they notice nobody. They walk at 0.66 and 0.88 of the speed that the world gives, as browsers draw
   their steps. A world does not load if a player could be one, if something made from one of them is `adult`, or if somebody who can

@@ -47,7 +47,10 @@ type Creature struct {
 	WanderX, WanderY int
 	// StandsStill: it never leaves its place.
 	StandsStill bool
-	OpensDoors  bool
+	// Sits: it sits at its place as long as it is calm, and Faces somewhere.
+	Sits       bool
+	Faces      uint8
+	OpensDoors bool
 	// Fighter is nil for one that nobody can attack or harm in any way, such as a child.
 	Fighter *Fighter
 	// Talk is what it says to players, by its name in World.Stories, or empty.
@@ -138,6 +141,16 @@ func (surveyor *surveyor) creature(object *twpack.Object, own fields, zone level
 	}
 	if err := surveyor.findTalk(&made, object); err != nil {
 		return Creature{}, err
+	}
+	if own.flag("monster.sits") {
+		made.Sits, made.Faces = true, facings["south"]
+		if way := own["direction"]; way != nil && way != "" && way != "none" {
+			text, _ := way.(string)
+			known := false
+			if made.Faces, known = facings[text]; !known {
+				return Creature{}, fmt.Errorf("a creature sits and faces %v", way)
+			}
+		}
 	}
 	made.MostLevel = made.Level
 	if text := own.text("spawn.hours"); text != "" {
