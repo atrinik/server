@@ -234,7 +234,8 @@ func (game *Game) walk(character *character) {
 // step makes one step. It says whether an exit took the character along.
 func (game *Game) step(character *character, step step) bool {
 	x, y, slow := step.x, step.y, character.slownessAt(step.number)
-	if x == 0 && y == 0 {
+	standsStill := character.standsStill(game.tick)
+	if x == 0 && y == 0 || standsStill && step.number > character.hero.lastFree {
 		character.idle = max(character.idle, stoppedTicks)
 		return false
 	}
@@ -245,7 +246,9 @@ func (game *Game) step(character *character, step step) bool {
 	before := character.at
 	after, touched := game.walkers[slow].Step(&ground{game: game, level: level}, before, int32(x), int32(y))
 	character.at = after
-	character.facing = facing(x, y)
+	if !standsStill {
+		character.facing = facing(x, y)
+	}
 	character.idle, character.apart = 0, 0
 	character.moved = character.moved || after.X != before.X || after.Y != before.Y
 	for _, tile := range touched {
@@ -325,6 +328,7 @@ func (character *character) arrive() {
 	character.taken = nil
 	character.hero.target, character.hero.attacks = nil, false
 	character.interrupt()
+	character.hero.stillUntil = 0
 }
 
 func (game *Game) open(spot *world.Spot) {

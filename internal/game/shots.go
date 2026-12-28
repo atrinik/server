@@ -22,6 +22,10 @@ const bodyWidth = walk.UnitsPerTile / 2
 // time between two actions, so drawing begins only when the last one is told.
 const drawTicks = 2 * ticksPerSecond / 5
 
+// stillTicks is how long whoever shoots or casts stands still, from that tick on.
+// Browsers count on the same number.
+const stillTicks = 3 * ticksPerSecond / 10
+
 // ActKind is what somebody does. The numbers are those of the protocol.
 type ActKind uint8
 
@@ -97,8 +101,13 @@ func (one *character) acts(game *Game, act ActKind, delay uint32) {
 	one.standUp()
 	one.fighter.ready = game.tick + delay
 	game.shows(one, act)
-	if one.hero != nil {
-		one.hero.busy = int(delay)
+	if one.hero == nil {
+		return
+	}
+	one.hero.busy = int(delay)
+	if act != strikes {
+		one.stopWalking(game.tick)
+		one.hero.stillUntil = game.tick + stillTicks
 	}
 }
 
@@ -115,6 +124,20 @@ func (one *character) interrupt() {
 // isDrawing says whether a player's character draws a bow.
 func (one *character) isDrawing() bool { return one.hero.waiting != nil && one.hero.waiting.flies != 0 }
 
+// standsStill says whether a player's character draws a bow, or has just shot or
+// cast, so that it does not walk.
+func (one *character) standsStill(tick uint32) bool {
+	return tick < one.hero.stillUntil || one.isDrawing()
+}
+
+// stopWalking is called when a character begins to stand still. The steps that
+// have come by then were made before the player could know, so they still count.
+func (one *character) stopWalking(tick uint32) {
+	if !one.standsStill(tick) {
+		one.hero.lastFree = one.visit.newest()
+	}
+}
+
 // draw begins to draw the bow for the shot that waits, so that the arrow can fly
 // as soon as the last action is over. If it is drawn already, it only turns to
 // where the arrow is to go now.
@@ -124,6 +147,7 @@ func (game *Game) draw(one, to *character) {
 		if one.view.arrives || game.tick+drawTicks < one.fighter.ready {
 			return
 		}
+		one.stopWalking(game.tick)
 		waiting.flies = game.tick + drawTicks
 		game.shows(one, draws)
 		one.actTicks = drawTicks
@@ -192,10 +216,10 @@ func (game *Game) takeTurn(one *character) {
 		game.draw(one, effort.to)
 		return
 	}
-	one.hero.waiting = nil
 	if refusal == items.None {
 		game.loose(one, waiting, &effort)
 	}
+	one.hero.waiting = nil
 	one.later = append(one.later, Answer{Request: waiting.number, Refusal: refusal})
 }
 
@@ -295,11 +319,9 @@ func (one *character) way(want *wanted, to *character) (x, y float64) {
 	return math.Sin(turn), -math.Cos(turn)
 }
 
-// looksAlong turns whoever stands to where something is to fly.
+// looksAlong turns somebody to where something is to fly.
 func (one *character) looksAlong(x, y float64) {
-	if one.idle >= stoppedTicks {
-		one.turnTo(walk.Position{X: one.at.X + int64(x*walk.UnitsPerTile), Y: one.at.Y + int64(y*walk.UnitsPerTile)})
-	}
+	one.turnTo(walk.Position{X: one.at.X + int64(x*walk.UnitsPerTile), Y: one.at.Y + int64(y*walk.UnitsPerTile)})
 }
 
 // towards is the direction to a place, of length 1. Whoever stands there already

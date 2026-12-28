@@ -208,6 +208,7 @@ func (game *Game) say(one *character, next talk, topic string, isAnswer bool) it
 			level = speaker.fighter.level
 		}
 		game.shows(speaker, casts)
+		speaker.creature.listens = max(speaker.creature.listens, game.tick+stillTicks-1)
 		game.help(reply.Cast, level, speaker, one)
 	}
 	if next.beside != nil && game.canTalk(one, speaker) {

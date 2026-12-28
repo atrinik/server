@@ -431,6 +431,7 @@ func (game *Game) Enter(entry Entry) *Visit {
 		current.own = ownTold{}
 		current.hero.target, current.hero.attacks, current.hero.hits, current.hero.busy = nil, false, nil, 0
 		current.hero.isAimless, current.hero.waiting, current.later = false, nil, nil
+		current.hero.stillUntil = 0
 		current.settleSpeed()
 		current.lastStep = entry.LastStep
 		current.mustSave, game.mustSave = true, true

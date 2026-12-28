@@ -342,7 +342,7 @@ The world's factions decide who is an enemy of whom.
 
 **The player** clicks a creature or takes the next one with a key. While attacking is on,
 the character strikes whenever the target is within 1.5 tiles, nothing is between them, and
-the last action is over. The player walks freely meanwhile. Whoever is attacked without a
+the last action is over. The player walks freely meanwhile, but [stands still to shoot or cast](#standing-still). Whoever is attacked without a
 target gets the attacker as target, as in Classic. Bows, thrown weapons and spells need a
 press for each shot. All actions share one timer. A bow is [drawn before each arrow](#drawing-a-bow).
 
@@ -464,13 +464,25 @@ player. Health and mana come back by themselves.
 - The pause from one arrow to the next stays the same. If a shot waits, the drawing begins so early that it ends together with the pause.
 - What a shot needs is checked when it is asked for, when the drawing begins, and when the arrow flies. Only then is the arrow used up. It leaves from where the archer is then,
   towards where the target is then. Changing one bow for another meanwhile changes nothing about the time.
-- Whoever stands turns to the target when the drawing begins, and again when the arrow flies.
-- Walking and being hit do not end the drawing. Death, sitting down, being taken to another plane, a spell, and something else in the place of the bow do. If the target is gone
+- The archer turns to the target when the drawing begins, and again when the arrow flies.
+- Pressing a key to walk and being hit do not end the drawing. Death, sitting down, being taken to another plane, a spell, and something else in the place of the bow do. If the target is gone
   or the arrows are put away, no arrow flies. Nothing is lost by any of this, and no pause begins.
 - A new press takes over the drawing and only changes where the arrow goes. So pressing often never makes it later.
 - Meanwhile the character neither strikes nor uses a scroll whose spell flies.
 - Only what shoots arrows is drawn. Crossbows and slings have no picture in the hand yet, and shoot at once as before. So do thrown weapons, wands, rods and spells.
 - Creatures do not shoot.
+
+<a id="standing-still"></a>*Standing still*, decided by the user on 2026-12-28
+
+- Whoever draws a bow, shoots, throws, uses a wand or rod, or casts stands still while doing it. Before, the legs slid along under
+  somebody who stood to shoot. Blows do not stop anybody, nor do food, potions and scrolls that help whoever uses them.
+- That is while the bow is drawn, and for 0.3 seconds from the shot or spell on, which is one value in [`shots.go`](../internal/game/shots.go).
+  So a shot with a bow takes 0.7 seconds of standing. In the rest of the pause the player runs.
+- Steps meanwhile count like standing: they are used up, and neither refused nor kept. So whoever holds the key runs on by themselves. Those that had arrived when
+  the standing began still count, because the browser made them before.
+- If a drawing comes to nothing, the character can walk at once. So can one who dies or gets to another plane.
+- The browser follows the same rule by itself, so that nobody is pulled back. No message says it. A page that does not know the rule is corrected at every shot on the run.
+- The same holds for creatures and townspeople. No creature shoots or casts in a fight yet. Townspeople who cast for a customer stay where they are for as long.
 
 *Spells*
 

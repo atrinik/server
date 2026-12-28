@@ -90,6 +90,9 @@ type hero struct {
 	attacks bool
 	// waiting is a shot or spell that waits until the last action is over.
 	waiting *wanted
+	// stillUntil is the tick in which the character can walk again after a shot
+	// or spell. Steps up to lastFree count all the same.
+	stillUntil, lastFree uint32
 	// isAimless: the player has to be told that there is no target, even if it
 	// was so before.
 	isAimless bool
@@ -621,6 +624,7 @@ func (game *Game) die(one, by *character) {
 	}
 	hero.target, hero.attacks, hero.isAimless = nil, false, true
 	one.interrupt()
+	hero.stillUntil = 0
 	for _, flight := range game.flights {
 		if flight.by == one {
 			flight.target = nil // The fight is over.

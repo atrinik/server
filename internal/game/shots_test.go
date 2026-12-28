@@ -567,8 +567,8 @@ func TestDrawingABow(t *testing.T) {
 	}
 }
 
-// Whoever stands turns to where the arrow is to go when the drawing begins, and
-// again when that changes.
+// Everybody turns to where the arrow is to go when the drawing begins, and again
+// when that changes.
 func TestTurningToDraw(t *testing.T) {
 	t.Parallel()
 	game := newRange(t, spawnAt(beside(6, 0), prey(t)))
@@ -586,11 +586,10 @@ func TestTurningToDraw(t *testing.T) {
 	looks(64)
 	hero.begin(Request{Act: Shoot, HasDirection: true, Direction: 192})
 	looks(192)
-	// Whoever walks looks where they walk.
+	// So does whoever has walked until then.
 	hero.me().idle = 0
 	hero.begin(Request{Act: Shoot, HasDirection: true, Direction: 0})
-	looks(192)
-	// But who has stopped by the time the arrow flies turns then.
+	looks(0)
 	hero.until("the arrow", drawTicks, func() bool { return len(hero.shots()) == 1 })
 	if hero.me().facing != 0 {
 		t.Error("shoots over the shoulder:", hero.me().facing)
@@ -718,8 +717,8 @@ func TestWhatEndsADrawing(t *testing.T) {
 					t.Error("it is drawn again")
 				}
 			}
-			if name == "walking" && hero.me().at.X >= int64(arena.x*unit) {
-				t.Error("nobody has walked")
+			if name == "walking" && hero.me().at.X != int64(arena.x*unit) {
+				t.Error("somebody walks and draws")
 			}
 			isShot := 0
 			if test.refusal == items.None && !test.isAway || name == "a new shot" {
