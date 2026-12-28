@@ -94,6 +94,85 @@ func TestWhoeverShootsStands(t *testing.T) {
 	}
 }
 
+// Browsers count on these numbers, so they cannot change here alone.
+func TestHowLongOneStands(t *testing.T) {
+	if drawTicks != 8 || stillTicks != 6 {
+		t.Error(drawTicks, stillTicks)
+	}
+}
+
+// Who helps with a spell stands as well, but not who uses a thing that helps.
+func TestStandingToHelp(t *testing.T) {
+	t.Parallel()
+	state := caster("secret_mend")
+	state.Items = archer(worn("mend_scroll", "", 1)).Items
+	runner := newRunner(t, state)
+	if refusal := runner.ask(Request{Act: UseItem, Item: one(runner.carried, "scroll").ID}); refusal != items.None {
+		t.Fatal(refusal)
+	}
+	if ticks := runner.stands(); ticks != 0 {
+		t.Error("stands for", ticks, "ticks after a scroll that helps")
+	}
+	if refusal := runner.ask(Request{Act: Cast, Spell: runner.spell("mend")}); refusal != items.None {
+		t.Fatal(refusal)
+	}
+	if ticks := runner.stands(); ticks != stillTicks-1 {
+		t.Error("stands for", ticks, "ticks after a spell that helps")
+	}
+}
+
+// Whoever sits down right after a shot with the key held gets up when they could walk again.
+func TestSittingWhileStandingStill(t *testing.T) {
+	t.Parallel()
+	runner := newRunner(t, archer(worn("star", "ranged", 5)))
+	runner.game.awake[0].who.fighter.Damage = 0 // A bite would make them stand up.
+	runner.begin(Request{Act: Shoot, HasDirection: true, Direction: 128})
+	if refusal := runner.ask(Request{Act: Rest, Down: true}); refusal != items.None {
+		t.Fatal(refusal)
+	}
+	for range stillTicks - 2 {
+		if runner.run() || !runner.me().isSitting() {
+			t.Fatal("does not sit")
+		}
+	}
+	if !runner.run() || runner.me().isSitting() {
+		t.Error("still sits")
+	}
+}
+
+// Whoever comes back on a new connection does not stand still for what was before.
+func TestComingBackAfterAShot(t *testing.T) {
+	t.Parallel()
+	runner := newRunner(t, archer(worn("star", "ranged", 5)))
+	runner.begin(Request{Act: Shoot, HasDirection: true, Direction: 128})
+	runner.enter(nil, Entry{})
+	if runner.me().standsStill(runner.game.tick) {
+		t.Error("still stands")
+	}
+}
+
+// A talk that goes on does not let a creature walk earlier than its spell does.
+func TestTalkingToWhoeverCasts(t *testing.T) {
+	t.Parallel()
+	game, _ := newTown(t)
+	player := customer(t, game, 1, 1000)
+	player.goTo(39.5, 1648.5)
+	player.visitShop("priest")
+	priest := player.me().shop.keeper.creature
+	until := game.tick + stillTicks - 1
+	priest.stay(until)
+	player.tick()
+	if priest.listens != until {
+		t.Error("stays", until-priest.listens, "ticks less")
+	}
+	for game.tick <= until {
+		player.tick()
+	}
+	if priest.listens != game.tick+1 && priest.listens != game.tick {
+		t.Error("does not listen any more")
+	}
+}
+
 // While the arrow waits for the end of the pause, the archer runs, and stops only to draw.
 func TestRunningBetweenArrows(t *testing.T) {
 	t.Parallel()
@@ -181,5 +260,29 @@ func TestStepsFromBeforeTheShot(t *testing.T) {
 	}
 	if runner.me().lastStep != runner.last+4 || runner.me().facing != 128 {
 		t.Error("the last step is", runner.me().lastStep, "and it looks to", runner.me().facing)
+	}
+}
+
+// Steps that wait when the arrow flies came while the archer stood, so they lead nowhere.
+func TestStepsFromTheDrawing(t *testing.T) {
+	t.Parallel()
+	runner := newRunner(t, archer(worn("bow", "ranged", 1), worn("arrow", "ammunition", 5)))
+	runner.begin(Request{Act: Shoot, HasDirection: true, Direction: 128})
+	before := runner.me().at.X
+	for range drawTicks - 1 {
+		runner.tick()
+	}
+	runner.me().late = -1 // So they are still there in the tick of the arrow.
+	east := Direction{X: 127}
+	runner.visit.Steps(4, []Direction{east, east, east, east})
+	runner.tick()
+	if len(runner.shots()) != 1 || runner.me().lastStep == 4 {
+		t.Fatal(len(runner.shots()), "shots; the last step is", runner.me().lastStep)
+	}
+	for range stillTicks - 1 {
+		runner.tick()
+	}
+	if runner.me().lastStep != 4 || runner.me().at.X != before {
+		t.Error("has walked", runner.me().at.X-before, "by step", runner.me().lastStep)
 	}
 }

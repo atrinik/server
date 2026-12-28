@@ -119,7 +119,8 @@ type creature struct {
 	shares []share
 	loot   []items.Found
 	finds  []*story.Find
-	// listens is the last tick in which somebody talks to it, so that it stays.
+	// listens is the last tick in which it stays because somebody talks to it, or
+	// because it casts for them.
 	listens uint32
 	// silentUntil is the tick from which others hear again what it says aloud.
 	silentUntil uint32
@@ -498,7 +499,7 @@ func (game *Game) hunt(one *character) {
 	}
 }
 
-// turnTo turns a creature that stands, but not for every little step of who is
+// turnTo turns somebody who stands, but not for every little step of who is
 // beside it.
 func (one *character) turnTo(at walk.Position) {
 	x, y := at.X-one.at.X, at.Y-one.at.Y
