@@ -116,15 +116,19 @@ func (one *character) interrupt() {
 func (one *character) isDrawing() bool { return one.hero.waiting != nil && one.hero.waiting.flies != 0 }
 
 // draw begins to draw the bow for the shot that waits, so that the arrow can fly
-// as soon as the last action is over.
-func (game *Game) draw(one *character) {
-	if one.isDrawing() || one.view.arrives || game.tick+drawTicks < one.fighter.ready {
-		return
+// as soon as the last action is over. If it is drawn already, it only turns to
+// where the arrow is to go now.
+func (game *Game) draw(one, to *character) {
+	waiting := one.hero.waiting
+	if waiting.flies == 0 {
+		if one.view.arrives || game.tick+drawTicks < one.fighter.ready {
+			return
+		}
+		waiting.flies = game.tick + drawTicks
+		game.shows(one, draws)
+		one.actTicks = drawTicks
 	}
-	one.standUp()
-	one.hero.waiting.flies = game.tick + drawTicks
-	game.shows(one, draws)
-	one.actTicks = drawTicks
+	one.looksAlong(one.way(waiting, to))
 }
 
 // wish shoots or casts what a request asks for, or lets it wait for its turn.
@@ -158,7 +162,7 @@ func (game *Game) wish(one *character, request *Request) (isWaiting bool, refusa
 	if needsBow || game.tick < one.fighter.ready || one.view.arrives { // The page does not know yet where it is.
 		one.hero.waiting = &want
 		if needsBow {
-			game.draw(one)
+			game.draw(one, effort.to)
 		}
 		return true, items.None
 	}
@@ -185,7 +189,7 @@ func (game *Game) takeTurn(one *character) {
 	case isPutAway:
 		refusal = items.Interrupted // Something else is ready to shoot now, and nobody has asked for that.
 	case starts:
-		game.draw(one)
+		game.draw(one, effort.to)
 		return
 	}
 	one.hero.waiting = nil
@@ -277,12 +281,25 @@ func (game *Game) loose(one *character, want *wanted, effort *effort) {
 		game.help(spell, effort.Level, one, effort.to)
 		return
 	}
-	turn := float64(want.direction) / 256 * 2 * math.Pi
-	x, y := math.Sin(turn), -math.Cos(turn)
-	if effort.to != nil {
-		x, y = one.towards(effort.to.at)
-	}
+	x, y := one.way(want, effort.to)
 	game.shoot(one, &effort.Shooting, x, y)
+}
+
+// way is the direction, of length 1, in which something flies to somebody, or
+// where the request says if that is nobody.
+func (one *character) way(want *wanted, to *character) (x, y float64) {
+	if to != nil {
+		return one.towards(to.at)
+	}
+	turn := float64(want.direction) / 256 * 2 * math.Pi
+	return math.Sin(turn), -math.Cos(turn)
+}
+
+// looksAlong turns whoever stands to where something is to fly.
+func (one *character) looksAlong(x, y float64) {
+	if one.idle >= stoppedTicks {
+		one.turnTo(walk.Position{X: one.at.X + int64(x*walk.UnitsPerTile), Y: one.at.Y + int64(y*walk.UnitsPerTile)})
+	}
 }
 
 // towards is the direction to a place, of length 1. Whoever stands there already
@@ -312,9 +329,7 @@ func (game *Game) shoot(one *character, shooting *items.Shooting, x, y float64) 
 	length := math.Sqrt(float64(squared(flight.from, flight.to)))
 	flight.ticks = max(uint32(math.Ceil(length/flightSpeed)), 1)
 	flight.lands = game.tick + flight.ticks
-	if one.idle >= stoppedTicks {
-		one.turnTo(walk.Position{X: one.at.X + int64(x*walk.UnitsPerTile), Y: one.at.Y + int64(y*walk.UnitsPerTile)})
-	}
+	one.looksAlong(x, y)
 	if flight.target != nil {
 		hero.isFighting(game.tick)
 	}

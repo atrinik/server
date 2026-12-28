@@ -463,8 +463,9 @@ player. Health and mana come back by themselves.
   [`shots.go`](../internal/game/shots.go). So the first arrow of a fight, or after a break, flies that much later than before.
 - The pause from one arrow to the next stays the same. If a shot waits, the drawing begins so early that it ends together with the pause.
 - What a shot needs is checked when it is asked for, when the drawing begins, and when the arrow flies. Only then is the arrow used up. It leaves from where the archer is then,
-  towards where the target is then.
-- Walking and being hit do not end the drawing. Death, sitting down, being taken to another place, a spell, and something else in the place of the bow do. If the target is gone
+  towards where the target is then. Changing one bow for another meanwhile changes nothing about the time.
+- Whoever stands turns to the target when the drawing begins, and again when the arrow flies.
+- Walking and being hit do not end the drawing. Death, sitting down, being taken to another plane, a spell, and something else in the place of the bow do. If the target is gone
   or the arrows are put away, no arrow flies. Nothing is lost by any of this, and no pause begins.
 - A new press takes over the drawing and only changes where the arrow goes. So pressing often never makes it later.
 - Meanwhile the character neither strikes nor uses a scroll whose spell flies.

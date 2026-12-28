@@ -567,6 +567,60 @@ func TestDrawingABow(t *testing.T) {
 	}
 }
 
+// Whoever stands turns to where the arrow is to go when the drawing begins, and
+// again when that changes.
+func TestTurningToDraw(t *testing.T) {
+	t.Parallel()
+	game := newRange(t, spawnAt(beside(6, 0), prey(t)))
+	hero := shooter(t, game, 1, arena, archer(worn("bow", "ranged", 1), worn("arrow", "ammunition", 20)))
+	for range stoppedTicks + 1 {
+		hero.tick()
+	}
+	looks := func(want uint8) {
+		t.Helper()
+		if facing := hero.me().facing; facing != want || len(hero.shots()) != 0 {
+			t.Error("looks to", facing, "instead of", want)
+		}
+	}
+	hero.begin(Request{Act: Shoot, Thing: hero.foe2()})
+	looks(64)
+	hero.begin(Request{Act: Shoot, HasDirection: true, Direction: 192})
+	looks(192)
+	// Whoever walks looks where they walk.
+	hero.me().idle = 0
+	hero.begin(Request{Act: Shoot, HasDirection: true, Direction: 0})
+	looks(192)
+}
+
+// Whoever has just arrived draws when the page knows the place. The answer to
+// what cannot be shot any more comes when the drawing would begin.
+func TestWhenDrawingBegins(t *testing.T) {
+	t.Parallel()
+	game := newRange(t, spawnAt(beside(6, 0), prey(t)))
+	hero := shooter(t, game, 1, arena, archer(worn("bow", "ranged", 1), worn("arrow", "ammunition", 20)))
+	hero.tick()
+	hero.me().arrive()
+	hero.begin(Request{Act: Shoot, HasDirection: true})
+	if len(hero.drawings()) != 0 || hero.me().isDrawing() {
+		t.Fatal("it is drawn before the page knows the place")
+	}
+	hero.tick()
+	if len(hero.drawings()) != 1 {
+		t.Fatal("it is not drawn")
+	}
+	hero.until("the arrow", drawTicks+1, func() bool { return len(hero.shots()) == 1 })
+	ready := hero.me().fighter.ready
+	number := hero.begin(Request{Act: Shoot, Thing: hero.foe2()})
+	game.slay(game.awake[0].who)
+	hero.until("an answer", 40, func() bool {
+		refusal, isThere := hero.laterAnswer(number)
+		return isThere && refusal == items.Gone
+	})
+	if game.tick != ready-drawTicks || len(hero.drawings()) != 0 {
+		t.Fatal("answered", ready-game.tick, "ticks before the end of the pause")
+	}
+}
+
 // TestWhatEndsADrawing says when an arrow flies all the same. None is ever lost.
 func TestWhatEndsADrawing(t *testing.T) {
 	t.Parallel()
@@ -593,7 +647,7 @@ func TestWhatEndsADrawing(t *testing.T) {
 		isAway  bool // nobody hears the answer
 	}{
 		"nothing": {happens: func(*speaker) {}},
-		"walking": {happens: func(hero *speaker) { hero.me().at.X -= unit / 2 }},
+		"walking": {happens: func(hero *speaker) { hero.steps(1, -127) }},
 		"a hit": {happens: func(hero *speaker) {
 			hero.me().hero.hurts = append(hero.me().hero.hurts, hurt{1000, fight.Percents{fight.Internal: 100}})
 		}},
@@ -636,6 +690,9 @@ func TestWhatEndsADrawing(t *testing.T) {
 						t.Fatal("answered with", refusal)
 					}
 					isAnswered = true
+					if refusal == items.Interrupted && game.tick >= begun+drawTicks {
+						t.Error("the answer comes only when the arrow would fly")
+					}
 				}
 				for _, shot := range hero.shots() {
 					if shots++; shot.Animation == "arrow" {
@@ -655,6 +712,9 @@ func TestWhatEndsADrawing(t *testing.T) {
 				if hear(); len(hero.drawings()) > 0 {
 					t.Error("it is drawn again")
 				}
+			}
+			if name == "walking" && hero.me().at.X >= int64(arena.x*unit) {
+				t.Error("nobody has walked")
 			}
 			isShot := 0
 			if test.refusal == items.None && !test.isAway || name == "a new shot" {
