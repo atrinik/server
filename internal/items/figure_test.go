@@ -3,6 +3,7 @@ package items
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -53,6 +54,31 @@ func TestFiguresHaveAnEnd(t *testing.T) {
 		figure := looks.Figure(carried)
 		if len(figure.Parts) != mostParts || figure.Parts[0].Slot != Weapon || figure.Parts[4].Slot != Shield {
 			t.Errorf("%s: %+v", name, figure.Parts)
+		}
+	}
+}
+
+func TestWhatIsUnderneathComesLast(t *testing.T) {
+	t.Parallel()
+	catalog := testCatalog(t)
+	looks, err := NewLooks(nil, map[string]WornLook{"boots": {Parts: []LookPart{{Name: "boots"}}}, "shirt": {Parts: []LookPart{{Name: "shirt"}}}, "stockings": {Parts: []LookPart{{Name: "stockings"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	carried := &Carried{Catalog: catalog}
+	for name, slot := range map[string]Slot{"stockings": Socks, "shirt": Underclothes, "boots": Feet} {
+		carried.Stacks = append(carried.Stacks, Stack{Item: as(catalog, name, name, nil), Count: 1, Slot: slot})
+	}
+	var shown []string
+	for _, part := range looks.Figure(carried).Parts {
+		shown = append(shown, slotNames[part.Slot]+":"+part.Name)
+	}
+	if text := strings.Join(shown, " "); text != "feet:boots socks:stockings underclothes:shirt" {
+		t.Error(text)
+	}
+	for slot := NoSlot + 1; slot < slotCount; slot++ {
+		if !slices.Contains(drawn[:], slot) || slotNames[slot] == "" {
+			t.Error("nobody sees what is worn at place", slot)
 		}
 	}
 }

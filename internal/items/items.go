@@ -63,13 +63,15 @@ const (
 	Light
 	Tool
 	Talisman
+	Underclothes
+	Socks
 
 	slotCount
 )
 
 // slotNames are how slots are saved, so they must never change.
 var slotNames = [slotCount]string{"", "weapon", "shield", "ranged", "ammunition", "head", "body", "cloak", "bracers", "hands", "belt", "legs", "feet",
-	"neck", "right_ring", "left_ring", "light", "tool", "talisman"}
+	"neck", "right_ring", "left_ring", "light", "tool", "talisman", "underclothes", "socks"}
 
 // bagSlot is what the saved name of a bag slot begins with. The group follows.
 const bagSlot = "bag:"
