@@ -3,7 +3,7 @@ module github.com/atrinik/server
 go 1.26.12
 
 require (
-	github.com/atrinik/protocol v1.5.6-0.20261228022223-f323aef555c0
+	github.com/atrinik/protocol v1.5.6-0.20261228065710-ecfcfdcb1c35
 	github.com/coder/websocket v1.8.17
 	github.com/ncruces/go-sqlite3 v0.39.0
 	github.com/quic-go/quic-go v0.67.0

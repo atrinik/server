@@ -590,6 +590,11 @@ func TestTurningToDraw(t *testing.T) {
 	hero.me().idle = 0
 	hero.begin(Request{Act: Shoot, HasDirection: true, Direction: 0})
 	looks(192)
+	// But who has stopped by the time the arrow flies turns then.
+	hero.until("the arrow", drawTicks, func() bool { return len(hero.shots()) == 1 })
+	if hero.me().facing != 0 {
+		t.Error("shoots over the shoulder:", hero.me().facing)
+	}
 }
 
 // Whoever has just arrived draws when the page knows the place. The answer to
