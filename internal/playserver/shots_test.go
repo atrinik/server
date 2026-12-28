@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	playv1alpha1 "github.com/atrinik/protocol/gen/go/atrinik/play/v1alpha1"
 	"github.com/atrinik/protocol/play"
@@ -128,6 +129,7 @@ func testShots(t *testing.T, way string) {
 		}
 	}
 	// While it is drawn requests go on, and a spell takes its place.
+	time.Sleep(2 * time.Second) // The spell needs the end of the pause.
 	drawn := draw()
 	player.send(target(drawn+1, 0, false))
 	cast(drawn + 2)

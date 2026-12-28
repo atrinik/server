@@ -498,6 +498,56 @@ func TestASpellWhileDrawingInThePause(t *testing.T) {
 	}
 }
 
+// The next blow comes as soon as the last one is over, so whoever strikes has to
+// stop before they can cast. A bow can be drawn at the end of the pause.
+func TestCastingInAMelee(t *testing.T) {
+	t.Parallel()
+	state := caster("secret_mend")
+	state.Items = archer(worn("bow", "ranged", 1), worn("arrow", "ammunition", 9)).Items
+	hero := shooter(t, newRange(t, spawnAt(beside(1, 0), prey(t))), 1, arena, state)
+	hero.tick()
+	me, rat := hero.me(), hero.game.awake[0].who
+	rat.fighter.MaxHealth, rat.fighter.health, rat.fighter.Damage = 1e9, 1e9, 0
+	mend := Request{Act: Cast, Spell: hero.spell("mend")}
+	hero.ask(Request{Act: Aim, Thing: hero.foe2(), Attack: true})
+	hero.until("a blow", 5, func() bool { return me.act == strikes && me.fighter.ready > hero.game.tick })
+	blows, last := 0, me.struck
+	for range 100 {
+		if refusal := hero.ask(mend); refusal != items.Interrupted {
+			t.Fatal("casts between two blows:", refusal)
+		}
+		if me.struck != last {
+			blows, last = blows+1, me.struck
+		}
+	}
+	if blows < 2 {
+		t.Fatal("only", blows, "blows")
+	}
+	// The bow.
+	for me.fighter.ready-hero.game.tick != drawTicks+1 {
+		hero.tick()
+	}
+	ready, last := me.fighter.ready, me.struck
+	hero.begin(Request{Act: Shoot, HasDirection: true, Direction: 192})
+	if !me.isDrawing() || me.struck != last && me.act != draws {
+		t.Fatal("does not draw")
+	}
+	hero.until("the arrow", drawTicks+1, func() bool { return len(hero.shots()) == 1 })
+	if hero.game.tick != ready || me.act != shoots {
+		t.Error("the arrow flies", hero.game.tick-ready, "ticks after the pause")
+	}
+	// Whoever stops can cast when the pause is over.
+	hero.ask(Request{Act: Aim, Thing: hero.foe2()})
+	for hero.game.tick < me.fighter.ready-1 {
+		if refusal := hero.ask(mend); refusal != items.Interrupted {
+			t.Fatal("too early:", refusal)
+		}
+	}
+	if refusal := hero.ask(mend); refusal != items.None {
+		t.Error("cannot cast after stopping:", refusal)
+	}
+}
+
 // Whoever has just arrived shoots when the page knows the place.
 func TestShootingOnArrival(t *testing.T) {
 	t.Parallel()

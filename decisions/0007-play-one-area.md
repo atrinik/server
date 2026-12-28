@@ -457,6 +457,8 @@ player. Health and mana come back by themselves.
   returns stays with its owner, and only its picture flies, so nothing can happen to it on the way. A crash loses what is in the air, like all that lies on the ground, but nothing is ever there twice.
 - <a id="nothing-waits"></a>**Nothing waits**, decided by the user on 2026-12-28: a press that comes before the last action is over is refused, for thrown weapons, wands, rods, spells
   and bows. Only with a bow the last 0.4 seconds count already, because it is [drawn](#drawing-a-bow) in them. It costs nothing, and does not make anybody stand up. Before, the newest press waited for its turn and went before the next strike.
+  That includes the pause after a blow, and the next blow comes as soon as it is over. So whoever attacks has to switch that off, and let the pause end, to cast, throw, or use a wand or rod. The user decided that too. Potions and
+  scrolls that help work at any time, and a bow can be drawn at the end of the pause after a blow like after any other.
   The browser is told how long each action takes, so it can show that. What somebody had in the air does no more harm once they have died.
 
 <a id="drawing-a-bow"></a>*Drawing a bow*, decided by the user on 2026-12-28
