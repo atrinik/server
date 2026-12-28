@@ -479,8 +479,8 @@ player. Health and mana come back by themselves.
 - That is while the bow is drawn, and for 0.3 seconds from the shot or spell on, which are two values in [`shots.go`](../internal/game/shots.go).
   So a shot with a bow takes 0.7 seconds of standing. In the rest of the pause the player runs.
 - Steps meanwhile count like standing: they are used up, and neither refused nor kept. So whoever holds the key runs on by themselves. Those that had arrived when
-  the standing began still count, because the browser made them before. A changed browser can use this to take up to five steps
-  a little later than others. It gains no speed by that, so nothing is done about it.
+  the standing began still count, because the browser made them before. A changed browser can hold back about five
+  steps for this, so with everything but a bow it need not stand at all. It gains no speed by that, so nothing is done about it.
 - If a drawing comes to nothing, the character can walk at once. So can one who dies or gets to another plane.
 - The browser follows the same rule by itself, so that nobody is pulled back. No message says it. A page that does not know the rule is corrected at every shot on the run.
 - The same holds for creatures and townspeople. No creature shoots or casts in a fight yet. Townspeople who cast for a customer do not wander off for as long.
