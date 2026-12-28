@@ -482,7 +482,7 @@ player. Health and mana come back by themselves.
   the standing began still count, because the browser made them before. A changed browser can hold back about five
   steps for this, so it need not stand at all to throw or to use a wand or rod, and stands only about half as long to cast. It gains no speed by that. The user
   knows this and decided to leave it.
-- If a drawing comes to nothing, the character can walk at once. So can one who dies or gets to another plane.
+- If a drawing comes to nothing, the character can walk at once, unless a spell just before still holds it. So can one who dies or gets to another plane.
 - The browser follows the same rule by itself, so that nobody is pulled back. No message says it. A page that does not know the rule is corrected at every shot on the run.
 - The same holds for creatures and townspeople. No creature shoots or casts in a fight yet. Townspeople who cast for a customer do not wander off for as long.
 
