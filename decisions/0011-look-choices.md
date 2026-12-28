@@ -66,7 +66,9 @@ What is built has these numbers. **All else gets its number when it is released.
 | 2 | Skin | 7 | Shadows |
 | 3 | Hair colour | 8 | Beard |
 | 4 | Hair style | 9 | Beard colour |
-| 5 | Streaks | | |
+| 5 | Streaks | 10 | Ears |
+
+Of the ears there are so far 1 round medium, 2 round large, 3 round very large and 4 slightly pointed medium. They are never 0, and nobody is offered them yet.
 
 ## What a look is made of
 
@@ -81,7 +83,7 @@ What is built has these numbers. **All else gets its number when it is released.
 
 The numbers mean the same in every release of the content, so the server and the page do not need each other's names. The first four options are body, skin, hair colour and hair style. A size, a pattern or a horn later is one more option.
 
-**A missing pair is not 0.** It means that nothing was chosen there, and then it looks as it does without choices: the body follows from the gender, skin and hair colour from the name, and hair and beard are those that the body has. So a dwarf man without the pair has his beard, and all others have none.
+**A missing pair is not 0.** It means that nothing was chosen there, and then it looks as it does without choices: the body follows from the gender, skin and hair colour from the name, and hair, beard and ears are those that the body has. So a dwarf man without the pair has his beard, and all others have none.
 
 **Body and gender are two things.** The body is the man's or the woman's of the character's people, whatever the gender. The gender stays as it was made: talks, quests and `Look.gender` go by it, and the server goes on sending the picture and `animation` that belong to it. Only the drawing goes by the body: the figure, how it sits, which pieces of gear fit, such as gloves, and the plain clothes that the name gives, because each body has its own.
 
@@ -112,7 +114,7 @@ The page gets the file with the figures. The converter puts it into the world as
 So the server still reads one file.
 
 **The page takes the bodies from this list**, such as `man` for `half_elf_male` if none was chosen. Today that is written in the page itself. So a people whose bodies are drawn later needs no change of the protocol or the server.
-What a name gives on a new body, clothes included, is written here as well, and not in `outfits.json`: its skins are for humans and half-elves, and pages of today read that file. A style is offered to a people only if each of its bodies has the picture. The check knows both. The server uses only the numbers of this list and whether free colours are allowed, and ignores all other fields.
+What a body has of its own, such as ears, hair and beard, is written here as well. The clothes that a name gives on a new body are in `outfits.json`, under `bodies`, where pages from before do not look. A style is offered to a people only if each of its bodies has the picture. The check knows both. The server uses only the numbers of this list and whether free colours are allowed, and one more field: a body with an `age_group` other than `adult` stops the world from loading. It ignores all others.
 
 **Numbers are never lost or used again.** `figures/choices_kept.json` holds each people, option and value that was once released, with its name and kind, after the pattern of `dyes_kept.json`.
 `tools/validate.py` stops if one is gone or means something else, and a command adds new ones. A tone may be corrected; it then changes for everybody who has it. What is offered and its order may change freely.
@@ -175,7 +177,7 @@ At the barber the page keeps the pairs that it does not know and does not touch 
 
 So somebody whose hair is no longer offered can still change the skin and keep the hair. The people is never read from the browser. It follows from the character.
 
-**While loading**, the server checks that the lists keep the limits, that each value that is offered exists, and that each look of a new character has a people.
+**While loading**, the server checks that the lists keep the limits, that each value that is offered exists, that every body is that of an adult, and that each look of a new character has a people.
 
 ### Saving
 
@@ -233,7 +235,7 @@ In the world the service is called `change_look`, and the conditions are `can_ch
 **Choices show on humans and half-elves only.** They share the bodies of a man and a woman. Dwarves and thelra still have their old pictures, whose colours cannot be changed.
 
 - **Their players cannot choose yet.** The list has their numbers but offers nothing. The page says so where the choices would be: they come with the new pictures of this people. Nobody pays for, or decides on, something that cannot be seen.
-- **Their bodies follow without a change of protocol or server**: `dwarf_man`, `dwarf_woman`, `thelra_man` and `thelra_woman`, each when it is ready. Then the list offers them choices, and the page takes the new release of the figures. Their characters have nothing saved, so their first change is free.
+- **Their bodies follow without a change of protocol or server**: `dwarf_man`, `dwarf_woman`, `thelra_man` and `thelra_woman`. They are drawn one after the other, but the man and the woman of a people get their new look together. So nothing changes for dwarves before the dwarf woman is there, although the content has the dwarf man already. Then the list offers them choices, and the page takes the new release of the figures. Their characters have nothing saved, so their first change is free.
 - A people is offered choices only when both of its bodies are there, because the body itself is one of them. The page offers them only if it has both, too. Otherwise a page that was opened earlier would let somebody pay for what it cannot show.
 - A half-elf looks like a human, as today. Pointed ears come with [the option for ears](#ears).
 
@@ -258,7 +260,7 @@ Townspeople and creatures have no figure, and this design does not give them one
 | Dwarves and thelra | Their new bodies, with all that can be worn |
 | "Do not show my hat" | A decision of its own. It would be a setting of the player and not a choice in this list |
 
-The first five rows are each a change of the content, and of the page if it has to draw something new. **An option that waits gets no number yet.**
+The first five rows are each a change of the content, and of the page if it has to draw something new. **An option that waits gets no number yet.** The ears of dwarves have theirs, because the dwarf man was released with his; for them only the offer still waits. The ears of the other peoples need pictures and numbers of their own.
 
 **A text is owed.** The story of the thelra does not mention horns, tails, fur or unusual skin. Before they can be chosen, it needs a new part. The owner sees it first. Nothing about it is written here.
 
@@ -294,7 +296,7 @@ Counted are looks that were made and changed, and refusals, without names and wi
 | K6 | `content` | Rosalind Combe, her mirror and words, inside Hilda Woolcott's house | K3 and K4 released, words shown to the owner | **Go to the barber and come out with another look** |
 | K7 | `web-client` | The files of a body are loaded only when somebody in sight has it, or the player looks at it while choosing. Until they are there, the old picture shows. What the page knows of each body today, such as the height of the head and the poses for sitting, comes from the content's files | K4 | No file of a dwarf is asked for in a town without dwarves |
 | KB | Pictures | The four bodies for dwarves and thelra, with everything that can be worn and the hair styles. The owner sees them first | KP | They are drawn beside man and woman |
-| K8 | `content`, `web-client` | These bodies in the list, and what they are offered, with their ears, and with horns, tail, mane and unusual skins for thelra. One people after the other. The content's check, which wants every body in `outfits.json` today, looks into the new list as well. The page takes the new release | KB, K4 and K7 released | **Choose hair and skin for a dwarf** |
+| K8 | `content`, `web-client` | These bodies in the list, and what they are offered, with their ears, and with horns, tail, mane and unusual skins for thelra. One people after the other. The page takes the new release | KB, K4 and K7 released | **Choose hair and skin for a dwarf** |
 | K9 | `content`, `web-client` | The thelra who live in the world: all 37 with the new body and upright ears, about half with a tail, the mages in robes. The owner sees them as pictures first. The page takes the new release before the world uses the new names, because an animation that it does not know stands still | K8 for the thelra | **Meet a thelra mage who looks like one** |
 
 - K1, K2 and KP can be made at the same time, and so can K5, K6 and K7. Humans and half-elves wait for none of the rows for dwarves and thelra.
