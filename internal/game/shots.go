@@ -26,7 +26,7 @@ const drawTicks = 2 * ticksPerSecond / 5
 // on the same numbers.
 const (
 	shotTicks = 3 * ticksPerSecond / 10
-	castTicks = 3 * ticksPerSecond / 10
+	castTicks = 6 * ticksPerSecond / 10
 )
 
 // ActKind is what somebody does. The numbers are those of the protocol.
@@ -112,10 +112,11 @@ func (one *character) acts(game *Game, act ActKind, delay uint32) {
 		return
 	}
 	one.stopWalking(game.tick)
-	one.hero.stillUntil = game.tick + shotTicks
+	still := uint32(shotTicks)
 	if act == casts {
-		one.hero.stillUntil = game.tick + castTicks
+		still = castTicks
 	}
+	one.hero.stillUntil = max(one.hero.stillUntil, game.tick+still)
 }
 
 // interrupt refuses the shot or spell that waits.

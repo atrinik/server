@@ -96,7 +96,7 @@ func TestWhoeverShootsStands(t *testing.T) {
 
 // Browsers count on these numbers, so they cannot change here alone.
 func TestHowLongOneStands(t *testing.T) {
-	if drawTicks != 8 || shotTicks != 6 || castTicks != 6 {
+	if drawTicks != 8 || shotTicks != 6 || castTicks != 12 {
 		t.Error(drawTicks, shotTicks, castTicks)
 	}
 }
@@ -284,5 +284,23 @@ func TestStepsFromTheDrawing(t *testing.T) {
 	}
 	if runner.me().lastStep != 4 || runner.me().at.X != before {
 		t.Error("has walked", runner.me().at.X-before, "by step", runner.me().lastStep)
+	}
+}
+
+// A shot right after a spell does not end its movement earlier.
+func TestAShotAfterASpell(t *testing.T) {
+	t.Parallel()
+	state := caster("secret_magic_dart")
+	state.Items = archer(worn("star", "ranged", 5)).Items
+	runner := newRunner(t, state)
+	runner.begin(Request{Act: Cast, Spell: runner.spell("magic dart"), HasDirection: true})
+	until := runner.game.tick + castTicks
+	runner.me().fighter.ready = 0
+	runner.begin(Request{Act: Shoot, HasDirection: true})
+	if len(runner.shots()) != 1 {
+		t.Fatal("no shot")
+	}
+	if runner.stands(); runner.game.tick != until {
+		t.Error("stands until", runner.game.tick, "instead of", until)
 	}
 }
