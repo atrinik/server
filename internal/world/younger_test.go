@@ -70,20 +70,37 @@ func TestNobodyPlaysTheYounger(t *testing.T) {
 	}
 }
 
-// What builds on a child, at a place or in another definition, stays a child or a teen.
+// What builds on a child, stays a child or a teen.
 func TestNobodyIsMadeAGrownPerson(t *testing.T) {
 	t.Parallel()
 	surveyor := &surveyor{
 		world: &World{}, rules: &twpiece.Rules{}, strings: map[uint32]string{1: "child", 2: ageGroup, 3: "adult", 4: "teen", 5: "kid", 6: "name", 7: "rat"},
-		definitions: map[string]*definition{"child": {fields: fields{ageGroup: "child"}}, "rat": {fields: fields{}}},
+		definitions: map[string]*definition{"child": {fields: fields{ageGroup: "child"}}, "rat": {fields: fields{}}, "kid": {fields: fields{ageGroup: "kid"}}},
 	}
 	for _, one := range []struct {
 		proto, name, value uint32
 		isAllowed          bool
-	}{{1, 2, 3, false}, {1, 2, 5, false}, {1, 2, 4, true}, {1, 2, 1, true}, {1, 6, 3, true}, {7, 2, 3, true}, {7, 2, 1, true}} {
+	}{{1, 2, 3, false}, {1, 2, 5, false}, {1, 2, 4, true}, {1, 2, 1, true}, {1, 6, 3, true}, {5, 2, 3, false}, {7, 2, 3, true}, {7, 2, 1, true}} {
 		object := &twpack.Object{Proto: one.proto, Fields: []twpack.Field{{Name: one.name, Kind: twpack.FieldString, String: one.value}}}
 		if _, err := surveyor.judgeObject(object); (err == nil) != one.isAllowed {
 			t.Errorf("%+v: %v", one, err)
+		}
+	}
+}
+
+func TestNoDefinitionMakesAChildAGrownPerson(t *testing.T) {
+	t.Parallel()
+	limits := twpack.Limits{MaxPackBytes: 1 << 30, MaxDecodedBytes: 1 << 30}
+	pack, err := twpack.Open(t.Context(), "testdata/younger.twpack", limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pack.Close()
+	for group, isAllowed := range map[string]bool{"adult": true, "child": false, "teen": false, "kid": false} {
+		surveyor := &surveyor{ctx: t.Context(), pack: pack, world: &World{}, rules: &twpiece.Rules{Inherits: "base"},
+			definitions: map[string]*definition{"rat": {fields: fields{ageGroup: group}}}}
+		if _, err := surveyor.definition("cousin"); (err == nil) != isAllowed {
+			t.Errorf("%s: %v", group, err)
 		}
 	}
 }

@@ -870,6 +870,7 @@ def main():
         for number, age in enumerate(("child", "teen", "adult")):
             CREATURES[age] = merge(CREATURES["rat"], {"name": age, "image": f"{age}.111", "animation": age, "age_group": age, "attack": {"poison": 100}})
             SPAWNS[0].append(spawn(40 + 3 * number, 1656, (age, {})))
+        DEFINITIONS["cousin"] = {"base": "rat", "age_group": "adult"}  # nowhere in the world
     alive = "creatures" in sys.argv[2:]
     if alive:
         DEFINITIONS["spawn_point"] = {"layer": "sys", "kind": "spawn_point", "is_hidden_from_players": True, **FIXED}
