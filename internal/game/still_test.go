@@ -56,19 +56,19 @@ func TestWhoeverShootsStands(t *testing.T) {
 		does  func(runner *runner)
 		ticks int
 	}{
-		"a bow":      {[]saved.Item{worn("bow", "ranged", 1), worn("arrow", "ammunition", 5)}, func(runner *runner) { runner.begin(ahead) }, drawTicks + stillTicks - 1},
-		"a crossbow": {[]saved.Item{{Definition: "bow", Count: 1, Slot: "ranged", Fields: bolts}, worn("bolt", "ammunition", 5)}, func(runner *runner) { runner.begin(ahead) }, stillTicks - 1},
-		"a star":     {[]saved.Item{worn("star", "ranged", 5)}, func(runner *runner) { runner.begin(ahead) }, stillTicks - 1},
-		"a wand":     {[]saved.Item{worn("dart_wand", "ranged", 1)}, func(runner *runner) { runner.begin(ahead) }, stillTicks - 1},
+		"a bow":      {[]saved.Item{worn("bow", "ranged", 1), worn("arrow", "ammunition", 5)}, func(runner *runner) { runner.begin(ahead) }, drawTicks + shotTicks - 1},
+		"a crossbow": {[]saved.Item{{Definition: "bow", Count: 1, Slot: "ranged", Fields: bolts}, worn("bolt", "ammunition", 5)}, func(runner *runner) { runner.begin(ahead) }, shotTicks - 1},
+		"a star":     {[]saved.Item{worn("star", "ranged", 5)}, func(runner *runner) { runner.begin(ahead) }, shotTicks - 1},
+		"a wand":     {[]saved.Item{worn("dart_wand", "ranged", 1)}, func(runner *runner) { runner.begin(ahead) }, shotTicks - 1},
 		"a spell": {nil, func(runner *runner) {
 			runner.begin(Request{Act: Cast, Spell: runner.spell("magic dart"), HasDirection: true})
-		}, stillTicks - 1},
+		}, castTicks - 1},
 		"a scroll": {[]saved.Item{worn("dart_scroll", "", 1)}, func(runner *runner) {
 			runner.ask(Request{Act: Aim, Thing: runner.foe2()})
 			if refusal := runner.ask(Request{Act: UseItem, Item: one(runner.carried, "scroll").ID}); refusal != items.None {
 				runner.Fatal(refusal)
 			}
-		}, stillTicks - 1},
+		}, castTicks - 1},
 		"a blow": {nil, func(runner *runner) { runner.ask(Request{Act: Aim, Thing: runner.foe2(), Attack: true}) }, 0},
 		"a shot that cannot be": {[]saved.Item{worn("bow", "ranged", 1)}, func(runner *runner) {
 			if refusal := runner.ask(ahead); refusal != items.NoAmmunition {
@@ -96,8 +96,8 @@ func TestWhoeverShootsStands(t *testing.T) {
 
 // Browsers count on these numbers, so they cannot change here alone.
 func TestHowLongOneStands(t *testing.T) {
-	if drawTicks != 8 || stillTicks != 6 {
-		t.Error(drawTicks, stillTicks)
+	if drawTicks != 8 || shotTicks != 6 || castTicks != 6 {
+		t.Error(drawTicks, shotTicks, castTicks)
 	}
 }
 
@@ -116,7 +116,7 @@ func TestStandingToHelp(t *testing.T) {
 	if refusal := runner.ask(Request{Act: Cast, Spell: runner.spell("mend")}); refusal != items.None {
 		t.Fatal(refusal)
 	}
-	if ticks := runner.stands(); ticks != stillTicks-1 {
+	if ticks := runner.stands(); ticks != castTicks-1 {
 		t.Error("stands for", ticks, "ticks after a spell that helps")
 	}
 }
@@ -130,7 +130,7 @@ func TestSittingWhileStandingStill(t *testing.T) {
 	if refusal := runner.ask(Request{Act: Rest, Down: true}); refusal != items.None {
 		t.Fatal(refusal)
 	}
-	for range stillTicks - 2 {
+	for range shotTicks - 2 {
 		if runner.run() || !runner.me().isSitting() {
 			t.Fatal("does not sit")
 		}
@@ -159,7 +159,7 @@ func TestTalkingToWhoeverCasts(t *testing.T) {
 	player.goTo(39.5, 1648.5)
 	player.visitShop("priest")
 	priest := player.me().shop.keeper.creature
-	until := game.tick + stillTicks - 1
+	until := game.tick + castTicks - 1
 	priest.stay(until)
 	player.tick()
 	if priest.listens != until {
@@ -193,7 +193,7 @@ func TestRunningBetweenArrows(t *testing.T) {
 	if !runner.me().isDrawing() || runner.me().facing != 128 {
 		t.Fatal("does not draw, or looks to", runner.me().facing)
 	}
-	if ticks := runner.stands(); ticks != drawTicks+stillTicks-1 || runner.game.tick != ready+stillTicks {
+	if ticks := runner.stands(); ticks != drawTicks+shotTicks-1 || runner.game.tick != ready+shotTicks {
 		t.Error("stands for", ticks)
 	}
 	if runner.countOf("arrow") != 3 {
@@ -279,7 +279,7 @@ func TestStepsFromTheDrawing(t *testing.T) {
 	if len(runner.shots()) != 1 || runner.me().lastStep == 4 {
 		t.Fatal(len(runner.shots()), "shots; the last step is", runner.me().lastStep)
 	}
-	for range stillTicks - 1 {
+	for range shotTicks - 1 {
 		runner.tick()
 	}
 	if runner.me().lastStep != 4 || runner.me().at.X != before {

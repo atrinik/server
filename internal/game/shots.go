@@ -22,9 +22,12 @@ const bodyWidth = walk.UnitsPerTile / 2
 // time between two actions, so drawing begins only when the last one is told.
 const drawTicks = 2 * ticksPerSecond / 5
 
-// stillTicks is how long whoever shoots or casts stands still, from that tick on.
-// Browsers count on the same number.
-const stillTicks = 3 * ticksPerSecond / 10
+// How long whoever shoots or casts stands still, from that tick on. Browsers count
+// on the same numbers.
+const (
+	shotTicks = 3 * ticksPerSecond / 10
+	castTicks = 3 * ticksPerSecond / 10
+)
 
 // ActKind is what somebody does. The numbers are those of the protocol.
 type ActKind uint8
@@ -105,9 +108,13 @@ func (one *character) acts(game *Game, act ActKind, delay uint32) {
 		return
 	}
 	one.hero.busy = int(delay)
-	if act != strikes {
-		one.stopWalking(game.tick)
-		one.hero.stillUntil = game.tick + stillTicks
+	if act == strikes {
+		return
+	}
+	one.stopWalking(game.tick)
+	one.hero.stillUntil = game.tick + shotTicks
+	if act == casts {
+		one.hero.stillUntil = game.tick + castTicks
 	}
 }
 

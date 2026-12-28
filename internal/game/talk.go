@@ -211,7 +211,7 @@ func (game *Game) say(one *character, next talk, topic string, isAnswer bool) it
 			level = speaker.fighter.level
 		}
 		game.shows(speaker, casts)
-		speaker.creature.stay(game.tick + stillTicks - 1)
+		speaker.creature.stay(game.tick + castTicks - 1)
 		game.help(reply.Cast, level, speaker, one)
 	}
 	if next.beside != nil && game.canTalk(one, speaker) {

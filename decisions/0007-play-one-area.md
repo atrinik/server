@@ -476,7 +476,7 @@ player. Health and mana come back by themselves.
 
 - Whoever draws a bow, shoots, throws, uses a wand or rod, or casts stands still while doing it. Before, the legs slid along under
   somebody who stood to shoot. Blows do not stop anybody, nor do food, potions and scrolls that help whoever uses them.
-- That is while the bow is drawn, and for 0.3 seconds from the shot or spell on, which is one value in [`shots.go`](../internal/game/shots.go).
+- That is while the bow is drawn, and for 0.3 seconds from the shot or spell on, which are two values in [`shots.go`](../internal/game/shots.go).
   So a shot with a bow takes 0.7 seconds of standing. In the rest of the pause the player runs.
 - Steps meanwhile count like standing: they are used up, and neither refused nor kept. So whoever holds the key runs on by themselves. Those that had arrived when
   the standing began still count, because the browser made them before. A changed browser can use this to take up to five steps
