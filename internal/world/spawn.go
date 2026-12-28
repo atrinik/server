@@ -48,7 +48,7 @@ type Creature struct {
 	// StandsStill: it never leaves its place.
 	StandsStill bool
 	OpensDoors  bool
-	// Fighter is nil for one that nobody can attack.
+	// Fighter is nil for one that nobody can attack or harm in any way, such as a child.
 	Fighter *Fighter
 	// Talk is what it says to players, by its name in World.Stories, or empty.
 	// Option tells apart those with the same one.
@@ -119,12 +119,16 @@ func (surveyor *surveyor) creature(object *twpack.Object, own fields, zone level
 		return slices.Contains(list, any(behavior))
 	}
 	pattern := own.text("monster.movement_pattern")
+	pace, isYounger, err := own.pace()
+	if err != nil {
+		return Creature{}, err
+	}
 	made := Creature{
 		Weight: own.whole("spawn.weight", 1),
 		Level:  own.whole("level", 1),
 		// The world counts actions, and an action is a step of a tile. A calm
 		// creature acts at twice the number that it gives.
-		Speed:       2 * own.number("monster.base_actions_per_second"),
+		Speed:       2 * own.number("monster.base_actions_per_second") * pace,
 		StandsStill: own.flag("monster.stands_still") || own.number("monster.base_actions_per_second") <= 0,
 		// The other patterns lead along a way, which is not built yet.
 		Wanders: own.flag("monster.wanders") && (pattern == "" || pattern == "none") || pattern == "random",
@@ -155,6 +159,7 @@ func (surveyor *surveyor) creature(object *twpack.Object, own fields, zone level
 	if err != nil {
 		return Creature{}, err
 	}
+	hates = hates && !isYounger
 	if hates && !own.flag("monster.attacks_only_when_provoked") && !own.flag("monster.never_attacks") {
 		made.Notices = own.whole("monster.sight_range", 0)
 	}

@@ -51,7 +51,7 @@ func TestChoices(t *testing.T) {
 func TestWrongChoices(t *testing.T) {
 	t.Parallel()
 	const good = `{"options":[{"number":1,"values":[{"number":1},{"number":2}]},{"number":2,"free_colours":true,"values":[]}],
-		"peoples":[{"number":1,"offers":[{"option":1,"values":[0,1]},{"option":2,"values":[]}]},{"number":2,"offers":[]}],"looks":[{"look":"one","people":1},{"look":"two","people":2}]}`
+		"peoples":[{"number":1,"offers":[{"option":1,"values":[0,1]},{"option":2,"values":[]}]},{"number":2,"bodies":[{"body":1},{"body":2,"age_group":"adult"}],"offers":[]}],"looks":[{"look":"one","people":1},{"look":"two","people":2}]}`
 	try := func(text string) error {
 		var list lookChoices
 		if err := json.Unmarshal([]byte(text), &list); err != nil {
@@ -70,12 +70,15 @@ func TestWrongChoices(t *testing.T) {
 		"a value twice":             {`{"number":1},{"number":2}`, `{"number":1},{"number":1}`},
 		"value 0":                   {`{"number":1},{"number":2}`, `{"number":1},{"number":0}`},
 		"a value that is a colour":  {`{"number":1},{"number":2}`, `{"number":1},{"number":16777217}`},
-		"a people twice":            {`"number":2,"offers"`, `"number":1,"offers"`},
-		"people 0":                  {`"number":2,"offers"`, `"number":0,"offers"`},
+		"a people twice":            {`"number":2,"bodies"`, `"number":1,"bodies"`},
+		"people 0":                  {`"number":2,"bodies"`, `"number":0,"bodies"`},
 		"an offer of no option":     {`{"option":1,"values":[0,1]}`, `{"option":3,"values":[0,1]}`},
 		"an offer twice":            {`{"option":2,"values":[]}`, `{"option":1,"values":[1]}`},
 		"an offer of no value":      {`"values":[0,1]`, `"values":[0,3]`},
 		"a value offered twice":     {`"values":[0,1]`, `"values":[1,1]`},
+		"a child's body":            {`"number":1,"offers"`, `"number":1,"bodies":[{"age_group":"adult"},{"age_group":"child"}],"offers"`},
+		"a teen's body":             {`"number":1,"offers"`, `"number":1,"bodies":[{"age_group":"teen"}],"offers"`},
+		"a body of an unknown age":  {`"number":1,"offers"`, `"number":1,"bodies":[{"age_group":"baby"}],"offers"`},
 		"an offer of nothing":       {`"values":[0,1]`, `"values":[]`},
 		"a look without a people":   {`,{"look":"two","people":2}`, ``},
 		"a look of no people":       {`{"look":"two","people":2}`, `{"look":"two","people":4}`},

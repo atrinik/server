@@ -18,6 +18,8 @@ there is a list of what players can choose for their looks, and a barber, for `c
 there are a calendar, climates and areas, and a creature of the night, for `weather.twpack`.
 With `weather` after the five of `shots.twpack` the field in the east is in the mountains, with
 each kind of ground, a hut, fires, and an island beyond where the weather does nothing, for `winter.twpack`.
+With `younger` after the five of `shots.twpack` there are a child and a teen who are made just like a rat that
+bites, and a grown one, for `younger.twpack`.
 
 `tilewright` is the command of a tilewright-world release; 0.41.0 wrote the
 pack. Players start at tile 36,1651 of `overworld`, as rules.json says.
@@ -863,6 +865,11 @@ def main():
         PEOPLE.append(spawn(40, 1649, ("barber", {}), tries_per_second=5.0))
         PEOPLE[-1]["inventory"][0]["inventory"] = [talks("", "secret_barber")]
         PEOPLE[-1]["inventory"][0]["inventory"][0]["fields"]["event"]["trade"] = "secret_barber"
+    younger = "younger" in sys.argv[2:]
+    if younger:
+        for number, age in enumerate(("child", "teen", "adult")):
+            CREATURES[age] = merge(CREATURES["rat"], {"name": age, "image": f"{age}.111", "animation": age, "age_group": age, "attack": {"poison": 100}})
+            SPAWNS[0].append(spawn(40 + 3 * number, 1656, (age, {})))
     alive = "creatures" in sys.argv[2:]
     if alive:
         DEFINITIONS["spawn_point"] = {"layer": "sys", "kind": "spawn_point", "is_hidden_from_players": True, **FIXED}
@@ -944,6 +951,7 @@ def main():
                 "wander_distance_x": integer, "wander_distance_y": integer, "attacks_only_when_provoked": boolean,
                 "never_attacks": boolean, "stands_still": boolean, "behavior": {"type": "list", "items": text}}},
             "can_move_on": {"type": "list", "items": text},
+            **({"age_group": text} if younger else {}),
             "faction": {"type": "object", "fields": {"name": faction}},
             "spawn": {"type": "object", "fields": {
                 "tries_per_second": number, "chance_one_in": integer, "first_try_is_certain": boolean, "weight": integer,

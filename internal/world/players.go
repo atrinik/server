@@ -2,6 +2,7 @@ package world
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/atrinik/protocol/play"
@@ -71,30 +72,40 @@ func (surveyor *surveyor) findPlayers() error {
 		if own.text("kind") != "player" {
 			continue
 		}
-		look := Look{Image: own.text("image"), Animation: own.text("animation")}
-		if !own.flag("is_animated") {
-			look.Animation = ""
-		}
-		number, err := surveyor.look(look)
-		if err != nil {
+		if err := surveyor.addPlayer(id, own); err != nil {
 			return err
 		}
-		player := PlayerLook{ID: id, Race: own.text("race"), IsMale: own.flag("is_male"), IsFemale: own.flag("is_female"), Look: number,
-			Strength: int64(own.whole("strength", 1)), StartingItems: own.text("starting_items")}
-		whole := func(name string) int64 { return int64(min(max(own.number(name), -1000), 1000)) }
-		player.Fighter = fight.Player{
-			Attributes: fight.Attributes{Strength: whole("strength"), Dexterity: whole("dexterity"), Constitution: whole("constitution"),
-				Intelligence: whole("intelligence"), Power: whole("power")},
-			Health: max(whole("max_health"), 1), Mana: max(whole("max_mana"), 0), Hit: whole("hit_bonus"), Range: max(whole("hit_range"), 0),
-			Armor: whole("armor_class"), Race: player.Race,
-		}
-		if len(player.Race) > play.MaximumTextBytes {
-			return errors.New("the name of a race is longer than browsers can be told")
-		}
-		surveyor.world.players = append(surveyor.world.players, player)
 	}
 	if count := len(surveyor.world.players); count == 0 || count > play.MaximumLooks {
 		return errors.New("the world has no looks for players, or too many")
 	}
+	return nil
+}
+
+func (surveyor *surveyor) addPlayer(id string, own fields) error {
+	if _, isYounger, err := own.pace(); err != nil || isYounger {
+		return errors.Join(fmt.Errorf("nobody can play %q, who is no grown person", id), err)
+	}
+	look := Look{Image: own.text("image"), Animation: own.text("animation")}
+	if !own.flag("is_animated") {
+		look.Animation = ""
+	}
+	number, err := surveyor.look(look)
+	if err != nil {
+		return err
+	}
+	player := PlayerLook{ID: id, Race: own.text("race"), IsMale: own.flag("is_male"), IsFemale: own.flag("is_female"), Look: number,
+		Strength: int64(own.whole("strength", 1)), StartingItems: own.text("starting_items")}
+	whole := func(name string) int64 { return int64(min(max(own.number(name), -1000), 1000)) }
+	player.Fighter = fight.Player{
+		Attributes: fight.Attributes{Strength: whole("strength"), Dexterity: whole("dexterity"), Constitution: whole("constitution"),
+			Intelligence: whole("intelligence"), Power: whole("power")},
+		Health: max(whole("max_health"), 1), Mana: max(whole("max_mana"), 0), Hit: whole("hit_bonus"), Range: max(whole("hit_range"), 0),
+		Armor: whole("armor_class"), Race: player.Race,
+	}
+	if len(player.Race) > play.MaximumTextBytes {
+		return errors.New("the name of a race is longer than browsers can be told")
+	}
+	surveyor.world.players = append(surveyor.world.players, player)
 	return nil
 }
