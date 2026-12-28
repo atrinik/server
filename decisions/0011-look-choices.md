@@ -66,7 +66,9 @@ What is built has these numbers. **All else gets its number when it is released.
 | 2 | Skin | 7 | Shadows |
 | 3 | Hair colour | 8 | Beard |
 | 4 | Hair style | 9 | Beard colour |
-| 5 | Streaks | | |
+| 5 | Streaks | 10 | Ears |
+
+Of the ears there are so far 1 round medium, 2 round large, 3 round very large and 4 slightly pointed medium. They are never 0, and nobody is offered them yet.
 
 ## What a look is made of
 
@@ -112,7 +114,7 @@ The page gets the file with the figures. The converter puts it into the world as
 So the server still reads one file.
 
 **The page takes the bodies from this list**, such as `man` for `half_elf_male` if none was chosen. Today that is written in the page itself. So a people whose bodies are drawn later needs no change of the protocol or the server.
-What a name gives on a new body, clothes included, is written here as well, and not in `outfits.json`: its skins are for humans and half-elves, and pages of today read that file. A style is offered to a people only if each of its bodies has the picture. The check knows both. The server uses only the numbers of this list and whether free colours are allowed, and ignores all other fields.
+What a body has of its own, such as ears, hair and beard, is written here as well. The clothes that a name gives on a new body are in `outfits.json`, under `bodies`, where pages from before do not look. A style is offered to a people only if each of its bodies has the picture. The check knows both. The server uses only the numbers of this list and whether free colours are allowed, and ignores all other fields but one: a body with the `age_group` of a child or a teen stops the world from loading.
 
 **Numbers are never lost or used again.** `figures/choices_kept.json` holds each people, option and value that was once released, with its name and kind, after the pattern of `dyes_kept.json`.
 `tools/validate.py` stops if one is gone or means something else, and a command adds new ones. A tone may be corrected; it then changes for everybody who has it. What is offered and its order may change freely.
