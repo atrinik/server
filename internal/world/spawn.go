@@ -183,8 +183,22 @@ func (surveyor *surveyor) creature(object *twpack.Object, own fields, zone level
 	if !own.flag("is_animated") {
 		look.Animation = ""
 	}
-	made.Look, err = surveyor.look(look)
+	if made.Look, err = surveyor.look(look); err != nil || made.Fighter == nil {
+		return made, err
+	}
+	made.Fighter.Corpse, err = surveyor.corpseOf(made.Fighter.Corpse, look.Animation)
 	return made, err
+}
+
+// corpseOf lets a corpse name the animation of its creature, for pages that
+// show the creature itself lie there. The others show the picture, so one
+// without any stays as it is.
+func (surveyor *surveyor) corpseOf(corpse uint16, animation string) (uint16, error) {
+	look := surveyor.world.looks[corpse]
+	if look.Animation = animation; animation == "" || look.Image == "" || look.isTooLong() {
+		return corpse, nil
+	}
+	return surveyor.look(look)
 }
 
 var hoursForm = regexp.MustCompile(`^\s*(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})\s*$`)
@@ -205,11 +219,15 @@ func readHours(text string) (weather.Hours, error) {
 	return weather.Hours{From: numbers[0]*60 + numbers[1], To: numbers[2]*60 + numbers[3]}, nil
 }
 
+func (look *Look) isTooLong() bool {
+	return max(len(look.Name), len(look.Image), len(look.Animation)) > play.MaximumTextBytes || len(look.Name)+len(look.Image)+len(look.Animation) > MostLookBytes
+}
+
 func (surveyor *surveyor) look(look Look) (uint16, error) {
 	if number, known := surveyor.lookIndex[look]; known {
 		return number, nil
 	}
-	if max(len(look.Name), len(look.Image), len(look.Animation)) > play.MaximumTextBytes || len(look.Name)+len(look.Image)+len(look.Animation) > MostLookBytes {
+	if look.isTooLong() {
 		return 0, errors.New("the name or picture of a creature, player or chest is longer than browsers can be told")
 	}
 	number := len(surveyor.world.looks)

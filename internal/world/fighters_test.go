@@ -50,6 +50,12 @@ func TestFighters(t *testing.T) {
 	if rat.Fighter.Creature != want || rat.Fighter.Loot != "rat" || world.Look(rat.Fighter.Corpse).Name != "dead rat" || rat.Level != 1 || rat.MostLevel != 1 {
 		t.Errorf("%+v", rat.Fighter)
 	}
+	// Its corpse has the picture of a corpse and the animation of the creature.
+	for corpse, want := range map[uint16]Look{rat.Fighter.Corpse: {"dead rat", "corpse_rat.111", "rat"}, wasp.Fighter.Corpse: {"corpse", "corpse.111", "wasp"}} {
+		if look := world.Look(corpse); look != want {
+			t.Errorf("%+v", look)
+		}
+	}
 	// What stays with its owner is not among it.
 	if has := rat.Fighter.Carries; len(has) != 2 || has[0].Item.Definition() != "sword" || has[0].OneIn != 1 || has[1].Item.Definition() != "ring" || has[1].OneIn != 4 {
 		t.Errorf("%+v", has)

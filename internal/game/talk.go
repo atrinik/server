@@ -350,6 +350,7 @@ func (game *Game) takeFind(one *character, pile *pile, find find) items.Refusal 
 	if !isTaken {
 		return items.TooManyItems
 	}
+	pile.isTouched = true
 	pile.findings = slices.DeleteFunc(pile.findings, func(before finding) bool { return game.tick >= before.again })
 	if book.NeedsMany(find.Find) {
 		pile.findings = append(pile.findings, finding{one.id, find.key, game.tick + renewTicks})

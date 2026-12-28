@@ -319,7 +319,9 @@ func (game *Game) do(character *character, request *Request, answer *Answer) ite
 			if open == nil {
 				return items.Gone
 			}
-			return game.take(character, open.pile, itemOf(open.stacks, request.Item), request.Count)
+			refusal := game.take(character, open.pile, itemOf(open.stacks, request.Item), request.Count)
+			game.clearLooted(open.pile)
+			return refusal
 		}
 		thing := character.view.thing(request.Thing)
 		if thing == nil || thing.pile.chest != nil || thing.pile.find(thing.key) < 0 {
@@ -333,7 +335,9 @@ func (game *Game) do(character *character, request *Request, answer *Answer) ite
 		if open == nil || open.thing != request.Thing {
 			return items.Gone
 		}
-		return game.takeAll(character, open.pile)
+		refusal := game.takeAll(character, open.pile)
+		game.clearLooted(open.pile)
+		return refusal
 	case Drop, Put:
 		return game.putDown(character, request, key)
 	case DropCash:
