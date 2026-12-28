@@ -104,3 +104,22 @@ func TestNoDefinitionMakesAChildAGrownPerson(t *testing.T) {
 		}
 	}
 }
+
+func TestSittingPeople(t *testing.T) {
+	t.Parallel()
+	try := func(own fields) (Creature, error) {
+		surveyor := &surveyor{world: &World{looks: make([]Look, 1)}, lookIndex: make(map[Look]uint16)}
+		return surveyor.creature(&twpack.Object{}, own, levelZone{})
+	}
+	for way, faces := range map[string]uint8{"": 128, "none": 128, "south": 128, "north": 0, "west": 192, "northeast": 32} {
+		if one, err := try(fields{"monster.sits": true, "direction": way}); err != nil || !one.Sits || one.Faces != faces {
+			t.Errorf("%q: %+v %v", way, one, err)
+		}
+	}
+	if _, err := try(fields{"monster.sits": true, "direction": "up"}); err == nil {
+		t.Error("somebody faces upwards")
+	}
+	if one, err := try(fields{"direction": "west"}); err != nil || one.Sits || one.Faces != 0 {
+		t.Errorf("%+v %v", one, err)
+	}
+}

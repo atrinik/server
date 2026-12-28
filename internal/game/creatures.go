@@ -229,6 +229,7 @@ func (game *Game) appear(den *den) bool {
 	den.isCertain = false
 	den.who = &character{plane: den.spawn.At.Plane, level: den.spawn.At.Level, at: den.at, facing: facingSouth, look: kind.Look,
 		idle: 2 * stoppedTicks, creature: &creature{den: den, kind: kind}}
+	den.who.takeSeat(game.tick, 0)
 	game.setGaits(den.who.creature)
 	game.arm(den.who)
 	return true
@@ -345,6 +346,7 @@ func (game *Game) live() {
 			den.who.calmDown()
 			den.who.recover()
 			den.who.at, den.who.apart = den.at, 0
+			den.who.takeSeat(game.tick, 0)
 		}
 		return true
 	})
@@ -386,10 +388,16 @@ func (game *Game) act(one *character) {
 		}
 	}
 	if creature.mood == hunting {
+		one.standUp()
 		game.hunt(one)
 	}
 	switch creature.mood {
 	case calm:
+		if creature.kind.Sits {
+			one.stand()
+			one.takeSeat(game.tick, sitDownTicks)
+			return
+		}
 		game.wander(one)
 	case returning:
 		game.goBack(one)
