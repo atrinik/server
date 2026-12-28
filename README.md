@@ -308,8 +308,9 @@ design](decisions/0007-play-one-area.md#fighting) says why they are so.
   they did.
 - **A corpse** has what the creature carried. For a minute only those who had a part in it may open it, then
   everybody, and after 5 minutes it is gone. Before somebody opens it, nothing tells what is in it. Once the last
-  thing is taken, and nobody who fought still needs something from it for a quest, it is gone at once. It names the
-  creature's animation beside its own picture, so that a page can show the creature itself lie there.
+  thing is taken, it is gone at once. Where it has things for a quest, it waits for those who fought and still need
+  them, or are away. It names the creature's animation beside its own picture, so that a page can show the creature
+  itself lie there.
 - **Whoever dies** wakes up at the safe place and has a fifth less health and damage for 5 minutes of playing. They
   lose neither items nor experience.
 - **Leaving** takes 30 seconds for whoever was in a fight in the last 10. If the connection breaks, the character stays as

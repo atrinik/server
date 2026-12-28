@@ -418,8 +418,9 @@ player. Health and mana come back by themselves.
 
 - What a creature carries is decided when it appears. What an event needs is left out.
   A creature without a picture for its corpse drops its things on the ground.
-- A corpse from which everything was taken stays while somebody who had a share still needs something from it,
-  or is away. One that never had anything stays its 5 minutes.
+- A corpse from which everything was taken stays while somebody who had a share still needs something from it
+  for a quest. If it has such things, it also waits for those who are away. What counts is what they need when the
+  last thing is taken, not what they may need later. One from which nothing was taken stays its 5 minutes.
 - A corpse has the picture of its race, and names the animation of its creature. A page that has pictures of
   how the creature falls shows it lying there.
 - Nothing can be put into such a corpse. Each player is told only whether they themselves may open

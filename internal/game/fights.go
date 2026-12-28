@@ -530,7 +530,7 @@ func (game *Game) removeCorpse(index int) {
 }
 
 // clearLooted lets the corpse of a creature vanish once somebody has taken the
-// last of it. One that never had anything stays for its time, so that nobody
+// last of it. One from which nothing was taken stays for its time, so that nobody
 // sees a creature vanish as it dies.
 func (game *Game) clearLooted(pile *pile) {
 	if pile.vanishesAt == 0 || pile.isRemoved || !pile.isTouched || len(pile.stacks) > 0 || pile.trap != "" || game.awaitsFinder(pile) {

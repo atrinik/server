@@ -13,6 +13,7 @@ import (
 	"github.com/atrinik/server/internal/fight"
 	"github.com/atrinik/server/internal/items"
 	"github.com/atrinik/server/internal/session"
+	"github.com/atrinik/server/internal/story"
 	"github.com/atrinik/server/internal/world"
 	"github.com/seraphinastudios/tilewright-world/go/walk"
 )
@@ -624,8 +625,17 @@ func TestALootedCorpse(t *testing.T) {
 	if game.piles.opened != 2 {
 		t.Fatal(game.piles.opened, "are open for all")
 	}
+	// Something in the third is for whoever has none yet. Both have one then, but
+	// somebody else is away.
+	game.addFind(corpses[2], &story.Find{Items: []story.Given{{Item: catalog.Item("apple", nil), Count: 1}}})
+	corpses[2].finders = append(slices.Clone(corpses[2].finders), 99)
 	two.must(Request{Act: Open, Thing: number(two, corpses[2])})
-	two.must(Request{Act: Take, Item: carriedOne(two.contents, "apple").ID})
+	two.must(Request{Act: TakeAll, Thing: two.open})
+	if one.hear(); corpses[2].isRemoved || len(corpses[2].stacks) != 0 || !game.awaitsFinder(corpses[2]) {
+		t.Fatal("it does not wait for somebody who is away")
+	}
+	corpses[2].finders = corpses[2].finders[:2]
+	two.ask(Request{Act: TakeAll, Thing: two.open})
 	if one.hear(); !corpses[2].isRemoved || number(one, corpses[2]) != 0 || game.piles.opened != 1 || len(game.piles.corpses) != 1 {
 		t.Error("the last one is still there,", game.piles.opened, "are open for all")
 	}

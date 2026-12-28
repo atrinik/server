@@ -367,7 +367,7 @@ func TestAQuest(t *testing.T) {
 	one.until("the rat is dead", 2000, func() bool { two.hear(); return one.hasCorpse() })
 	two.hear()
 	pile := one.game.piles.corpses[0]
-	pile.finders = append(slices.Clone(pile.finders), 99) // somebody who has left
+	pile.stacks = nil // Only what the two need is in it.
 	for index, hero := range both {
 		corpse := hero.corpse()
 		hero.moveBy(place{"overworld", 0, float64(corpse.Position.X) / unit, float64(corpse.Position.Y) / unit})
@@ -380,16 +380,9 @@ func TestAQuest(t *testing.T) {
 		if carriedOne(hero.contents, "Her Staff").ID != 0 || carriedOne(hero.carried, "Her Staff").Count != 1 {
 			t.Fatal(list(hero.contents), "and", list(hero.carried))
 		}
-		// Whatever else is in it is for the first. It waits for the second, and
-		// for whoever is away.
-		hero.ask(Request{Act: TakeAll, Thing: hero.open})
-		if len(pile.stacks) != 0 || pile.isRemoved {
-			t.Fatal("does not wait for", 2-index, "of them")
+		if pile.isRemoved != (index == 1) {
+			t.Fatal("after", index+1, "of the two it is gone:", pile.isRemoved)
 		}
-	}
-	pile.finders = pile.finders[:2]
-	if two.ask(Request{Act: TakeAll, Thing: two.open}); !pile.isRemoved {
-		t.Fatal("waits for nobody")
 	}
 	restart()
 	for _, hero := range both {
