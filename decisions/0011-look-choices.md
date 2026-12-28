@@ -260,7 +260,7 @@ Townspeople and creatures have no figure, and this design does not give them one
 | Dwarves and thelra | Their new bodies, with all that can be worn |
 | "Do not show my hat" | A decision of its own. It would be a setting of the player and not a choice in this list |
 
-The first five rows are each a change of the content, and of the page if it has to draw something new. **An option that waits gets no number yet.** The ears have theirs, because the dwarf man was released with his; only the offer still waits.
+The first five rows are each a change of the content, and of the page if it has to draw something new. **An option that waits gets no number yet.** The ears of dwarves have theirs, because the dwarf man was released with his; for them only the offer still waits. The ears of the other peoples need pictures and numbers of their own.
 
 **A text is owed.** The story of the thelra does not mention horns, tails, fur or unusual skin. Before they can be chosen, it needs a new part. The owner sees it first. Nothing about it is written here.
 
