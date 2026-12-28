@@ -548,19 +548,22 @@ func (surveyor *surveyor) definition(id string) (*definition, error) {
 	if err := json.Unmarshal([]byte(row.Document), &document); err != nil {
 		return nil, err
 	}
-	all := fields{}
+	all, inherited := fields{}, fields(nil)
 	// The pack has been verified, so this ends.
 	if base, _ := document.Fields[surveyor.rules.Inherits].(string); base != "" {
-		inherited, err := surveyor.definition(base)
+		found, err := surveyor.definition(base)
 		if err != nil {
 			return nil, err
 		}
-		all = inherited.fields.clone()
+		inherited, all = found.fields, found.fields.clone()
 	}
 	own := fields{}
 	for name, value := range document.Fields {
 		all.set(name, value)
 		own.set(name, value)
+	}
+	if err := all.staysYounger(inherited); err != nil {
+		return nil, fmt.Errorf("the definition %q: %w", id, err)
 	}
 	made := surveyor.define(all, own)
 	surveyor.definitions[id] = made
@@ -584,6 +587,9 @@ func (surveyor *surveyor) judgeObject(object *twpack.Object) (*definition, error
 	all := base.fields.clone()
 	for name, value := range own {
 		all[name] = value
+	}
+	if err := all.staysYounger(base.fields); err != nil {
+		return nil, fmt.Errorf("a thing made from %q: %w", id, err)
 	}
 	return surveyor.define(all, own), nil
 }
@@ -688,7 +694,8 @@ func (own fields) clone() fields {
 }
 
 func (own fields) set(path string, value any) {
-	if group, ok := value.(map[string]any); ok {
+	// An age group is a word. Taken apart, a mistake in it would be the same as none.
+	if group, ok := value.(map[string]any); ok && path != ageGroup {
 		for name, inner := range group {
 			own.set(path+"."+name, inner)
 		}

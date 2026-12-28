@@ -24,6 +24,9 @@ type lookChoices struct {
 	} `json:"options"`
 	Peoples []struct {
 		Number uint32 `json:"number"`
+		Bodies []struct {
+			AgeGroup any `json:"age_group"`
+		} `json:"bodies"`
 		Offers []struct {
 			Option uint32   `json:"option"`
 			Values []uint32 `json:"values"`
@@ -96,6 +99,14 @@ func (world *World) useChoices(list *lookChoices) error {
 	for _, one := range list.Peoples {
 		if world.peoples[one.Number] != nil || !isEntry(one.Number) {
 			return fmt.Errorf("the people %d is there twice, or cannot have this number", one.Number)
+		}
+		for _, body := range one.Bodies {
+			if body.AgeGroup == nil {
+				continue
+			}
+			if _, isYounger, err := paceOf(body.AgeGroup); err != nil || isYounger {
+				return errors.Join(fmt.Errorf("the people %d has a body that is no grown person's", one.Number), err)
+			}
 		}
 		people := &looks.People{Number: one.Number}
 		for _, offer := range one.Offers {
