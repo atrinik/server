@@ -382,10 +382,11 @@ func (game *Game) do(character *character, request *Request, answer *Answer) ite
 		if game.isTooWet(character, key) {
 			return items.TooWet
 		}
-		if stack := carried.Find(key); stack != nil && stack.Pierced() != "" && !character.isPierced(stack.Pierced()) {
+		after, refusal = carried.Wear(keys, key, request.Slot, character.fighter.level)
+		// This comes last, so that nobody pays for a hole that does not help.
+		if stack := carried.Find(key); refusal == items.None && stack.Pierced() != "" && !character.isPierced(stack.Pierced()) {
 			return items.NotPierced
 		}
-		after, refusal = carried.Wear(keys, key, request.Slot, character.fighter.level)
 	case TakeOff:
 		after, refusal = carried.TakeOff(key)
 	case UseBag:

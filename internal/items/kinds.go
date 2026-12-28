@@ -64,7 +64,7 @@ func NewCatalog(definitions map[string]Definition, lists map[string]*List, mater
 				return nil, fmt.Errorf("%s is for a fight, and %s cannot be", id, kind.kind)
 			}
 		}
-		if places[kind.slot].warmsNobody && definitions[id].All["warmth"] != nil {
+		if places[kind.slot].warmsNobody && definitions[id].All.number("warmth") != 0 {
 			return nil, fmt.Errorf("%s keeps warm, and %s cannot", id, kind.kind)
 		}
 		if kind.calls != "" && (kind.kind != "scroll" || kind.spell != nil || weather.Calls[kind.calls] == 0) {

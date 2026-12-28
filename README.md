@@ -284,7 +284,7 @@ them. [The design](decisions/0007-play-one-area.md#what-others-see) says why, an
   for underclothes, and it keeps nobody warm either. The kinds in the world are `hair_ornament`, `hat_ornament`, `earrings`, `brow_piercing`, `nose_piercing`, `lip_piercing`,
   `belly_piercing`, `wrist_jewellery` and `ankle_jewellery`. Others do not see what is at brow, nose, lip and belly. [`items.go`](internal/items/items.go) has a table of all places.
 - **Ears, brow, nose, lip and belly have to be [pierced](#trade-and-services)** before anything can be worn there.
-- **A figure** has at most 20 parts, because older pages end the connection if there are more. It has the slot, the picture, the colours and the kind of magic of each worn item. Its name, quality, condition, curse and the strength
+- **A figure** has at most 20 parts, because older pages end the connection if there are more. It has the slot, the picture, the colours and the kind of magic of each worn item that others can see. Its name, quality, condition, curse and the strength
   of its magic never show. The magic shows on items that are not identified, too.
 - **Conditions** are weakness after death and poison so far, also those of creatures.
 - **The world** has all of it in one definition of the type `item_looks`. In a world without it the feature is not offered.

@@ -51,10 +51,12 @@ func TestPiercings(t *testing.T) {
 		}
 	}
 	for name, want := range map[string]items.Refusal{"hair flower": items.None, "feather": items.None, "ear drops": items.NotPierced, "nose ring": items.NotPierced} {
-		for _, slot := range []items.Slot{items.NoSlot, items.Ears, items.Nose} {
-			if refusal := one.wear(name, slot); slot == items.NoSlot && refusal != want || want != items.None && refusal != want {
-				t.Error(name, slot, refusal)
-			}
+		if refusal := one.wear(name, items.NoSlot); refusal != want {
+			t.Error(name, refusal)
+		}
+		// A hole would not help there.
+		if refusal := one.wear(name, items.Neck); refusal != items.CannotWear {
+			t.Error(name, "at the neck:", refusal)
 		}
 	}
 	// One place for its price, once.

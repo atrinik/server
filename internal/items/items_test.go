@@ -87,7 +87,7 @@ func testCatalog(t testing.TB) *Catalog {
 		"one":   {PicksOne: true, Entries: []Entry{{Item: "stone", Weight: &one}, {Item: "apple", Weight: &one, MinimumLevel: 10}, {IsNothing: true, Weight: &one}}},
 		"wash":  {Entries: []Entry{{Item: "shirt", BonusUpTo: 5, ArtifactChance: percent(95)}, {Item: "stockings", Bonus: 3, ArtifactChance: percent(95), Quality: percent(50)}}},
 		"loop":  {Entries: []Entry{{List: "loop"}, {Item: "stone"}}},
-		"start": {Entries: []Entry{{Item: "helmet"}, {Item: "crown"}, {Item: "sword", ArtifactChance: percent(0)}, {Item: "goldcoin"}, {Item: "lamp"}}},
+		"start": {Entries: []Entry{{Item: "helmet"}, {Item: "crown"}, {Item: "sword", ArtifactChance: percent(0)}, {Item: "goldcoin"}, {Item: "lamp"}, {Item: "nose ring"}}},
 	}, map[string]int64{"steel": 90})
 	if err != nil {
 		t.Fatal(err)
@@ -559,7 +559,7 @@ func TestStarting(t *testing.T) {
 	if bearer.Money != 10_000 {
 		t.Fatal(bearer.Money)
 	}
-	bearer.expect("head:helmet*1 crown*1 weapon:sword*1 lamp*1")
+	bearer.expect("head:helmet*1 crown*1 weapon:sword*1 lamp*1 nose ring*1")
 	if !bearer.Stacks[2].View().IsIdentified {
 		t.Fatal("nobody knows what they brought from home")
 	}

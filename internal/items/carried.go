@@ -564,7 +564,7 @@ func (carried *Carried) HasKey(lock string) bool {
 }
 
 // Starting is what a new character has: what its list gives, and all that can
-// be worn of it is worn.
+// be worn of it is worn. Nobody is pierced yet.
 func Starting(carried *Carried, keys *NewKeys, found []Found) *Carried {
 	for _, one := range found {
 		if one.Item.IsMoney() {
@@ -573,7 +573,7 @@ func Starting(carried *Carried, keys *NewKeys, found []Found) *Carried {
 		}
 		item := one.Item.Identified()
 		carried = carried.Give(keys, item, one.Count)
-		if after, refusal := carried.Wear(keys, carried.Stacks[len(carried.Stacks)-1].Key, NoSlot, 1); refusal == None && item.slot != Light {
+		if after, refusal := carried.Wear(keys, carried.Stacks[len(carried.Stacks)-1].Key, NoSlot, 1); refusal == None && item.slot != Light && item.Pierced() == "" {
 			carried = after
 		}
 	}
