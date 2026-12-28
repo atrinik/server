@@ -459,7 +459,7 @@ func measure(ctx context.Context, settings settings, stdout, stderr io.Writer) (
 		fmt.Fprintf(stdout, "trades: %d requests to buy or sell, %d messages about a trade window\n", trades(), windows())
 	}
 	if settings.shots {
-		fmt.Fprintf(stdout, "shots: %d with bows, %d spells\n", shots(), casts())
+		fmt.Fprintf(stdout, "shots: %d presses with bows, %d for spells, also those that came too early\n", shots(), casts())
 	}
 	if settings.items || settings.talks || settings.shots || settings.dress || settings.dyes || settings.rests {
 		fmt.Fprintf(stdout, "requests: %d done, %d refused\n", done(), refused())

@@ -478,6 +478,22 @@ func TestAShotThatComesTooEarly(t *testing.T) {
 	}
 }
 
+// What else is wrong counts more than that it is too early.
+func TestTooEarlyForAnotherReason(t *testing.T) {
+	t.Parallel()
+	hero := shooter(t, newRange(t, spawnAt(beside(30, 0), prey(t))), 1, arena, caster("secret_magic_dart"))
+	hero.tick()
+	dart := Request{Act: Cast, Spell: hero.spell("magic dart")}
+	hero.me().fighter.ready = hero.game.tick + 10
+	if refusal := hero.ask(dart); refusal != items.NoTarget {
+		t.Error("nobody to hit:", refusal)
+	}
+	hero.me().hero.mana, dart.HasDirection = 0, true
+	if refusal := hero.ask(dart); refusal != items.TooLittleMana {
+		t.Error("no mana:", refusal)
+	}
+}
+
 // A bow that is drawn in the pause does not make room for anything else before
 // that is over.
 func TestASpellWhileDrawingInThePause(t *testing.T) {

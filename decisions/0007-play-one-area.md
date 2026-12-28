@@ -491,8 +491,8 @@ player. Health and mana come back by themselves.
 
 - Wands and rods are worn at the bow's place and used by shooting. They need no mana. A wand loses a charge each time and does
   nothing without one. The charges of a rod come back before it can be used again, so they are not counted.
-- A scroll or potion that heals or cures works at once on whoever uses it. A scroll whose spell flies goes to the target, and takes its
-  turn like a shot.
+- A scroll or potion that heals or cures works at once on whoever uses it. A scroll whose spell flies goes to the target, and is refused
+  before the last action is over.
 - Once identified, a scroll or potion with a spell that does not work here is not shown as usable. Before that, trying says so, and it is kept.
 
 *Quick slots*
