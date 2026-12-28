@@ -281,6 +281,7 @@ var refusals = [items.RefusalCount]struct {
 	items.SameDye:        {playv1alpha1.Refused_REASON_SAME_DYE, "same-dye"},
 	items.LookNotOffered: {playv1alpha1.Refused_REASON_LOOK_NOT_OFFERED, "look-not-offered"},
 	items.SameLook:       {playv1alpha1.Refused_REASON_SAME_LOOK, "same-look"},
+	items.NotPierced:     {playv1alpha1.Refused_REASON_NOT_PIERCED, "not-pierced"},
 }
 
 // sendAnswer answers a request about items.

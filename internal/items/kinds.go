@@ -20,13 +20,6 @@ const MostNameBytes = 128
 // together at most, so that there is room for its own.
 const mostPictureBytes = 100
 
-// slots says where the kinds of the world are worn.
-var slots = map[string]Slot{
-	"weapon": Weapon, "bow": Ranged, "wand": Ranged, "rod": Ranged, "ammunition": Ammunition, "shield": Shield, "helmet": Head, "armor": Body,
-	"cloak": Cloak, "bracers": Bracers, "gloves": Hands, "girdle": Belt, "pants": Legs, "boots": Feet, "amulet": Neck, "ring": RightRing,
-	"trinket": Talisman, "skill_item": Tool, "lamp": Light, "underclothes": Underclothes, "socks": Socks,
-}
-
 // NewCatalog checks the definitions of items and all that belongs to them, spells
 // included. The
 // caller must not change anything in them later.
@@ -65,11 +58,14 @@ func NewCatalog(definitions map[string]Definition, lists map[string]*List, mater
 		if max(len(strings.TrimSpace(kind.name+" "+kind.title)), len(strings.TrimSpace(kind.plural+" "+kind.title)), len(kind.image), len(kind.animation), len(kind.identifiedImage)) > MostNameBytes {
 			return nil, errors.New("the name or picture of an item is longer than browsers can be told")
 		}
-		if kind.isUnderneath() {
+		if kind.isForLooks() {
 			var gives fight.Gear
 			if kind.addTo(&gives, false); gives != (fight.Gear{}) {
 				return nil, fmt.Errorf("%s is for a fight, and %s cannot be", id, kind.kind)
 			}
+		}
+		if places[kind.slot].warmsNobody && definitions[id].All["warmth"] != nil {
+			return nil, fmt.Errorf("%s keeps warm, and %s cannot", id, kind.kind)
 		}
 		if kind.calls != "" && (kind.kind != "scroll" || kind.spell != nil || weather.Calls[kind.calls] == 0) {
 			return nil, fmt.Errorf("%s does not call the weather as only a scroll can: %q", id, kind.calls)
@@ -100,10 +96,9 @@ func NewCatalog(definitions map[string]Definition, lists map[string]*List, mater
 	return catalog, catalog.checkLists()
 }
 
-// isUnderneath says whether something is worn under all other clothes. That may keep
-// warm and look good, but does nothing in a fight, whatever a single one has in the
-// world or in what was saved.
-func (kind *Kind) isUnderneath() bool { return kind.slot == Underclothes || kind.slot == Socks }
+// isForLooks says whether something is worn only because it looks good, or under all
+// other clothes.
+func (kind *Kind) isForLooks() bool { return places[kind.slot].isForLooks }
 
 func (catalog *Catalog) newKind(all Fields) *Kind {
 	kind := &Kind{
@@ -146,7 +141,7 @@ func (catalog *Catalog) newKind(all Fields) *Kind {
 	if kind.condition = all.whole(fieldCondition, 0, 100); kind.condition == 0 {
 		kind.condition = kind.quality
 	}
-	kind.slot = slots[kind.kind]
+	kind.slot = slotOf[kind.kind]
 	isThrown := all.flag("weapon.is_thrown")
 	if isThrown && (kind.kind == "weapon" || kind.kind == "ammunition") {
 		kind.slot = Ranged
@@ -161,8 +156,11 @@ func (catalog *Catalog) newKind(all Fields) *Kind {
 		}
 	}
 	kind.twoHanded = all.flag("weapon.is_two_handed")
-	if kind.isUnderneath() {
+	if kind.isForLooks() {
 		kind.strength = 0
+	}
+	if places[kind.slot].warmsNobody {
+		kind.warmth = 0
 	}
 	switch kind.kind {
 	case "food", "flesh":

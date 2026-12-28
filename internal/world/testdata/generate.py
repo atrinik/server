@@ -20,6 +20,8 @@ With `weather` after the five of `shots.twpack` the field in the east is in the 
 each kind of ground, a hut, fires, and an island beyond where the weather does nothing, for `winter.twpack`.
 With `younger` after the five of `shots.twpack` there are a child and a teen who are made just like a rat that
 bites, and a grown one, for `younger.twpack`.
+With `jewels` after the six of `looks.twpack` there is jewellery, and somebody who sells it and
+pierces, for `jewels.twpack`.
 
 `tilewright` is the command of a tilewright-world release; 0.41.0 wrote the
 pack. Players start at tile 36,1651 of `overworld`, as rules.json says.
@@ -619,6 +621,17 @@ DYER = {"secret_dyer": {"offers": [
     service("wash", "wash", 0, items="one"), service("look", "identify", 7, items="one"),
 ]}}
 
+# Jewellery that only looks good.
+JEWEL = {"group": "jewellery", "is_identified": True, "weight_kg": 0.01, "price": 4}
+JEWELS = {
+    "hair_flower": JEWEL | {"kind": "hair_ornament", "name": "hair flower", "image": "hair_flower.111"},
+    "feather": JEWEL | {"kind": "hat_ornament", "name": "feather", "image": "feather.111"},
+    "ear_drops": JEWEL | {"kind": "earrings", "name": "ear drops", "image": "ear_drops.111"},
+    "nose_ring": JEWEL | {"kind": "nose_piercing", "name": "nose ring", "image": "nose_ring.111"},
+}
+JEWEL_LOOKS = {"hair_flower": [("flower", ["dark_red"])], "feather": [("feather", ["black"])], "ear_drops": [("ear_drops", ["brass", "steel"])],
+               "nose_ring": [("nose_ring", ["brass"])]}
+
 # What players can choose for their looks. The option 90 is one that no server knows.
 LOOK_CHOICES = {
     "options": [
@@ -852,6 +865,20 @@ def main():
         PEOPLE[-1]["inventory"][0]["inventory"] = [talks("", "secret_dyer")]
         PEOPLE[-1]["inventory"][0]["inventory"][0]["fields"]["event"]["trade"] = "secret_dyer"
         HERBS["inventory"] += [{"proto": "black_pot", "fields": {}}, {"proto": "cape", "fields": {}}]
+    adorning = "jewels" in sys.argv[2:]
+    if adorning:
+        TALKS.update({name: ITEM | {"is_invisible": False} | values for name, values in JEWELS.items()})
+        ITEM_LOOKS["pictures"] += [{"picture": picture, "parts": [{"name": name, "colours": colours} for name, colours in parts]} for picture, parts in JEWEL_LOOKS.items()]
+        TALKS["jeweller"] = CREATURE | PERSON | {"name": "jeweller", "image": "jeweller.111", "is_animated": False}
+        TRADES["secret_jeweller"] = {"offers": [service("pierce_ears", "pierce", 10, place="ears"), service("pierce_nose", "pierce", 20, place="nose")]
+                                     + [{"id": f"secret_{name}", "item": name, "price": 4} for name in JEWELS]}
+        DIALOGUES["secret_jeweller"] = {"openings": [{"talk": "all"}], "topics": [
+            topic("all", "hello", {"do": "open_trade"}, {"say": "Shiny!"}),
+            topic("all", "same", {"say": "That is pierced already."}, said_when="not_needed")]}
+        PEOPLE.append(spawn(40, 1649, ("jeweller", {}), tries_per_second=5.0))
+        PEOPLE[-1]["inventory"][0]["inventory"] = [talks("", "secret_jeweller")]
+        PEOPLE[-1]["inventory"][0]["inventory"][0]["fields"]["event"]["trade"] = "secret_jeweller"
+        HERBS["inventory"] += [{"proto": name, "fields": {}} for name in ("hair_flower", "ear_drops", "nose_ring")] + [{"proto": "coppercoin", "fields": {"count": 30}}]
     choosing = "choices" in sys.argv[2:]
     if choosing:
         TALKS["barber"] = CREATURE | PERSON | {"name": "barber", "image": "barber.111", "is_animated": False}

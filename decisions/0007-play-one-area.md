@@ -160,7 +160,7 @@ another, because a pair that does not stack would show that they differ.
 | --- | --- |
 | Weapons | Weapons, bows, ammunition, things to throw |
 | Clothing | Armour, shields, helmets, gloves, boots, cloaks, bracers, girdles, trousers, underclothes, socks |
-| Jewellery | Rings, amulets, talismans |
+| Jewellery | Rings, amulets, talismans. Since December 2026 also what only looks good, such as earrings and hair ornaments |
 | Magic | Wands, rods, scrolls, spell books, mana crystals |
 | Potions | Potions |
 | Food | Food, drink |
@@ -623,8 +623,9 @@ fit together. An item made at random gets the line of its picture.
 - **Of two parts at one place** the browser draws the first. So the server sends a cloak before armour and leg armour before
   boots, as the content's `docs/FIGURES.md` says. Socks and then underclothes come last. They were added later (December 2026), and the browser draws them
   under everything else. The server sends them also when something covers them, because it does not know what covers what.
+- **Jewellery that only looks good** came later still. It is told before socks, but not what is at brow, nose, lip and belly, because nobody could see it.
 - **Of several talismans** that are worn at once one part is told, in a fixed order: flames, frost, sparks, gleam, no magic. An item gives at most two parts, which the content checks. Whatever
-  still goes beyond 20 parts is left out. It never ends a connection.
+  still goes beyond 20 parts is left out. It never ends a connection. The protocol has room for 32 by now, but pages from before end the connection if there are more than 20.
 - **What a browser does not know** it leaves out, and draws plain clothes there, as where nothing is
   worn. They follow from the character's name, by a rule in the content. So do skin and hair, until the player has
   chosen them. [ADR 0011](0011-look-choices.md) says how, and uses the numbers that the protocol sets aside in the figure.

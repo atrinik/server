@@ -75,6 +75,8 @@ type Service struct {
 	Items string `json:"items"`
 	// FeedsUpTo is in points of food.
 	FeedsUpTo int64 `json:"feeds_up_to"`
+	// Place is what is pierced, by the name of its slot.
+	Place string `json:"place"`
 }
 
 // The kinds of services.
@@ -88,6 +90,7 @@ const (
 	Feed            = "feed"
 	Wash            = "wash"
 	ChangeLook      = "change_look"
+	Pierce          = "pierce"
 )
 
 // IsForItem says that the player has to pick an item for it.
@@ -207,6 +210,9 @@ func (trade *Trade) Prepare(book *story.Book) error {
 			}
 			service.Name, service.Text = items.Short(service.Name), items.Cut(service.Text, items.MostTextBytes)
 			good.Service = &service
+			if _, isPierced := items.PiercedSlot(service.Place); isPierced != (service.Kind == Pierce) || service.Place != "" && !isPierced {
+				return fmt.Errorf("the offer %q pierces no place that needs it", offer.ID)
+			}
 			if service.Kind == Wash && !service.IsForItem() {
 				return fmt.Errorf("the offer %q washes no item", offer.ID)
 			}

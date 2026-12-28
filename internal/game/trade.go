@@ -265,6 +265,8 @@ func (game *Game) serveWith(one *character, good *trade.Good, stack *items.Stack
 			return carried, items.LookNotOffered, ""
 		}
 		isNeeded, act = true, func() { game.changeLook(one, chosen) }
+	case trade.Pierce:
+		isNeeded, act = !one.isPierced(service.Place), func() { one.pierce(service.Place) }
 	default:
 		// There are no diseases yet, and the world may be newer than the server.
 	}

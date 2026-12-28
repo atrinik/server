@@ -61,24 +61,26 @@ func TestFiguresHaveAnEnd(t *testing.T) {
 func TestWhatIsUnderneathComesLast(t *testing.T) {
 	t.Parallel()
 	catalog := testCatalog(t)
-	looks, err := NewLooks(nil, map[string]WornLook{"boots": {Parts: []LookPart{{Name: "boots"}}}, "shirt": {Parts: []LookPart{{Name: "shirt"}}}, "stockings": {Parts: []LookPart{{Name: "stockings"}}}})
+	looks, err := NewLooks(nil, map[string]WornLook{"boots": {Parts: []LookPart{{Name: "boots"}}}, "shirt": {Parts: []LookPart{{Name: "shirt"}}}, "stockings": {Parts: []LookPart{{Name: "stockings"}}},
+		"nose ring": {Parts: []LookPart{{Name: "nose_ring"}}}, "bangle": {Parts: []LookPart{{Name: "bangle"}}}, "comb": {Parts: []LookPart{{Name: "comb"}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	carried := &Carried{Catalog: catalog}
-	for name, slot := range map[string]Slot{"stockings": Socks, "shirt": Underclothes, "boots": Feet} {
+	for name, slot := range map[string]Slot{"stockings": Socks, "shirt": Underclothes, "boots": Feet, "nose ring": Nose, "bangle": Wrists, "comb": Hair} {
 		carried.Stacks = append(carried.Stacks, Stack{Item: as(catalog, name, name, nil), Count: 1, Slot: slot})
 	}
 	var shown []string
 	for _, part := range looks.Figure(carried).Parts {
-		shown = append(shown, slotNames[part.Slot]+":"+part.Name)
+		shown = append(shown, places[part.Slot].name+":"+part.Name)
 	}
-	if text := strings.Join(shown, " "); text != "feet:boots socks:stockings underclothes:shirt" {
+	if text := strings.Join(shown, " "); text != "feet:boots hair:comb wrists:bangle socks:stockings underclothes:shirt" {
 		t.Error(text)
 	}
 	for slot := NoSlot + 1; slot < slotCount; slot++ {
-		if !slices.Contains(drawn[:], slot) || slotNames[slot] == "" {
-			t.Error("nobody sees what is worn at place", slot)
+		isHidden := slot == Brow || slot == Nose || slot == Lip || slot == Belly
+		if slices.Contains(drawn[:], slot) == isHidden || places[slot].name == "" {
+			t.Error("wrong about what others see at place", slot)
 		}
 	}
 }

@@ -280,7 +280,11 @@ them. [The design](decisions/0007-play-one-area.md#what-others-see) says why, an
 
 - **Underclothes and socks** (`kind` in the world) have places of their own under all other clothes. They can keep warm, but do nothing in a fight. A world whose
   definitions say otherwise is not loaded, whatever else a single one has is ignored, and loot adds no bonus, curse or magic.
-- **A figure** has the slot, the picture, the colours and the kind of magic of each worn item. Its name, quality, condition, curse and the strength
+- **Jewellery that only looks good** has nine places: hair, hat ornament, ears, brow, nose, lip, belly, wrists and ankles. A pair is one item. The same rules hold as
+  for underclothes, and it keeps nobody warm either. The kinds in the world are `hair_ornament`, `hat_ornament`, `earrings`, `brow_piercing`, `nose_piercing`, `lip_piercing`,
+  `belly_piercing`, `wrist_jewellery` and `ankle_jewellery`. Others do not see what is at brow, nose, lip and belly. [`items.go`](internal/items/items.go) has a table of all places.
+- **Ears, brow, nose, lip and belly have to be [pierced](#trade-and-services)** before anything can be worn there.
+- **A figure** has at most 20 parts, because older pages end the connection if there are more. It has the slot, the picture, the colours and the kind of magic of each worn item. Its name, quality, condition, curse and the strength
   of its magic never show. The magic shows on items that are not identified, too.
 - **Conditions** are weakness after death and poison so far, also those of creatures.
 - **The world** has all of it in one definition of the type `item_looks`. In a world without it the feature is not offered.
@@ -378,6 +382,8 @@ keeps their stock. [`internal/items`](internal/items) says what an item is worth
 - **Paying is rounded up, receiving down.** A sale for less than a coin is refused.
 - **The stock** is the same for everybody, is made anew for everybody at once, and starts anew with the server.
 - **What is not identified** is bought for the price of its plain kind, or of the cheapest that looks the same.
+- **A jeweller** pierces one place for each offer, with a service like `{"kind": "pierce", "place": "nose"}`. It is done once and for good, and saved with the character as
+  `is_pierced.nose`. Whoever has it already is told that it is not needed, and pays nothing.
 - **Priests** end weakness, poison and curses for money, and talking to one sets the place where the character wakes up after dying.
 
 | Not there yet | Comes with |

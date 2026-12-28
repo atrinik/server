@@ -13,7 +13,8 @@ import (
 
 const (
 	// mostParts is how many parts a figure has, mostPartsOfItem how many an item
-	// gives, and mostDyes how many colours an item or part has.
+	// gives, and mostDyes how many colours an item or part has. The protocol has room
+	// for more parts, but pages from before December 2026 end the connection then.
 	mostParts       = 20
 	mostPartsOfItem = 2
 	mostDyes        = 4
@@ -147,8 +148,9 @@ func isFigureName(name string) bool {
 
 // drawn is the order of the slots in a figure. Of two parts at one place, the
 // first is seen: a cloak over armour, and armour for the legs over boots. What is under
-// all other clothes comes last, so it is also the first that has no room.
-var drawn = [...]Slot{Weapon, Shield, Ranged, Head, Cloak, Body, Bracers, Hands, Belt, Legs, Feet, Neck, RightRing, LeftRing, Light, Tool, Ammunition, Talisman, Socks, Underclothes}
+// all other clothes comes last, so it is also the first that has no room, and then
+// jewellery. What is in the face and at the belly is too small to be seen by others.
+var drawn = [...]Slot{Weapon, Shield, Ranged, Head, Cloak, Body, Bracers, Hands, Belt, Legs, Feet, Neck, RightRing, LeftRing, Light, Tool, Ammunition, Talisman, Hair, HatOrnament, Ears, Wrists, Ankles, Socks, Underclothes}
 
 // shownGlows is which of several talismans is seen.
 var shownGlows = [...]uint8{Flames: 0, Frost: 1, Sparks: 2, Gleam: 3, NoGlow: 4}

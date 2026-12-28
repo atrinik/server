@@ -50,7 +50,7 @@ func Bring(catalog *Catalog, saved *character.Items, money, strength int64) *Car
 			if stack.bagPercent > 0 && stack.Count == 1 && carried.bags(group) < BagSlots(group) && (stack.bagOnlyFor == NoGroup || stack.bagOnlyFor == group) {
 				stack.BagFor = group
 			}
-		} else if slot := Slot(max(slices.Index(slotNames[:], one.Slot), 0)); stack.fits(slot) && (stack.Count == 1 || stack.wholeStack) && len(carried.inTheWay(stack.Item, slot)) == 0 {
+		} else if slot := slotNamed(one.Slot); stack.fits(slot) && (stack.Count == 1 || stack.wholeStack) && len(carried.inTheWay(stack.Item, slot)) == 0 {
 			// The world may have changed since, so that something else is there.
 			stack.Slot = slot
 		}
@@ -71,7 +71,7 @@ func (carried *Carried) Saved() *character.Items {
 	saved := &character.Items{List: make([]character.Item, len(carried.Stacks))}
 	for index := range carried.Stacks {
 		stack := &carried.Stacks[index]
-		slot := slotNames[stack.Slot]
+		slot := places[stack.Slot].name
 		if stack.BagFor != NoGroup {
 			slot = bagSlot + groupNames[stack.BagFor]
 		}

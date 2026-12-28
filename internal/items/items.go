@@ -65,13 +65,97 @@ const (
 	Talisman
 	Underclothes
 	Socks
+	Hair
+	HatOrnament
+	Ears
+	Brow
+	Nose
+	Lip
+	Belly
+	Wrists
+	Ankles
 
 	slotCount
 )
 
-// slotNames are how slots are saved, so they must never change.
-var slotNames = [slotCount]string{"", "weapon", "shield", "ranged", "ammunition", "head", "body", "cloak", "bracers", "hands", "belt", "legs", "feet",
-	"neck", "right_ring", "left_ring", "light", "tool", "talisman", "underclothes", "socks"}
+// places says for each slot how it is saved, which must never change, and which
+// kinds of the world are worn there. What others see of it is in drawn.
+var places = [slotCount]struct {
+	name  string
+	kinds []string
+	// isForLooks says that nothing worn there does anything in a fight, whatever a
+	// single one has in the world or in what was saved, and warmsNobody the same
+	// about the cold.
+	isForLooks, warmsNobody bool
+	// isPierced says that a hole is needed there first.
+	isPierced bool
+}{
+	Weapon:       {name: "weapon", kinds: []string{"weapon"}},
+	Shield:       {name: "shield", kinds: []string{"shield"}},
+	Ranged:       {name: "ranged", kinds: []string{"bow", "wand", "rod"}},
+	Ammunition:   {name: "ammunition", kinds: []string{"ammunition"}},
+	Head:         {name: "head", kinds: []string{"helmet"}},
+	Body:         {name: "body", kinds: []string{"armor"}},
+	Cloak:        {name: "cloak", kinds: []string{"cloak"}},
+	Bracers:      {name: "bracers", kinds: []string{"bracers"}},
+	Hands:        {name: "hands", kinds: []string{"gloves"}},
+	Belt:         {name: "belt", kinds: []string{"girdle"}},
+	Legs:         {name: "legs", kinds: []string{"pants"}},
+	Feet:         {name: "feet", kinds: []string{"boots"}},
+	Neck:         {name: "neck", kinds: []string{"amulet"}},
+	RightRing:    {name: "right_ring", kinds: []string{"ring"}},
+	LeftRing:     {name: "left_ring"}, // What fits the right hand fits here.
+	Light:        {name: "light", kinds: []string{"lamp"}},
+	Tool:         {name: "tool", kinds: []string{"skill_item"}},
+	Talisman:     {name: "talisman", kinds: []string{"trinket"}},
+	Underclothes: {name: "underclothes", kinds: []string{"underclothes"}, isForLooks: true},
+	Socks:        {name: "socks", kinds: []string{"socks"}, isForLooks: true},
+	Hair:         {name: "hair", kinds: []string{"hair_ornament"}, isForLooks: true, warmsNobody: true},
+	HatOrnament:  {name: "hat_ornament", kinds: []string{"hat_ornament"}, isForLooks: true, warmsNobody: true},
+	Ears:         {name: "ears", kinds: []string{"earrings"}, isForLooks: true, warmsNobody: true, isPierced: true},
+	Brow:         {name: "brow", kinds: []string{"brow_piercing"}, isForLooks: true, warmsNobody: true, isPierced: true},
+	Nose:         {name: "nose", kinds: []string{"nose_piercing"}, isForLooks: true, warmsNobody: true, isPierced: true},
+	Lip:          {name: "lip", kinds: []string{"lip_piercing"}, isForLooks: true, warmsNobody: true, isPierced: true},
+	Belly:        {name: "belly", kinds: []string{"belly_piercing"}, isForLooks: true, warmsNobody: true, isPierced: true},
+	Wrists:       {name: "wrists", kinds: []string{"wrist_jewellery"}, isForLooks: true, warmsNobody: true},
+	Ankles:       {name: "ankles", kinds: []string{"ankle_jewellery"}, isForLooks: true, warmsNobody: true},
+}
+
+// slotOf says where a kind of the world is worn.
+var slotOf = func() map[string]Slot {
+	slots := make(map[string]Slot)
+	for slot := range places {
+		for _, kind := range places[slot].kinds {
+			slots[kind] = Slot(slot)
+		}
+	}
+	return slots
+}()
+
+// slotNamed is NoSlot for a name that there is not.
+func slotNamed(name string) Slot {
+	for slot := range places {
+		if places[slot].name == name {
+			return Slot(slot)
+		}
+	}
+	return NoSlot
+}
+
+// PiercedSlot returns a place that needs a hole first, by its name in the world.
+func PiercedSlot(name string) (Slot, bool) {
+	slot := slotNamed(name)
+	return slot, places[slot].isPierced
+}
+
+// Pierced is the name of the hole that has to be there before this can be worn,
+// or empty if it needs none.
+func (kind *Kind) Pierced() string {
+	if place := &places[kind.slot]; place.isPierced {
+		return place.name
+	}
+	return ""
+}
 
 // bagSlot is what the saved name of a bag slot begins with. The group follows.
 const bagSlot = "bag:"
@@ -132,6 +216,7 @@ const (
 	SameDye
 	LookNotOffered // to the people of this character
 	SameLook
+	NotPierced // where it is worn
 
 	RefusalCount
 )
@@ -443,9 +528,9 @@ func (catalog *Catalog) Pots() []string {
 // ring has more than one.
 func SlotsFor(fits Slot) []string {
 	if fits == RightRing {
-		return []string{slotNames[RightRing], slotNames[LeftRing]}
+		return []string{places[RightRing].name, places[LeftRing].name}
 	}
-	return []string{slotNames[fits]}
+	return []string{places[fits].name}
 }
 
 // Item returns an item by its definition and what differs from it. Whatever

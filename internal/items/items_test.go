@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -53,6 +54,9 @@ func testCatalog(t testing.TB) *Catalog {
 	add("shirt", "", plain("underclothes", "clothing", 0.2, nil))
 	add("stockings", "", plain("socks", "clothing", 0.1, Fields{"warmth": 2.0}))
 	add("boots", "", plain("boots", "clothing", 1, nil))
+	for kind, name := range jewels {
+		add(name, "", plain(kind, "jewellery", 0.01, nil))
+	}
 	add("crown", "", plain("helmet", "clothing", 1, Fields{"requires.minimum_level": 5.0}))
 	add("ring", "", plain("ring", "jewellery", 0.01, nil))
 	add("strong ring", "", plain("ring", "jewellery", 0.01, Fields{"bonus.strength": 2.0}))
@@ -137,7 +141,7 @@ func (bearer *bearer) has() string {
 	for _, stack := range bearer.Stacks {
 		text := fmt.Sprintf("%s*%d", stack.Definition(), stack.Count)
 		if stack.Slot != NoSlot {
-			text = slotNames[stack.Slot] + ":" + text
+			text = places[stack.Slot].name + ":" + text
 		}
 		if stack.BagFor != NoGroup {
 			text = groupNames[stack.BagFor] + ":" + text
@@ -238,6 +242,37 @@ func TestWearing(t *testing.T) {
 	before := bearer.has()
 	bearer.Carried = Bring(bearer.Catalog, bearer.Saved(), 0, 10)
 	bearer.expect(before)
+}
+
+// jewels are a piece of each kind of jewellery that only looks good.
+var jewels = map[string]string{"hair_ornament": "comb", "hat_ornament": "feather", "earrings": "drops", "brow_piercing": "brow ring", "nose_piercing": "nose ring",
+	"lip_piercing": "lip ring", "belly_piercing": "belly drop", "wrist_jewellery": "bangle", "ankle_jewellery": "chain"}
+
+func TestJewelleryOnlyLooksGood(t *testing.T) {
+	t.Parallel()
+	bearer := newBearer(t)
+	before := bearer.Load().Limit
+	for index, kind := range []string{"hair_ornament", "hat_ornament", "earrings", "brow_piercing", "nose_piercing", "lip_piercing", "belly_piercing", "wrist_jewellery", "ankle_jewellery"} {
+		slot := Hair + Slot(index)
+		key := bearer.add(jewels[kind], 2)
+		if refusal := bearer.wear(key, Neck); refusal != CannotWear {
+			t.Error(kind, "at the neck:", refusal)
+		}
+		if refusal := bearer.wear(key, NoSlot); refusal != None {
+			t.Fatal(kind, refusal)
+		}
+		if !slices.ContainsFunc(bearer.Stacks, func(stack Stack) bool { return stack.Slot == slot && stack.Count == 1 }) {
+			t.Error(kind, "is not at place", slot)
+		}
+		fields := character.Fields{fieldBonus: 3.0, "protection.fire": 20.0, "bonus.strength": 5.0, "warmth": 9.0}
+		odd := Bring(bearer.Catalog, &character.Items{List: []character.Item{{Definition: jewels[kind], Count: 1, Slot: places[slot].name, Fields: fields}}}, 0, 10)
+		if odd.Stacks[0].Slot != slot || odd.Gear() != (fight.Gear{}) || odd.Warmth() != 0 || odd.Load().Limit != before {
+			t.Errorf("%s: %+v, %d degrees", kind, odd.Gear(), odd.Warmth())
+		}
+	}
+	has := bearer.has()
+	bearer.Carried = Bring(bearer.Catalog, bearer.Saved(), 0, 10)
+	bearer.expect(has)
 }
 
 func TestTakingOffTwice(t *testing.T) {
@@ -615,6 +650,9 @@ func TestWrongDefinitions(t *testing.T) {
 	}{
 		"long name":               {definitions: map[string]Definition{"a": {All: Fields{"group": "food", "name": strings.Repeat("a", MostNameBytes+1)}}}},
 		"long picture of a spell": {definitions: map[string]Definition{"a": {All: Fields{"kind": "spell", "image": strings.Repeat("a", MostNameBytes+1)}}}},
+		"a warm nose ring":        {definitions: map[string]Definition{"a": {All: Fields{"group": "jewellery", "kind": "nose_piercing", "warmth": 1.0}}}},
+		"earrings against fire":   {definitions: map[string]Definition{"a": {All: Fields{"group": "jewellery", "kind": "earrings", "protection.fire": 5.0}}}},
+		"a strong bangle":         {definitions: map[string]Definition{"a": {All: Fields{"group": "jewellery", "kind": "wrist_jewellery", "bonus.strength": 1.0}}}},
 		"socks as armour":         {definitions: map[string]Definition{"a": {All: Fields{"group": "clothing", "kind": "socks", "bonus.armor_class": 1.0}}}},
 		"socks with a bonus":      {definitions: map[string]Definition{"a": {All: Fields{"group": "clothing", "kind": "socks", fieldBonus: 1.0}}}},
 		"a shirt against fire":    {definitions: map[string]Definition{"a": {All: Fields{"group": "clothing", "kind": "underclothes", "protection.fire": 5.0}}}},

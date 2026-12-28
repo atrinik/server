@@ -81,6 +81,7 @@ func (game *Game) rescue(character *character) {
 	if len(character.body.chosen) > 0 { // It was paid for with that money.
 		self.Fields = character.body.chosen.Save(self.Fields)
 	}
+	self.Fields = character.withHoles(self.Fields)
 	state.Self, state.Items, state.Quests, state.Spells = &self, character.carried.Saved(), character.state.Quests, character.state.Spells
 	game.gone = append(game.gone, saving.Saved{ID: character.id, State: state, Changed: state.Changed(&character.saved)})
 	game.mustSave = true

@@ -150,7 +150,7 @@ func defaultDescriptors() []Descriptor {
 		{Name: "atrinik_unsaved_seconds", Help: "Age of the oldest change to a character that is not saved", Unit: "seconds", Kind: Gauge},
 		{Name: "atrinik_requests_refused_total", Help: "Requests at the list of characters and about items that were refused", Unit: "requests", Kind: Counter, Labels: map[string][]string{"reason": {"too-many-attempts", "cannot-save", "name-taken", "name-not-allowed", "name-missing", "too-many-characters", "stayed", "gone", "out-of-reach", "too-heavy", "too-many-items",
 			"cannot-drop", "cannot-wear", "level-too-low", "cursed", "no-bag-slot", "not-for-group", "cannot-use", "locked", "trapped", "cannot-put", "not-possible", "not-yours", "no-target", "wrong-target", "nothing-to-shoot",
-			"too-little-money", "missing-items", "sold-out", "price-changed", "not-taken", "already-known", "cannot-dye", "same-dye", "look-not-offered", "same-look",
+			"too-little-money", "missing-items", "sold-out", "price-changed", "not-taken", "already-known", "cannot-dye", "same-dye", "look-not-offered", "same-look", "not-pierced",
 			"nothing-to-say", "not-understood", "interrupted", "too-little-mana", "no-ammunition", "too-wet", "weather-called", "no-weather-here", "other"}}},
 		{Name: "atrinik_fights_total", Help: "Creatures that players have beaten, and characters of players that have died, by the level of who died", Unit: "fights", Kind: Counter,
 			Labels: map[string][]string{"result": {"won", "lost"}, "levels": {"from-1", "from-5", "from-10", "from-20", "from-50"}}},
