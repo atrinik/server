@@ -1,5 +1,5 @@
-github.com/atrinik/protocol v1.5.6-0.20261228065710-ecfcfdcb1c35 h1:sg+7OusxLMp5cznV2uVlSDrNSUTWA8BdnJ0JbHK6gRg=
-github.com/atrinik/protocol v1.5.6-0.20261228065710-ecfcfdcb1c35/go.mod h1:hCsN3Mcmnzlhyn4DVQZcCx7D+N1Q4SvxjxIGBq1yYd8=
+github.com/atrinik/protocol v1.5.6-0.20261228074739-a33063fe8b90 h1:v920OcTY5kX8ehz19l+nDAF0+waHVSOL+JQvvPIkRXI=
+github.com/atrinik/protocol v1.5.6-0.20261228074739-a33063fe8b90/go.mod h1:hCsN3Mcmnzlhyn4DVQZcCx7D+N1Q4SvxjxIGBq1yYd8=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=
 github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XLFGgcrjCOs=
 github.com/coder/websocket v1.8.17 h1:nA5x7JVYEZI8GU0EG97skw9fhLA7pmsODOSM8En1JdU=
