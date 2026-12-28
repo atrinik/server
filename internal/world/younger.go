@@ -1,6 +1,9 @@
 package world
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
 
 // ageGroup is the field that says whether somebody is a child or a teen. Those are
 // people of the world whom nobody can harm: they never have a Fighter, whatever else
@@ -29,4 +32,16 @@ func (own fields) pace() (pace float64, isYounger bool, err error) {
 		return 1, false, nil
 	}
 	return paceOf(group)
+}
+
+// staysYounger is an error if somebody who is a child or a teen in what the fields
+// build on is a grown person in them, or nobody knows what.
+func (own fields) staysYounger(before fields) error {
+	if _, wasYounger, _ := before.pace(); !wasYounger {
+		return nil
+	}
+	if _, isYounger, err := own.pace(); err != nil || !isYounger {
+		return errors.Join(errors.New("a child or a teen cannot be made a grown person"), err)
+	}
+	return nil
 }

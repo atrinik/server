@@ -237,7 +237,8 @@ take up to three more goroutines, which change nothing, and waits for them.
   is put there once nobody sees it.
 - **Children and teens** have `age_group` in the world, `child` or `teen`. Nobody can harm them, neither players nor creatures, whatever
   their faction and values say, and they notice nobody. They walk at 0.66 and 0.88 of the speed that the world gives, as browsers draw
-  their steps. A world in which a player could be one does not load, nor does one with an unknown age group.
+  their steps. A world does not load if a player could be one, if something made from one of them is `adult`, or if somebody who can
+  appear has an unknown age group.
   Whatever does harm goes by `Fighter`, which they never have.
 - **They show no secret.** For them a secret passage is a wall, and so is the way into a hidden room.
   They do not notice anybody in there from outside. Chance comes from a number that the server makes up
