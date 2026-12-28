@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/atrinik/server/internal/fight"
 	"github.com/atrinik/server/internal/weather"
 )
 
@@ -23,7 +24,7 @@ const mostPictureBytes = 100
 var slots = map[string]Slot{
 	"weapon": Weapon, "bow": Ranged, "wand": Ranged, "rod": Ranged, "ammunition": Ammunition, "shield": Shield, "helmet": Head, "armor": Body,
 	"cloak": Cloak, "bracers": Bracers, "gloves": Hands, "girdle": Belt, "pants": Legs, "boots": Feet, "amulet": Neck, "ring": RightRing,
-	"trinket": Talisman, "skill_item": Tool, "lamp": Light,
+	"trinket": Talisman, "skill_item": Tool, "lamp": Light, "underclothes": Underclothes, "socks": Socks,
 }
 
 // NewCatalog checks the definitions of items and all that belongs to them, spells
@@ -64,6 +65,12 @@ func NewCatalog(definitions map[string]Definition, lists map[string]*List, mater
 		if max(len(strings.TrimSpace(kind.name+" "+kind.title)), len(strings.TrimSpace(kind.plural+" "+kind.title)), len(kind.image), len(kind.animation), len(kind.identifiedImage)) > MostNameBytes {
 			return nil, errors.New("the name or picture of an item is longer than browsers can be told")
 		}
+		if kind.isUnderneath() {
+			var gives fight.Gear
+			if kind.addTo(&gives, false); gives != (fight.Gear{}) {
+				return nil, fmt.Errorf("%s is for a fight, and %s cannot be", id, kind.kind)
+			}
+		}
 		if kind.calls != "" && (kind.kind != "scroll" || kind.spell != nil || weather.Calls[kind.calls] == 0) {
 			return nil, fmt.Errorf("%s does not call the weather as only a scroll can: %q", id, kind.calls)
 		}
@@ -92,6 +99,11 @@ func NewCatalog(definitions map[string]Definition, lists map[string]*List, mater
 	slices.SortStableFunc(catalog.coins, func(a, b Coin) int { return cmp.Compare(b.Worth, a.Worth) })
 	return catalog, catalog.checkLists()
 }
+
+// isUnderneath says whether something is worn under all other clothes. That may keep
+// warm and look good, but does nothing in a fight, whatever a single one has in the
+// world or in what was saved.
+func (kind *Kind) isUnderneath() bool { return kind.slot == Underclothes || kind.slot == Socks }
 
 func (catalog *Catalog) newKind(all Fields) *Kind {
 	kind := &Kind{
@@ -149,6 +161,9 @@ func (catalog *Catalog) newKind(all Fields) *Kind {
 		}
 	}
 	kind.twoHanded = all.flag("weapon.is_two_handed")
+	if kind.isUnderneath() {
+		kind.strength = 0
+	}
 	switch kind.kind {
 	case "food", "flesh":
 		kind.use = Eat

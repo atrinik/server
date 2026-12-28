@@ -262,7 +262,7 @@ func (roll *roll) make(base *known, entry *Entry) *Item {
 			chance = 0
 		}
 	}
-	if roll.isPlain {
+	if roll.isPlain || kind.isUnderneath() {
 		if needsArtifact {
 			return nil
 		}
@@ -285,7 +285,7 @@ func (roll *roll) make(base *known, entry *Entry) *Item {
 		fields[fieldName] = entry.Name
 	}
 	if kind.slot != NoSlot && (kind.group == Weapons || kind.group == Clothing) {
-		if bonus := roll.bonus(entry); bonus != 0 {
+		if bonus := roll.bonus(entry); bonus != 0 && !kind.isUnderneath() {
 			fields[fieldBonus] = whole(bonus)
 			if bonus < 0 {
 				fields[fieldCursed] = true

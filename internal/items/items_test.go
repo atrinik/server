@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/atrinik/server/internal/character"
+	"github.com/atrinik/server/internal/fight"
 )
 
 func percent(value int64) *int64 { return &value }
@@ -49,10 +50,14 @@ func testCatalog(t testing.TB) *Catalog {
 	add("knife", "", plain("weapon", "weapons", 0.5, Fields{"weapon.is_thrown": true}))
 	add("shield", "", plain("shield", "clothing", 2, nil))
 	add("helmet", "", plain("helmet", "clothing", 1, nil))
+	add("shirt", "", plain("underclothes", "clothing", 0.2, nil))
+	add("stockings", "", plain("socks", "clothing", 0.1, Fields{"warmth": 2.0}))
+	add("boots", "", plain("boots", "clothing", 1, nil))
 	add("crown", "", plain("helmet", "clothing", 1, Fields{"requires.minimum_level": 5.0}))
 	add("ring", "", plain("ring", "jewellery", 0.01, nil))
 	add("strong ring", "", plain("ring", "jewellery", 0.01, Fields{"bonus.strength": 2.0}))
 	add("dull ring", "", plain("ring", "jewellery", 0.01, Fields{"is_identified": false, "price": 5.0}))
+	add("of walls", "shirt", Fields{"title": "of walls", "bonus.armor_class_increase": 9.0, "is_magical": true, "artifact.weight": 10.0})
 	add("ruling ring", "dull ring", Fields{"name": "secret", "image": "secret", "price": 9000.0, "is_magical": true, "bonus.strength": 3.0,
 		"artifact.weight": 1.0, "artifact.replaces_item": true})
 	add("of flames", "sword", Fields{"title": "of flames", "is_magical": true, "price_increase": 50.0, "attack.fire": 20.0, "weapon.damage_increase": 3.0, "artifact.weight": 10.0})
@@ -76,6 +81,7 @@ func testCatalog(t testing.TB) *Catalog {
 			{Item: "helmet", BonusUpTo: 5, Quality: percent(50), QualitySpread: 10}, {Item: "wealth"}, {Item: "needle"}, {Item: "potion"}, {Item: "goldcoin"},
 			{Item: "stone", Chance: percent(0), Then: []Entry{{Item: "axe"}}, Otherwise: []Entry{{Item: "book", Name: "diary"}}}, {Item: "a disease"}}},
 		"one":   {PicksOne: true, Entries: []Entry{{Item: "stone", Weight: &one}, {Item: "apple", Weight: &one, MinimumLevel: 10}, {IsNothing: true, Weight: &one}}},
+		"wash":  {Entries: []Entry{{Item: "shirt", BonusUpTo: 5, ArtifactChance: percent(95)}, {Item: "stockings", Bonus: 3, ArtifactChance: percent(95), Quality: percent(50)}}},
 		"loop":  {Entries: []Entry{{List: "loop"}, {Item: "stone"}}},
 		"start": {Entries: []Entry{{Item: "helmet"}, {Item: "crown"}, {Item: "sword", ArtifactChance: percent(0)}, {Item: "goldcoin"}, {Item: "lamp"}}},
 	}, map[string]int64{"steel": 90})
@@ -209,6 +215,36 @@ func TestWearing(t *testing.T) {
 			t.Fatal(wrong, refusal)
 		}
 	}
+	bearer = newBearer(t)
+	pair, boots, shirt := bearer.add("stockings", 2), bearer.add("boots", 1), bearer.add("shirt", 1)
+	for _, one := range []uint64{pair, boots, shirt} {
+		if refusal := bearer.wear(one, NoSlot); refusal != None {
+			t.Fatal(refusal)
+		}
+	}
+	bearer.expect("stockings*1 feet:boots*1 underclothes:shirt*1 socks:stockings*1")
+	if bearer.wear(pair, Feet) != CannotWear || bearer.wear(boots, Socks) != CannotWear || bearer.wear(shirt, Body) != CannotWear {
+		t.Fatal("worn where it does not belong")
+	}
+	if gear := bearer.Gear(); gear != (fight.Gear{}) || bearer.Warmth() != 2 {
+		t.Fatalf("%+v, %d degrees", gear, bearer.Warmth())
+	}
+	for _, fields := range []character.Fields{{fieldBonus: 3.0}, {fieldArtifact: "of walls"}, {"bonus.strength": 5.0}, {"protection.fire": 20.0}, {"bonus.max_health": 5.0}} {
+		odd := Bring(bearer.Catalog, &character.Items{List: []character.Item{{Definition: "shirt", Count: 1, Slot: "underclothes", Fields: fields}}}, 0, 10)
+		if len(odd.Stacks) != 1 || odd.Stacks[0].Slot != Underclothes || odd.Gear() != (fight.Gear{}) || odd.Load().Limit != bearer.Load().Limit {
+			t.Errorf("%v: %+v, carries %d", fields, odd.Gear(), odd.Load().Limit)
+		}
+	}
+	before := bearer.has()
+	bearer.Carried = Bring(bearer.Catalog, bearer.Saved(), 0, 10)
+	bearer.expect(before)
+}
+
+func TestTakingOffTwice(t *testing.T) {
+	t.Parallel()
+	bearer := newBearer(t)
+	sword := bearer.add("sword", 1)
+	bearer.wear(sword, NoSlot)
 	first, again := bearer.off(sword), bearer.off(sword) // Twice does nothing more.
 	if first != None || again != None || bearer.off(777) != Gone {
 		t.Fatal("cannot take it off")
@@ -536,6 +572,19 @@ func TestTreasure(t *testing.T) {
 		seen["worse"] < 50 || seen["better"] < 300 || seen["a disease"] != 0 {
 		t.Fatal(seen)
 	}
+	for range 200 {
+		for _, found := range catalog.Roll("wash", 90, random) {
+			kind := found.Item.Kind
+			if gives := (fight.Gear{}); kind.isCursed || kind.isMagical || kind.fields[fieldBonus] != nil || found.Item.fields[fieldArtifact] != nil {
+				t.Fatalf("%s: %+v", found.Item.definition, found.Item.fields)
+			} else if kind.addTo(&gives, false); gives != (fight.Gear{}) {
+				t.Fatalf("%+v", gives)
+			}
+			if kind.slot == Socks && kind.quality != 50 {
+				t.Fatal("quality", kind.quality)
+			}
+		}
+	}
 	counts := make(map[int]int)
 	for range 1000 {
 		counts[len(catalog.Roll("one", 1, random))]++
@@ -566,6 +615,10 @@ func TestWrongDefinitions(t *testing.T) {
 	}{
 		"long name":               {definitions: map[string]Definition{"a": {All: Fields{"group": "food", "name": strings.Repeat("a", MostNameBytes+1)}}}},
 		"long picture of a spell": {definitions: map[string]Definition{"a": {All: Fields{"kind": "spell", "image": strings.Repeat("a", MostNameBytes+1)}}}},
+		"socks as armour":         {definitions: map[string]Definition{"a": {All: Fields{"group": "clothing", "kind": "socks", "bonus.armor_class": 1.0}}}},
+		"socks with a bonus":      {definitions: map[string]Definition{"a": {All: Fields{"group": "clothing", "kind": "socks", fieldBonus: 1.0}}}},
+		"a shirt against fire":    {definitions: map[string]Definition{"a": {All: Fields{"group": "clothing", "kind": "underclothes", "protection.fire": 5.0}}}},
+		"a strong shirt":          {definitions: map[string]Definition{"a": {All: Fields{"group": "clothing", "kind": "underclothes", "bonus.strength": 1.0}}}},
 		"no list":                 {lists: map[string]*List{"a": {Entries: []Entry{{List: "b"}}}}},
 		"weight":                  {lists: map[string]*List{"a": {Entries: []Entry{{Then: []Entry{{Weight: percent(-1)}}}}}}},
 	} {

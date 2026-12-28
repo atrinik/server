@@ -278,6 +278,8 @@ If the world says what items look like, pages with `FEATURE_FIGURES` are told wh
 them. [The design](decisions/0007-play-one-area.md#what-others-see) says why, and
 [`internal/items/figure.go`](internal/items/figure.go) decides what shows.
 
+- **Underclothes and socks** (`kind` in the world) have places of their own under all other clothes. They can keep warm, but do nothing in a fight. A world whose
+  definitions say otherwise is not loaded, whatever else a single one has is ignored, and loot adds no bonus, curse or magic.
 - **A figure** has the slot, the picture, the colours and the kind of magic of each worn item. Its name, quality, condition, curse and the strength
   of its magic never show. The magic shows on items that are not identified, too.
 - **Conditions** are weakness after death and poison so far, also those of creatures.
