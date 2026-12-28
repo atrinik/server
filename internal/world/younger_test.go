@@ -116,8 +116,10 @@ func TestSittingPeople(t *testing.T) {
 			t.Errorf("%q: %+v %v", way, one, err)
 		}
 	}
-	if _, err := try(fields{"monster.sits": true, "direction": "up"}); err == nil {
-		t.Error("somebody faces upwards")
+	for _, way := range []any{"up", 3.0, true} {
+		if _, err := try(fields{"monster.sits": true, "direction": way}); err == nil {
+			t.Error("somebody faces", way)
+		}
 	}
 	if one, err := try(fields{"direction": "west"}); err != nil || one.Sits || one.Faces != 0 {
 		t.Errorf("%+v %v", one, err)

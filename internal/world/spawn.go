@@ -144,10 +144,11 @@ func (surveyor *surveyor) creature(object *twpack.Object, own fields, zone level
 	}
 	if own.flag("monster.sits") {
 		made.Sits, made.Faces = true, facings["south"]
-		if way := own.text("direction"); way != "" && way != "none" {
+		if way := own["direction"]; way != nil && way != "" && way != "none" {
+			text, _ := way.(string)
 			known := false
-			if made.Faces, known = facings[way]; !known {
-				return Creature{}, fmt.Errorf("a creature sits and faces %q", way)
+			if made.Faces, known = facings[text]; !known {
+				return Creature{}, fmt.Errorf("a creature sits and faces %v", way)
 			}
 		}
 	}

@@ -82,6 +82,28 @@ func TestTownspeopleStandUpToFight(t *testing.T) {
 	}
 }
 
+// Whoever loses the reason to fight at once still walks home on foot.
+func TestTownspeopleDoNotSlideHome(t *testing.T) {
+	t.Parallel()
+	kind := seated(t, "adult", west)
+	kind.Notices = 0
+	game := newPlayground(t, spawnAt(beside(3, 0), kind))
+	hero := shooter(t, game, 1, arena, archer())
+	hero.tick()
+	one := game.creature(0)
+	one.at.X -= walk.UnitsPerTile * 4 / 5
+	one.provoke(game, hero.me())
+	one.giveUp()
+	before := one.at
+	hero.until("it is home", 5*ticksPerSecond, func() bool {
+		if one.at != before && one.isSitting() {
+			t.Fatal("it slides")
+		}
+		before = one.at
+		return isWithin(one.at, one.creature.den.at, 0.15)
+	})
+}
+
 // Who sleeps while nobody is there sits again when somebody comes.
 func TestTownspeopleSitAfterSleep(t *testing.T) {
 	t.Parallel()

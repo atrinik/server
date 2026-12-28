@@ -387,14 +387,15 @@ func (game *Game) act(one *character) {
 			creature.mood, creature.target = hunting, two
 		}
 	}
-	if creature.mood == hunting {
+	if creature.mood != calm {
 		one.standUp()
+	}
+	if creature.mood == hunting {
 		game.hunt(one)
 	}
 	switch creature.mood {
 	case calm:
 		if creature.kind.Sits {
-			one.stand()
 			one.takeSeat(game.tick, sitDownTicks)
 			return
 		}
