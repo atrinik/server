@@ -159,7 +159,7 @@ func (one *character) percent() uint8 {
 
 // shows notes what others see the character do in this tick.
 func (game *Game) shows(one *character, act ActKind) {
-	one.struck, one.act, game.struckAt = game.tick, act, game.tick
+	one.struck, one.act, one.actTicks, game.struckAt = game.tick, act, 0, game.tick
 }
 
 func inTicks(delay time.Duration) uint32 {
@@ -254,7 +254,7 @@ func (game *Game) strikeTarget(one *character) {
 	hero := one.hero
 	target := hero.target
 	if one.visit == nil || !one.seesFights || !hero.attacks || target == nil || !target.isPrey() || target.creature.mood == returning ||
-		game.tick < one.fighter.ready || !game.canStrike(one, target) {
+		game.tick < one.fighter.ready || one.isDrawing() || !game.canStrike(one, target) {
 		return
 	}
 	blow := fight.Strike(&one.fighter.Body, game.bodyOf(target), target.creature.den.random)

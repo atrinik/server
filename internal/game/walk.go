@@ -52,6 +52,7 @@ type character struct {
 	health     uint8  // percent() in this tick, once everybody is dressed
 	struck     uint32 // the last tick in which the character struck, shot or cast
 	act        ActKind
+	actTicks   uint8 // until the arrow flies, if act is that it draws a bow
 	// flight is what the character has shot in this tick.
 	flight *flight
 	// fighter is nil for whom nobody can hurt.

@@ -341,7 +341,7 @@ func TestAPlayerBeatsARat(t *testing.T) {
 						t.Fatal("strikes again after", game.tick-last)
 					}
 					last = game.tick
-					if !slices.Contains(happened.Acts, Acted{hero.me_, strikes}) {
+					if !slices.Contains(happened.Acts, Acted{Thing: hero.me_, Kind: strikes}) {
 						t.Fatal("nobody saw it")
 					}
 				}

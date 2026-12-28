@@ -344,7 +344,7 @@ The world's factions decide who is an enemy of whom.
 the character strikes whenever the target is within 1.5 tiles, nothing is between them, and
 the last action is over. The player walks freely meanwhile. Whoever is attacked without a
 target gets the attacker as target, as in Classic. Bows, thrown weapons and spells need a
-press for each shot. All actions share one timer.
+press for each shot. All actions share one timer. A bow is [drawn before each arrow](#drawing-a-bow).
 
 **The rules** are new and short. The world has the values, and `WORLD_FIELDS.md` in
 `atrinik/content` says what they mean:
@@ -456,6 +456,20 @@ player. Health and mana come back by themselves.
   returns stays with its owner, and only its picture flies, so nothing can happen to it on the way. A crash loses what is in the air, like all that lies on the ground, but nothing is ever there twice.
 - A press that comes too early waits for its turn, and goes before the next strike. A newer one replaces it. Other
   requests are answered meanwhile. What somebody had in the air does no more harm once they have died. Death, or being taken to another place, ends the waiting.
+
+<a id="drawing-a-bow"></a>*Drawing a bow*, decided by the user on 2026-12-28
+
+- Archers draw the bow before every shot, so that everybody sees the whole movement. It takes 0.4 seconds, which is one value in
+  [`shots.go`](../internal/game/shots.go). So the first arrow of a fight, or after a break, flies that much later than before.
+- The pause from one arrow to the next stays the same. If a shot waits, the drawing begins so early that it ends together with the pause.
+- What a shot needs is checked when it is asked for, when the drawing begins, and when the arrow flies. Only then is the arrow used up. It leaves from where the archer is then,
+  towards where the target is then.
+- Walking and being hit do not end the drawing. Death, sitting down, being taken to another place, a spell, and something else in the place of the bow do. If the target is gone
+  or the arrows are put away, no arrow flies. Nothing is lost by any of this, and no pause begins.
+- A new press takes over the drawing and only changes where the arrow goes. So pressing often never makes it later.
+- Meanwhile the character neither strikes nor uses a scroll whose spell flies.
+- Only what shoots arrows is drawn. Crossbows and slings have no picture in the hand yet, and shoot at once as before. So do thrown weapons, wands, rods and spells.
+- Creatures do not shoot.
 
 *Spells*
 
