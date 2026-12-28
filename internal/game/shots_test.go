@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	saved "github.com/atrinik/server/internal/character"
+	"github.com/atrinik/server/internal/fight"
 	"github.com/atrinik/server/internal/items"
 	"github.com/atrinik/server/internal/session"
 	"github.com/atrinik/server/internal/world"
@@ -98,6 +99,40 @@ func (speaker *speaker) begin(request Request) uint32 {
 	return request.Number
 }
 
+// loose shoots, and waits until the shot is on its way or refused.
+func (speaker *speaker) loose(request Request) items.Refusal {
+	speaker.Helper()
+	request.Act = Shoot
+	number := speaker.begin(request)
+	for range 60 {
+		if speaker.answer != nil && speaker.answer.Request == number {
+			return speaker.answer.Refusal
+		}
+		if refusal, isThere := speaker.laterAnswer(number); isThere {
+			return refusal
+		}
+		speaker.tick()
+	}
+	speaker.Fatal("no answer to a shot")
+	return items.None
+}
+
+// drawings are how long each drawing takes that began in this tick, by who
+// draws.
+func (speaker *speaker) drawings() map[uint32]uint32 {
+	all := map[uint32]uint32{}
+	for _, happened := range speaker.fights {
+		for _, act := range happened.Acts {
+			if act.Kind == draws {
+				all[act.Thing] = act.Ticks
+			} else if act.Ticks != 0 {
+				speaker.Fatalf("%+v", act)
+			}
+		}
+	}
+	return all
+}
+
 // laterAnswer is the answer to a request that has waited, if it came in this tick.
 func (speaker *speaker) laterAnswer(number uint32) (items.Refusal, bool) {
 	for index := range speaker.updates {
@@ -163,14 +198,16 @@ func TestABowShootsARat(t *testing.T) {
 	if refusal := hero.ask(Request{Act: Aim, Thing: foe}); refusal != items.None {
 		t.Fatal(refusal)
 	}
-	if refusal := hero.ask(Request{Act: Shoot}); refusal != items.None {
+	if refusal := hero.loose(Request{}); refusal != items.None {
 		t.Fatal(refusal)
 	}
 	shots := hero.shots()
 	if len(shots) != 1 || shots[0].Image != "arrow.111" || shots[0].Animation != "arrow" || shots[0].Ticks != 8 || shots[0].From.X != int32(arena.x*unit) {
 		t.Fatalf("%+v", shots)
 	}
-	watcher.hear()
+	if watcher.hear(); len(watcher.fights) != 2 || watcher.fights[0].Acts[0].Kind != draws {
+		t.Fatalf("%+v", watcher.fights)
+	}
 	if seen := watcher.shots(); len(seen) != 1 || seen[0].Ticks != 8 {
 		t.Fatalf("%+v", seen)
 	}
@@ -196,7 +233,7 @@ func TestABowShootsARat(t *testing.T) {
 		}
 		if game.tick >= hero.me().fighter.ready {
 			hero.me().fighter.health = hero.me().fighter.MaxHealth
-			hero.ask(Request{Act: Shoot, Thing: foe})
+			hero.loose(Request{Thing: foe})
 		}
 		return false
 	})
@@ -249,7 +286,7 @@ func TestWhatOneShootsWith(t *testing.T) {
 			t.Parallel()
 			game := newRange(t, spawnAt(beside(30, 0), prey(t)))
 			hero := shooter(t, game, 1, arena, archer(test.list...))
-			if refusal := hero.ask(Request{Act: Shoot, HasDirection: true, Direction: 0}); refusal != test.refusal {
+			if refusal := hero.loose(Request{HasDirection: true, Direction: 0}); refusal != test.refusal {
 				t.Fatal(refusal)
 			}
 			for range 40 {
@@ -455,6 +492,314 @@ func TestAShotWaitsForItsTurn(t *testing.T) {
 	}
 }
 
+// TestDrawingABow has an archer who shoots at once, in the pause and after it,
+// and somebody who watches.
+func TestDrawingABow(t *testing.T) {
+	t.Parallel()
+	game := newRange(t, spawnAt(beside(6, 0), prey(t)))
+	hero := shooter(t, game, 1, arena, archer(worn("bow", "ranged", 1), worn("arrow", "ammunition", 20)))
+	watcher := shooter(t, game, 2, beside(0, 1), archer())
+	hero.tick()
+	watcher.hear()
+	tick := func() { hero.tick(); watcher.hear() }
+	ahead := Request{Act: Shoot, HasDirection: true, Direction: 0}
+	// flies lets time pass until the arrow flies, and returns the tick.
+	flies := func(number uint32) uint32 {
+		t.Helper()
+		for range drawTicks {
+			if len(hero.shots())+len(watcher.shots()) > 0 {
+				t.Fatal("it flies too early")
+			}
+			tick()
+			if len(hero.drawings()) > 0 {
+				t.Fatal("it is drawn twice")
+			}
+		}
+		refusal, isThere := hero.laterAnswer(number)
+		if !isThere || refusal != items.None || len(hero.shots()) != 1 || len(watcher.shots()) != 1 {
+			t.Fatal(refusal, isThere, len(hero.shots()), len(watcher.shots()))
+		}
+		return game.tick
+	}
+	begins := func() {
+		t.Helper()
+		if own, seen := hero.drawings(), watcher.drawings(); own[hero.me_] != drawTicks || seen[watcher.numberOf(hero)] != drawTicks {
+			t.Fatal("it is not drawn:", own, seen)
+		}
+	}
+
+	// The first is drawn at once.
+	number := hero.begin(ahead)
+	watcher.hear()
+	begins()
+	if hero.countOf("arrow") != 20 || hero.me().hero.busy != 0 || hero.own.Busy != 0 {
+		t.Fatal("the arrow is gone before it flies, or the pause begins")
+	}
+	first := flies(number)
+	if hero.countOf("arrow") != 19 || hero.me().fighter.ready != first+30 {
+		t.Fatal(hero.countOf("arrow"), "arrows; the pause takes", hero.me().fighter.ready-first)
+	}
+
+	// One that waits is drawn in the pause, and flies as soon as that is over.
+	number = hero.begin(ahead)
+	watcher.hear()
+	for game.tick < first+30-drawTicks {
+		if len(hero.drawings()) > 0 {
+			t.Fatal("drawn too early")
+		}
+		tick()
+	}
+	begins()
+	if second := flies(number); second != first+30 {
+		t.Fatal("the pause takes", second-first)
+	}
+
+	// So is one that is asked for when the pause is nearly over, but it needs its time.
+	last := game.tick
+	for game.tick < last+27 {
+		tick()
+	}
+	number = hero.begin(ahead)
+	watcher.hear()
+	begins()
+	if third := flies(number); third != last+28+drawTicks {
+		t.Fatal("it has flown after", third-last)
+	}
+}
+
+// Whoever stands turns to where the arrow is to go when the drawing begins, and
+// again when that changes.
+func TestTurningToDraw(t *testing.T) {
+	t.Parallel()
+	game := newRange(t, spawnAt(beside(6, 0), prey(t)))
+	hero := shooter(t, game, 1, arena, archer(worn("bow", "ranged", 1), worn("arrow", "ammunition", 20)))
+	for range stoppedTicks + 1 {
+		hero.tick()
+	}
+	looks := func(want uint8) {
+		t.Helper()
+		if facing := hero.me().facing; facing != want || len(hero.shots()) != 0 {
+			t.Error("looks to", facing, "instead of", want)
+		}
+	}
+	hero.begin(Request{Act: Shoot, Thing: hero.foe2()})
+	looks(64)
+	hero.begin(Request{Act: Shoot, HasDirection: true, Direction: 192})
+	looks(192)
+	// Whoever walks looks where they walk.
+	hero.me().idle = 0
+	hero.begin(Request{Act: Shoot, HasDirection: true, Direction: 0})
+	looks(192)
+	// But who has stopped by the time the arrow flies turns then.
+	hero.until("the arrow", drawTicks, func() bool { return len(hero.shots()) == 1 })
+	if hero.me().facing != 0 {
+		t.Error("shoots over the shoulder:", hero.me().facing)
+	}
+}
+
+// Whoever has just arrived draws when the page knows the place. The answer to
+// what cannot be shot any more comes when the drawing would begin.
+func TestWhenDrawingBegins(t *testing.T) {
+	t.Parallel()
+	game := newRange(t, spawnAt(beside(6, 0), prey(t)))
+	hero := shooter(t, game, 1, arena, archer(worn("bow", "ranged", 1), worn("arrow", "ammunition", 20)))
+	hero.tick()
+	hero.me().arrive()
+	hero.begin(Request{Act: Shoot, HasDirection: true})
+	if len(hero.drawings()) != 0 || hero.me().isDrawing() {
+		t.Fatal("it is drawn before the page knows the place")
+	}
+	hero.tick()
+	if len(hero.drawings()) != 1 {
+		t.Fatal("it is not drawn")
+	}
+	hero.until("the arrow", drawTicks+1, func() bool { return len(hero.shots()) == 1 })
+	ready := hero.me().fighter.ready
+	number := hero.begin(Request{Act: Shoot, Thing: hero.foe2()})
+	game.slay(game.awake[0].who)
+	hero.until("an answer", 40, func() bool {
+		refusal, isThere := hero.laterAnswer(number)
+		return isThere && refusal == items.Gone
+	})
+	if game.tick != ready-drawTicks || len(hero.drawings()) != 0 {
+		t.Fatal("answered", ready-game.tick, "ticks before the end of the pause")
+	}
+}
+
+// TestWhatEndsADrawing says when an arrow flies all the same. None is ever lost.
+func TestWhatEndsADrawing(t *testing.T) {
+	t.Parallel()
+	const quiver = 20
+	change := func(hero *speaker, definition string, how func(carried *items.Carried, key uint64) (*items.Carried, items.Refusal)) {
+		index := slices.IndexFunc(hero.me().carried.Stacks, func(stack items.Stack) bool { return stack.Definition() == definition })
+		after, refusal := how(hero.me().carried, hero.me().carried.Stacks[index].Key)
+		if refusal != items.None {
+			hero.Fatal(refusal)
+		}
+		hero.me().carried = after
+	}
+	takeOff := func(hero *speaker, definition string) {
+		change(hero, definition, func(carried *items.Carried, key uint64) (*items.Carried, items.Refusal) { return carried.TakeOff(key) })
+	}
+	wear := func(hero *speaker, definition string) {
+		change(hero, definition, func(carried *items.Carried, key uint64) (*items.Carried, items.Refusal) {
+			return carried.Wear(&hero.game.piles.keys, key, 0, 1)
+		})
+	}
+	for name, test := range map[string]struct {
+		happens func(hero *speaker)
+		refusal items.Refusal
+		isAway  bool // nobody hears the answer
+	}{
+		"nothing": {happens: func(*speaker) {}},
+		"walking": {happens: func(hero *speaker) { hero.steps(1, -127) }},
+		"a hit": {happens: func(hero *speaker) {
+			hero.me().hero.hurts = append(hero.me().hero.hurts, hurt{1000, fight.Percents{fight.Internal: 100}})
+		}},
+		"no more target":    {happens: func(hero *speaker) { hero.me().hero.target = nil }},
+		"the target dies":   {happens: func(hero *speaker) { hero.game.slay(hero.game.awake[0].who) }, refusal: items.Gone},
+		"sitting down":      {happens: func(hero *speaker) { hero.ask(Request{Act: Rest, Down: true}) }, refusal: items.Interrupted},
+		"death":             {happens: func(hero *speaker) { hero.game.die(hero.me(), nil) }, refusal: items.Interrupted},
+		"another place":     {happens: func(hero *speaker) { hero.me().arrive() }, refusal: items.Interrupted},
+		"the bow put away":  {happens: func(hero *speaker) { takeOff(hero, "bow") }, refusal: items.NothingToShoot},
+		"no arrows":         {happens: func(hero *speaker) { takeOff(hero, "arrow") }, refusal: items.NoAmmunition},
+		"stars instead":     {happens: func(hero *speaker) { wear(hero, "star") }, refusal: items.Interrupted},
+		"a lost connection": {happens: func(hero *speaker) { hero.game.Leave(hero.visit) }, isAway: true},
+		"a new shot":        {happens: func(hero *speaker) { hero.begin(Request{Act: Shoot, HasDirection: true}) }, refusal: items.Interrupted},
+		"a spell in between": {happens: func(hero *speaker) {
+			hero.begin(Request{Act: Cast, Spell: hero.spell("magic dart"), HasDirection: true})
+		}, refusal: items.Interrupted},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			game := newRange(t, spawnAt(beside(6, 0), prey(t)))
+			state := caster("secret_magic_dart")
+			state.Items = archer(worn("bow", "ranged", 1), worn("arrow", "ammunition", quiver), worn("star", "", 5)).Items
+			hero := shooter(t, game, 1, arena, state)
+			hero.tick()
+			foe := hero.foe2()
+			number := hero.begin(Request{Act: Shoot, Thing: foe})
+			begun := game.tick
+			if hero.drawings()[hero.me_] != drawTicks {
+				t.Fatal("no drawing")
+			}
+			hero.tick()
+			if name == "no more target" {
+				hero.must(Request{Act: Aim, Thing: foe})
+			}
+			test.happens(hero)
+			shots, arrows, isAnswered := 0, 0, test.isAway
+			hear := func() {
+				if refusal, isThere := hero.laterAnswer(number); isThere {
+					if isAnswered || refusal != test.refusal {
+						t.Fatal("answered with", refusal)
+					}
+					isAnswered = true
+					if refusal == items.Interrupted && game.tick >= begun+drawTicks {
+						t.Error("the answer comes only when the arrow would fly")
+					}
+				}
+				for _, shot := range hero.shots() {
+					if shots++; shot.Animation == "arrow" {
+						if arrows++; game.tick != begun+drawTicks {
+							t.Error("it flies after", game.tick-begun)
+						}
+					}
+				}
+			}
+			hear()
+			for range 60 {
+				if test.isAway {
+					game.Tick()
+					continue
+				}
+				hero.tick()
+				if hear(); len(hero.drawings()) > 0 {
+					t.Error("it is drawn again")
+				}
+			}
+			if name == "walking" && hero.me().at.X >= int64(arena.x*unit) {
+				t.Error("nobody has walked")
+			}
+			isShot := 0
+			if test.refusal == items.None && !test.isAway || name == "a new shot" {
+				isShot = 1
+			}
+			if left := int64(0); !isAnswered || arrows != isShot {
+				t.Error("answered:", isAnswered, "arrows:", arrows)
+			} else {
+				for index := range hero.me().carried.Stacks {
+					if stack := &hero.me().carried.Stacks[index]; stack.Definition() == "arrow" {
+						left += stack.Count
+					}
+				}
+				if left != quiver-int64(isShot) || lyingAt(game, "arrow") != int64(isShot) || lyingAt(game, "star") != 0 {
+					t.Error(left, "arrows left,", lyingAt(game, "arrow"), "on the ground")
+				}
+			}
+			if name == "a spell in between" && shots != 1 {
+				t.Error("no spell")
+			}
+		})
+	}
+}
+
+// Only a bow is drawn. Everything else flies in the tick in which it is asked for.
+func TestWhatIsNotDrawn(t *testing.T) {
+	t.Parallel()
+	bolts := saved.Fields{"weapon.ammunition_type": "bolts"}
+	for name, list := range map[string][]saved.Item{
+		"a crossbow": {{Definition: "bow", Count: 1, Slot: "ranged", Fields: bolts}, worn("bolt", "ammunition", 5)},
+		"a star":     {worn("star", "ranged", 5)},
+		"a wand":     {worn("dart_wand", "ranged", 1)},
+	} {
+		game := newRange(t, spawnAt(beside(30, 0), prey(t)))
+		hero := shooter(t, game, 1, arena, archer(list...))
+		if refusal := hero.ask(Request{Act: Shoot, HasDirection: true}); refusal != items.None || len(hero.shots()) != 1 || len(hero.drawings()) != 0 {
+			t.Error(name, refusal, len(hero.shots()), hero.drawings())
+		}
+		for range 100 {
+			if hero.tick(); len(hero.drawings()) != 0 {
+				t.Error(name, "is drawn")
+			}
+		}
+	}
+}
+
+// Whoever draws a bow does nothing else.
+func TestNothingElseWhileDrawing(t *testing.T) {
+	t.Parallel()
+	game := newRange(t, spawnAt(beside(1, 0), prey(t)))
+	hero := shooter(t, game, 1, arena, archer(worn("bow", "ranged", 1), worn("arrow", "ammunition", 20), worn("dart_scroll", "", 2)))
+	hero.tick()
+	foe := hero.foe2()
+	hero.begin(Request{Act: Shoot, Thing: foe})
+	if refusal := hero.ask(Request{Act: Aim, Thing: foe, Attack: true}); refusal != items.None {
+		t.Fatal(refusal)
+	}
+	if refusal := hero.ask(Request{Act: UseItem, Item: one(hero.carried, "scroll").ID}); refusal != items.NotPossible {
+		t.Fatal("a scroll:", refusal)
+	}
+	for hero.me().isDrawing() {
+		for _, happened := range hero.fights {
+			for _, act := range happened.Acts {
+				if act.Thing == hero.me_ {
+					t.Fatalf("%+v", act)
+				}
+			}
+		}
+		hero.tick()
+	}
+	if len(hero.shots()) != 1 {
+		t.Fatal("no arrow")
+	}
+	hero.until("it strikes", 40, func() bool {
+		return slices.ContainsFunc(hero.fights, func(happened Fight) bool {
+			return slices.Contains(happened.Acts, Acted{Thing: hero.me_, Kind: strikes})
+		})
+	})
+}
+
 func TestASpellHitsARat(t *testing.T) {
 	t.Parallel()
 	game := newRange(t, spawnAt(beside(8, 0), prey(t)))
@@ -477,7 +822,7 @@ func TestASpellHitsARat(t *testing.T) {
 		t.Fatal(refusal)
 	}
 	if hero.own.Vitals.Mana != 12 || hero.me().fighter.ready-game.tick != 20 || len(hero.shots()) != 1 || hero.shots()[0].Image != "dart.111" ||
-		!slices.Contains(hero.fights[0].Acts, Acted{hero.me_, casts}) {
+		!slices.Contains(hero.fights[0].Acts, Acted{Thing: hero.me_, Kind: casts}) {
 		t.Fatalf("%+v %+v", hero.own.Vitals, hero.fights)
 	}
 	hero.until("it is dead", 400, func() bool {

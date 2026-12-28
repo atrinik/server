@@ -18,6 +18,10 @@ const flightSpeed = 16 * walk.UnitsPerTile / ticksPerSecond
 // It is more than the body, because the way is drawn from middle to middle.
 const bodyWidth = walk.UnitsPerTile / 2
 
+// drawTicks is how long it takes to draw a bow. It is shorter than the shortest
+// time between two actions, so drawing begins only when the last one is told.
+const drawTicks = 2 * ticksPerSecond / 5
+
 // ActKind is what somebody does. The numbers are those of the protocol.
 type ActKind uint8
 
@@ -26,6 +30,7 @@ const (
 	strikes ActKind = iota + 1
 	shoots
 	casts
+	draws
 )
 
 // Shot is something that flies in a straight line, as a player sees it.
@@ -47,6 +52,8 @@ type wanted struct {
 	isNamed      bool
 	hasDirection bool
 	direction    uint8
+	// flies is when the arrow leaves the bow that is being drawn for it, or 0.
+	flies uint32
 }
 
 // effort is what a shot or spell needs and does, at the moment.
@@ -105,6 +112,25 @@ func (one *character) interrupt() {
 	}
 }
 
+// isDrawing says whether a player's character draws a bow.
+func (one *character) isDrawing() bool { return one.hero.waiting != nil && one.hero.waiting.flies != 0 }
+
+// draw begins to draw the bow for the shot that waits, so that the arrow can fly
+// as soon as the last action is over. If it is drawn already, it only turns to
+// where the arrow is to go now.
+func (game *Game) draw(one, to *character) {
+	waiting := one.hero.waiting
+	if waiting.flies == 0 {
+		if one.view.arrives || game.tick+drawTicks < one.fighter.ready {
+			return
+		}
+		waiting.flies = game.tick + drawTicks
+		game.shows(one, draws)
+		one.actTicks = drawTicks
+	}
+	one.looksAlong(one.way(waiting, to))
+}
+
 // wish shoots or casts what a request asks for, or lets it wait for its turn.
 func (game *Game) wish(one *character, request *Request) (isWaiting bool, refusal items.Refusal) {
 	want := wanted{number: request.Number, to: one.hero.target, hasDirection: request.HasDirection, direction: request.Direction}
@@ -128,23 +154,45 @@ func (game *Game) wish(one *character, request *Request) (isWaiting bool, refusa
 		return false, refusal
 	}
 	one.standUp()
-	if game.tick < one.fighter.ready || one.view.arrives { // The page does not know yet where it is.
-		one.interrupt()
+	needsBow := want.spell == nil && one.carried.HasBow()
+	if needsBow && one.isDrawing() {
+		want.flies = one.hero.waiting.flies // The bow is drawn already. Only where it shoots is new.
+	}
+	one.interrupt()
+	if needsBow || game.tick < one.fighter.ready || one.view.arrives { // The page does not know yet where it is.
 		one.hero.waiting = &want
+		if needsBow {
+			game.draw(one, effort.to)
+		}
 		return true, items.None
 	}
 	game.loose(one, &want, &effort)
 	return false, items.None
 }
 
-// takeTurn does what has waited, if the last action is over.
+// takeTurn does what has waited, if the last action is over and the bow is drawn.
 func (game *Game) takeTurn(one *character) {
 	waiting := one.hero.waiting
-	if waiting == nil || game.tick < one.fighter.ready || one.view.arrives {
+	if waiting == nil || one.view.arrives {
+		return
+	}
+	needsBow := waiting.spell == nil && one.carried.HasBow()
+	starts, isPutAway := needsBow && waiting.flies == 0, !needsBow && waiting.flies != 0
+	switch {
+	case isPutAway:
+	case starts && game.tick+drawTicks < one.fighter.ready, !starts && game.tick < max(one.fighter.ready, waiting.flies):
+		return
+	}
+	effort, refusal := game.weighUp(one, waiting)
+	switch {
+	case refusal != items.None:
+	case isPutAway:
+		refusal = items.Interrupted // Something else is ready to shoot now, and nobody has asked for that.
+	case starts:
+		game.draw(one, effort.to)
 		return
 	}
 	one.hero.waiting = nil
-	effort, refusal := game.weighUp(one, waiting)
 	if refusal == items.None {
 		game.loose(one, waiting, &effort)
 	}
@@ -233,12 +281,25 @@ func (game *Game) loose(one *character, want *wanted, effort *effort) {
 		game.help(spell, effort.Level, one, effort.to)
 		return
 	}
-	turn := float64(want.direction) / 256 * 2 * math.Pi
-	x, y := math.Sin(turn), -math.Cos(turn)
-	if effort.to != nil {
-		x, y = one.towards(effort.to.at)
-	}
+	x, y := one.way(want, effort.to)
 	game.shoot(one, &effort.Shooting, x, y)
+}
+
+// way is the direction, of length 1, in which something flies to somebody, or
+// where the request says if that is nobody.
+func (one *character) way(want *wanted, to *character) (x, y float64) {
+	if to != nil {
+		return one.towards(to.at)
+	}
+	turn := float64(want.direction) / 256 * 2 * math.Pi
+	return math.Sin(turn), -math.Cos(turn)
+}
+
+// looksAlong turns whoever stands to where something is to fly.
+func (one *character) looksAlong(x, y float64) {
+	if one.idle >= stoppedTicks {
+		one.turnTo(walk.Position{X: one.at.X + int64(x*walk.UnitsPerTile), Y: one.at.Y + int64(y*walk.UnitsPerTile)})
+	}
 }
 
 // towards is the direction to a place, of length 1. Whoever stands there already
@@ -268,9 +329,7 @@ func (game *Game) shoot(one *character, shooting *items.Shooting, x, y float64) 
 	length := math.Sqrt(float64(squared(flight.from, flight.to)))
 	flight.ticks = max(uint32(math.Ceil(length/flightSpeed)), 1)
 	flight.lands = game.tick + flight.ticks
-	if one.idle >= stoppedTicks {
-		one.turnTo(walk.Position{X: one.at.X + int64(x*walk.UnitsPerTile), Y: one.at.Y + int64(y*walk.UnitsPerTile)})
-	}
+	one.looksAlong(x, y)
 	if flight.target != nil {
 		hero.isFighting(game.tick)
 	}
@@ -407,7 +466,7 @@ func (game *Game) release(one *character, key uint64, held items.HeldSpell) item
 	isHelp := held.Aim == items.AimPlayer
 	var to *character
 	if !isHelp {
-		if !one.seesFights || game.tick < one.fighter.ready {
+		if !one.seesFights || game.tick < one.fighter.ready || one.isDrawing() {
 			return items.NotPossible
 		}
 		var refusal items.Refusal

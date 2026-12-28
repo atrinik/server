@@ -21,6 +21,8 @@ type Fight struct {
 type Acted struct {
 	Thing uint32
 	Kind  ActKind
+	// Ticks is how long it takes until the arrow flies, for whoever draws a bow.
+	Ticks uint32
 }
 
 // Hit is what the player's character did or got. By is 0 if nobody did it whom
@@ -180,7 +182,7 @@ func (game *Game) tellFight(own *character, update *Update) {
 	}
 	if !own.visit.isBehind() {
 		if own.struck == game.tick {
-			happened.Acts = append(happened.Acts, Acted{view.own, own.act})
+			happened.Acts = append(happened.Acts, Acted{view.own, own.act, uint32(own.actTicks)})
 			if own.flight != nil {
 				happened.Shots = append(happened.Shots, own.flight.shot())
 			}
@@ -191,7 +193,7 @@ func (game *Game) tellFight(own *character, update *Update) {
 		}
 		for index := range others {
 			if known := &others[index]; known.character.struck == game.tick && known.seen+1 >= game.tick && len(happened.Acts) < mostHits {
-				happened.Acts = append(happened.Acts, Acted{known.newest.ID, known.character.act})
+				happened.Acts = append(happened.Acts, Acted{known.newest.ID, known.character.act, uint32(known.character.actTicks)})
 				if flight := known.character.flight; flight != nil && len(happened.Shots) < mostShots {
 					if shot, isSeen := game.shotFor(own, flight); isSeen {
 						happened.Shots = append(happened.Shots, shot)

@@ -331,7 +331,7 @@ func TestOrderOfAFight(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	update := &game.Update{Tick: 7, Fight: &game.Fight{Hits: []game.Hit{{By: 1, On: 2, Result: 1, Amount: 3, Damage: "slash"}, {By: 2, On: 1, Result: 1}, {On: 2, Result: 2}}, Acts: []game.Acted{{Thing: 1, Kind: 1}, {Thing: 2, Kind: 1}}},
+	update := &game.Update{Tick: 7, Fight: &game.Fight{Hits: []game.Hit{{By: 1, On: 2, Result: 1, Amount: 3, Damage: "slash"}, {By: 2, On: 1, Result: 1}, {On: 2, Result: 2}}, Acts: []game.Acted{{Thing: 1, Kind: 1}, {Thing: 2, Kind: 1}, {Thing: 3, Kind: 4, Ticks: 8}}},
 		Died: &game.Died{By: "Somebody"}, Sight: &game.Sight{Health: []game.Health{{ID: 2, Percent: 45}}},
 		Inventory: &game.Inventory{}, Own: &game.OwnState{IsStart: true, Vitals: &game.Vitals{Health: 1, MaxHealth: 2}, Progress: &game.Progress{Level: 2, Experience: 2100, From: 2000, Next: 4000},
 			Skills: []game.SkillState{{ID: 1, Name: "unarmed", Progress: game.Progress{Level: 1, Next: 2000}}}, Effects: []game.EffectState{{ID: 1, Kind: game.Weakness, Name: "weakness", Seconds: 300}},
@@ -350,6 +350,9 @@ func TestOrderOfAFight(t *testing.T) {
 	names, all := order()
 	if want := []string{"fight", "died", "sight", "inventory", "own", "targeted", "closed"}; !slices.Equal(names, want) {
 		t.Error(names)
+	}
+	if acts := all[0].GetFight().GetActs(); !proto.Equal(acts[2], &playv1alpha1.Act{Thing: 3, Kind: playv1alpha1.Act_KIND_DRAW, Ticks: 8}) || acts[0].GetTicks() != 0 {
+		t.Error(acts)
 	}
 	if hits := all[0].GetFight().GetHits(); hits[0].GetDamage() == "" || all[1].GetDied().GetBy() != "Somebody" || !proto.Equal(all[2].GetSight().GetHealth()[0], &playv1alpha1.Health{Id: 2, Percent: 45}) ||
 		!all[4].GetOwn().GetEffects()[0].GetIsHarmful() || all[4].GetOwn().GetFacts()[0].GetNumber() != -13_000 {

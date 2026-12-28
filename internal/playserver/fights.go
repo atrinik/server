@@ -46,7 +46,7 @@ func fightMessages(update *game.Update, places *world.World) []*playv1alpha1.Ser
 			message.Hits = append(message.Hits, &playv1alpha1.Hit{By: hit.By, On: hit.On, Result: playv1alpha1.Hit_Result(hit.Result), Amount: hit.Amount, Damage: hit.Damage})
 		}
 		for _, one := range fight.Acts {
-			message.Acts = append(message.Acts, &playv1alpha1.Act{Thing: one.Thing, Kind: playv1alpha1.Act_Kind(one.Kind)})
+			message.Acts = append(message.Acts, &playv1alpha1.Act{Thing: one.Thing, Kind: playv1alpha1.Act_Kind(one.Kind), Ticks: one.Ticks})
 		}
 		for index := range fight.Shots {
 			shot := &fight.Shots[index]

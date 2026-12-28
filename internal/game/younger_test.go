@@ -86,10 +86,10 @@ func TestNobodyHarmsTheYounger(t *testing.T) {
 			return items.None
 		}, true},
 		"an arrow": {4, func(hero *speaker, thing uint32, _ *character) items.Refusal {
-			return hero.ask(Request{Act: Shoot, Thing: thing})
+			return hero.loose(Request{Thing: thing})
 		}, false},
 		"an arrow in a direction": {4, func(hero *speaker, _ uint32, _ *character) items.Refusal {
-			return hero.ask(Request{Act: Shoot, HasDirection: true, Direction: 64})
+			return hero.loose(Request{HasDirection: true, Direction: 64})
 		}, true},
 		"a spell": {4, func(hero *speaker, thing uint32, _ *character) items.Refusal {
 			return hero.ask(Request{Act: Cast, Spell: hero.spell("magic dart"), Thing: thing})
@@ -149,7 +149,7 @@ func TestShotsPassTheYounger(t *testing.T) {
 		game := newPlayground(t, spawnAt(beside(2, 0), person(t, age)), spawnAt(beside(5, 0), enemy))
 		hero := shooter(t, game, 1, arena, archer(worn("bow", "ranged", 1), worn("arrow", "ammunition", 50)))
 		hero.tick()
-		if refusal := hero.ask(Request{Act: Shoot, Thing: hero.foe2()}); refusal != items.None {
+		if refusal := hero.loose(Request{Thing: hero.foe2()}); refusal != items.None {
 			t.Fatal(refusal)
 		}
 		if target := game.flights[0].target; target != game.creature(1) {

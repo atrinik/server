@@ -194,6 +194,16 @@ func (carried *Carried) Shooting() (Shooting, Refusal) {
 	return ammunition.shot(with), None
 }
 
+// drawnWith is the ammunition of whatever has to be drawn before it shoots.
+// Crossbows and slings are not: figures do not show them yet.
+const drawnWith = "arrows"
+
+// HasBow says whether what is ready to shoot is a bow that has to be drawn.
+func (carried *Carried) HasBow() bool {
+	with := carried.worn(Ranged)
+	return with != nil && with.kind == "bow" && with.Kind.fields.text("weapon.ammunition_type") == drawnWith
+}
+
 // castLevel is that of a spell that an item casts.
 func (kind *Kind) castLevel() int64 { return kind.fields.whole(fieldLevel, 1, 1000) }
 
