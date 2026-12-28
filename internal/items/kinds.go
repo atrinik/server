@@ -101,7 +101,8 @@ func NewCatalog(definitions map[string]Definition, lists map[string]*List, mater
 }
 
 // isUnderneath says whether something is worn under all other clothes. That may keep
-// warm and look good, but does nothing in a fight.
+// warm and look good, but does nothing in a fight, whatever a single one has in the
+// world or in what was saved.
 func (kind *Kind) isUnderneath() bool { return kind.slot == Underclothes || kind.slot == Socks }
 
 func (catalog *Catalog) newKind(all Fields) *Kind {
@@ -160,6 +161,9 @@ func (catalog *Catalog) newKind(all Fields) *Kind {
 		}
 	}
 	kind.twoHanded = all.flag("weapon.is_two_handed")
+	if kind.isUnderneath() {
+		kind.strength = 0
+	}
 	switch kind.kind {
 	case "food", "flesh":
 		kind.use = Eat

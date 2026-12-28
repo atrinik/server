@@ -229,6 +229,12 @@ func TestWearing(t *testing.T) {
 	if gear := bearer.Gear(); gear != (fight.Gear{}) || bearer.Warmth() != 2 {
 		t.Fatalf("%+v, %d degrees", gear, bearer.Warmth())
 	}
+	for _, fields := range []character.Fields{{fieldBonus: 3.0}, {fieldArtifact: "of walls"}, {"bonus.strength": 5.0}, {"protection.fire": 20.0}, {"bonus.max_health": 5.0}} {
+		odd := Bring(bearer.Catalog, &character.Items{List: []character.Item{{Definition: "shirt", Count: 1, Slot: "underclothes", Fields: fields}}}, 0, 10)
+		if len(odd.Stacks) != 1 || odd.Stacks[0].Slot != Underclothes || odd.Gear() != (fight.Gear{}) || odd.Load().Limit != bearer.Load().Limit {
+			t.Errorf("%v: %+v, carries %d", fields, odd.Gear(), odd.Load().Limit)
+		}
+	}
 	before := bearer.has()
 	bearer.Carried = Bring(bearer.Catalog, bearer.Saved(), 0, 10)
 	bearer.expect(before)
