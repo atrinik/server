@@ -47,15 +47,20 @@ func testShots(t *testing.T, way string) {
 	harness.fake.mu.Lock()
 	state := harness.fake.states[1]
 	state.Self = &character.Self{At: character.Place{Plane: "overworld", X: 37<<10 + 512, Y: 1645<<10 + 512}}
-	state.Items = &character.Items{List: []character.Item{{Definition: "star", Count: 5, Slot: "ranged"}}}
+	state.Items = &character.Items{List: []character.Item{{Definition: "star", Count: 5, Slot: "ranged"}, {Definition: "bow", Count: 1}, {Definition: "arrow", Count: 5, Slot: "ammunition"}}}
 	state.Spells = &character.Spells{List: []character.Spell{{Name: "secret_magic_dart"}}}
 	harness.fake.states[1] = state
 	harness.fake.mu.Unlock()
 	player.send(enter(2, 1))
-	star := uint32(0)
+	var star, bow uint32
 	own := player.until("the own state", func(message *playv1alpha1.ServerMessage) bool {
 		for _, item := range message.GetInventory().GetItems() {
-			star = item.GetId()
+			switch item.GetName() {
+			case "star":
+				star = item.GetId()
+			case "bow":
+				bow = item.GetId()
+			}
 		}
 		return message.GetOwn().GetIsStart()
 	}).GetOwn()
@@ -95,35 +100,63 @@ func testShots(t *testing.T, way string) {
 		t.Fatal(fight)
 	}
 	player.done(7)
-	// The next two wait, and a spell replaces the first one. Requests go on.
+	// What comes before that is over is refused at once.
+	cast := func(request uint32) {
+		player.send(&playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Cast{Cast: &playv1alpha1.Cast{Request: request, Spell: spell, At: &playv1alpha1.Cast_Direction{Direction: 0}}}})
+	}
 	shoot(8, 0)
-	player.send(&playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Cast{Cast: &playv1alpha1.Cast{Request: 9, Spell: spell, At: &playv1alpha1.Cast_Direction{Direction: 0}}}})
-	player.send(target(10, 0, false))
+	player.turnedDown(8, playv1alpha1.Refused_REASON_INTERRUPTED)
+	cast(9)
+	player.turnedDown(9, playv1alpha1.Refused_REASON_INTERRUPTED)
+	player.send(&playv1alpha1.ClientMessage{Message: &playv1alpha1.ClientMessage_Wear{Wear: &playv1alpha1.Wear{Request: 10, Item: bow}}})
+	player.done(10)
+	// draw presses until the bow is drawn, and returns the number of that request.
+	request := uint32(10)
+	draw := func() uint32 {
+		t.Helper()
+		for {
+			request++
+			shoot(request, 0)
+			answer := player.until("a drawing", func(message *playv1alpha1.ServerMessage) bool {
+				return message.GetRefused() != nil || slices.ContainsFunc(message.GetFight().GetActs(), func(act *playv1alpha1.Act) bool { return act.GetKind() == playv1alpha1.Act_KIND_DRAW })
+			})
+			if refused := answer.GetRefused(); refused == nil {
+				return request
+			} else if refused.GetReason() != playv1alpha1.Refused_REASON_INTERRUPTED {
+				t.Fatal(refused)
+			}
+		}
+	}
+	// While it is drawn requests go on, and a spell takes its place.
+	drawn := draw()
+	player.send(target(drawn+1, 0, false))
+	cast(drawn + 2)
+	request = drawn + 2
 	var order []uint32
-	var kinds []playv1alpha1.Act_Kind
 	for len(order) < 3 {
 		message := player.next()
 		if refused := message.GetRefused(); refused != nil {
-			if refused.GetRequest() != 8 || refused.GetReason() != playv1alpha1.Refused_REASON_INTERRUPTED {
+			if refused.GetRequest() != drawn || refused.GetReason() != playv1alpha1.Refused_REASON_INTERRUPTED {
 				t.Fatal(refused)
 			}
-			order = append(order, 8)
+			order = append(order, drawn)
 		}
 		if done := message.GetDone(); done != nil {
 			order = append(order, done.GetRequest())
 		}
-		for _, act := range message.GetFight().GetActs() {
-			kinds = append(kinds, act.GetKind())
+		if len(message.GetFight().GetShots()) > 0 && message.GetFight().GetShots()[0].GetImage() == "arrow.111" {
+			t.Fatal("the arrow flies as well")
 		}
 	}
-	if !slices.Equal(order, []uint32{8, 10, 9}) || !slices.Equal(kinds, []playv1alpha1.Act_Kind{playv1alpha1.Act_KIND_CAST}) {
-		t.Fatal(order, kinds)
+	slices.Sort(order)
+	if !slices.Equal(order, []uint32{drawn, drawn + 1, drawn + 2}) {
+		t.Fatal(order)
 	}
-	// Whoever leaves gets the answer to what has waited, and leaves then.
-	shoot(11, 0)
-	player.send(leave(12))
-	player.done(11)
-	player.characters(12)
+	// Whoever leaves gets the answer to the shot, and leaves then.
+	drawn = draw()
+	player.send(leave(drawn + 1))
+	player.done(drawn)
+	player.characters(drawn + 1)
 }
 
 // The longest lists fit into messages that all are right.

@@ -304,7 +304,7 @@ func (connection *connection) writeAnswer(answer *game.Answer) *ending {
 	return nil
 }
 
-// sendLater answers shots and spells that have waited. The game has gone on
+// sendLater answers shots for which a bow was drawn. The game has gone on
 // with other requests meanwhile.
 func (connection *connection) sendLater(answers []game.Answer) *ending {
 	for index := range answers {

@@ -87,7 +87,7 @@ func (harness *harness) fighting() (*browser, []*playv1alpha1.ServerMessage) {
 func (browser *browser) struck() {
 	browser.Helper()
 	browser.until("a blow", func(message *playv1alpha1.ServerMessage) bool {
-		return message.GetTargeted().GetThing() != 0
+		return len(message.GetFight().GetHits()) > 0
 	})
 }
 
