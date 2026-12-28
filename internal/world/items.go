@@ -288,4 +288,4 @@ func (surveyor *surveyor) addItem(at twpiece.Position, object *twpack.Object, ow
 }
 
 // facings says where something faces, with 256 steps for a full turn.
-var facings = map[string]uint8{"northeast": 32, "east": 64, "southeast": 96, "south": 128, "southwest": 160, "west": 192, "northwest": 224}
+var facings = map[string]uint8{"north": 0, "northeast": 32, "east": 64, "southeast": 96, "south": 128, "southwest": 160, "west": 192, "northwest": 224}

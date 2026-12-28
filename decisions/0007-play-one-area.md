@@ -583,6 +583,7 @@ is seen and takes its time.
 - **Nobody who sits is pushed** to make room for others; the others go.
 - **If the connection breaks** the character goes on sitting, with the same gain and risk. It is not saved: whoever enters the world stands.
 - **Others are told** two ticks, when it began and when the character is seated. So nothing has to be sent in between, and whoever comes later sees the same.
+- **People of the world can sit too**, since December 2026, where the world says so. They sit from the start, and gain and risk the same as players.
 - An old page can do and see none of this. For it somebody who sits stands there.
 - The values are in the server's code, not in the world, because they belong to the rules and not to a place.
 
