@@ -196,7 +196,7 @@ func TestSizesInSight(t *testing.T) {
 		t.Fatal(err)
 	}
 	largest := looks.Figure(items.Bring(dressed.Items(), gear, 0, 100))
-	if last := largest.Parts[len(largest.Parts)-1]; len(largest.Parts) != play.MaximumFigureParts || last.Name != part.Name || last.Count != play.MaximumPartColours || last.Glow == items.NoGlow {
+	if last := largest.Parts[len(largest.Parts)-1]; len(largest.Parts) != 20 || 20 > play.MaximumFigureParts || last.Name != part.Name || last.Count != play.MaximumPartColours || last.Glow == items.NoGlow {
 		t.Fatal(len(largest.Parts), last)
 	}
 	count := 200

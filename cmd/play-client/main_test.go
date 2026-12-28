@@ -436,8 +436,8 @@ func TestItemsStayWithTheirOwner(t *testing.T) {
 		}
 		return output.String()
 	}
-	look := try("make 1 Mira\nenter 1\nthings\nitems\nhelp\ntake\nput 1\nclose\nwear 1 nose\nbag 1\n")
-	for _, want := range []string{"nothing is open", `"nose" is not known`, "type help", "takeall THING"} {
+	look := try("make 1 Mira\nenter 1\nthings\nitems\nhelp\ntake\nput 1\nclose\nwear 1 tail\nbag 1\n")
+	for _, want := range []string{"nothing is open", `"tail" is not known`, "type help", "takeall THING"} {
 		if !strings.Contains(look, want) {
 			t.Fatal(want, look)
 		}
@@ -704,6 +704,30 @@ func TestDyeing(t *testing.T) {
 	mira.say("buy " + wash + " 1 " + cape)
 	theo.until("seen", "cloak: cape #7a1f1c", "")
 	mira.until("items", "cape", "dyed")
+}
+
+// Jewellery needs a hole at some places. Others see what is large enough.
+func TestPiercing(t *testing.T) {
+	t.Parallel()
+	mira, theo, leave := twoPlayers(t, "jewels", "")
+	defer leave()
+	mira.until("people", "jeweller", "")
+	mira.say("go 38 1649")
+	mira.say("open " + mira.number("things", "chest"))
+	for _, name := range []string{"hair flower", "ear drops", "nose ring", "copper coins"} {
+		mira.say("get " + mira.number("items", name))
+	}
+	mira.say("wear " + mira.number("items", "hair flower"))
+	theo.until("seen", "hair: flower #7a1f1c", "")
+	mira.until("wear "+mira.number("items", "ear drops"), "NOT_PIERCED", "Done")
+	mira.until("wear "+mira.number("items", "nose ring"), "NOT_PIERCED", "Done")
+	mira.say("talk " + mira.number("people", "jeweller"))
+	mira.say("buy " + mira.number("offers", "service: pierce nose"))
+	mira.say("buy " + mira.number("offers", "service: pierce ears"))
+	mira.until("buy "+mira.number("offers", "service: pierce ears"), "NOT_POSSIBLE", "Done")
+	mira.say("wear " + mira.number("items", "nose ring"))
+	mira.say("wear " + mira.number("items", "ear drops"))
+	theo.until("seen", "ears: ear_drops #b08d3c #8a94a0", "nose")
 }
 
 // A character is made with red hair, somebody else sees it, and it has another

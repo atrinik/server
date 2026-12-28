@@ -116,7 +116,7 @@ func (carried *Carried) Gear() fight.Gear {
 	var gear fight.Gear
 	for index := range carried.Stacks {
 		stack := &carried.Stacks[index]
-		if stack.Slot == NoSlot || stack.Slot == Ranged || stack.Slot == Ammunition || stack.isUnusable || stack.isUnderneath() {
+		if stack.Slot == NoSlot || stack.Slot == Ranged || stack.Slot == Ammunition || stack.isUnusable || stack.isForLooks() {
 			continue
 		}
 		gives := stack.Kind.gives.Load()
