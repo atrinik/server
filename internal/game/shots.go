@@ -18,8 +18,7 @@ const flightSpeed = 16 * walk.UnitsPerTile / ticksPerSecond
 // It is more than the body, because the way is drawn from middle to middle.
 const bodyWidth = walk.UnitsPerTile / 2
 
-// drawTicks is how long it takes to draw a bow. It is shorter than the shortest
-// time between two actions, so drawing begins only when the last one is told.
+// drawTicks is how long it takes to draw a bow.
 const drawTicks = 2 * ticksPerSecond / 5
 
 // ActKind is what somebody does. The numbers are those of the protocol.
@@ -52,7 +51,7 @@ type wanted struct {
 	isNamed      bool
 	hasDirection bool
 	direction    uint8
-	// flies is when the arrow leaves the bow that is being drawn for it, or 0.
+	// flies is when the arrow leaves the bow that is drawn for it, or 0.
 	flies uint32
 }
 
@@ -102,7 +101,7 @@ func (one *character) acts(game *Game, act ActKind, delay uint32) {
 	}
 }
 
-// interrupt refuses the shot or spell that waits.
+// interrupt refuses the shot for which the bow is drawn.
 func (one *character) interrupt() {
 	if waiting := one.hero.waiting; waiting != nil {
 		one.hero.waiting = nil
@@ -113,17 +112,13 @@ func (one *character) interrupt() {
 }
 
 // isDrawing says whether a player's character draws a bow.
-func (one *character) isDrawing() bool { return one.hero.waiting != nil && one.hero.waiting.flies != 0 }
+func (one *character) isDrawing() bool { return one.hero.waiting != nil }
 
-// draw begins to draw the bow for the shot that waits, so that the arrow can fly
-// as soon as the last action is over. If it is drawn already, it only turns to
+// draw begins to draw the bow for a shot. If it is drawn already, it only turns to
 // where the arrow is to go now.
 func (game *Game) draw(one, to *character) {
 	waiting := one.hero.waiting
 	if waiting.flies == 0 {
-		if one.view.arrives || game.tick+drawTicks < one.fighter.ready {
-			return
-		}
 		waiting.flies = game.tick + drawTicks
 		game.shows(one, draws)
 		one.actTicks = drawTicks
@@ -131,7 +126,8 @@ func (game *Game) draw(one, to *character) {
 	one.looksAlong(one.way(waiting, to))
 }
 
-// wish shoots or casts what a request asks for, or lets it wait for its turn.
+// wish shoots or casts what a request asks for, or draws the bow for it. Nothing
+// waits for the last action to be over: what comes too early is refused.
 func (game *Game) wish(one *character, request *Request) (isWaiting bool, refusal items.Refusal) {
 	want := wanted{number: request.Number, to: one.hero.target, hasDirection: request.HasDirection, direction: request.Direction}
 	if request.Act == Cast {
@@ -153,44 +149,41 @@ func (game *Game) wish(one *character, request *Request) (isWaiting bool, refusa
 	if refusal != items.None {
 		return false, refusal
 	}
-	one.standUp()
 	needsBow := want.spell == nil && one.carried.HasBow()
+	acts := game.tick
+	if needsBow {
+		acts += drawTicks // The end of the pause is enough to draw in.
+	}
+	if acts < one.fighter.ready || one.view.arrives { // The page does not know yet where it is.
+		return false, items.Interrupted
+	}
+	one.standUp()
 	if needsBow && one.isDrawing() {
 		want.flies = one.hero.waiting.flies // The bow is drawn already. Only where it shoots is new.
 	}
 	one.interrupt()
-	if needsBow || game.tick < one.fighter.ready || one.view.arrives { // The page does not know yet where it is.
+	if needsBow {
 		one.hero.waiting = &want
-		if needsBow {
-			game.draw(one, effort.to)
-		}
+		game.draw(one, effort.to)
 		return true, items.None
 	}
 	game.loose(one, &want, &effort)
 	return false, items.None
 }
 
-// takeTurn does what has waited, if the last action is over and the bow is drawn.
+// takeTurn lets the arrow fly once the bow is drawn.
 func (game *Game) takeTurn(one *character) {
 	waiting := one.hero.waiting
-	if waiting == nil || one.view.arrives {
+	if waiting == nil {
 		return
 	}
-	needsBow := waiting.spell == nil && one.carried.HasBow()
-	starts, isPutAway := needsBow && waiting.flies == 0, !needsBow && waiting.flies != 0
-	switch {
-	case isPutAway:
-	case starts && game.tick+drawTicks < one.fighter.ready, !starts && game.tick < max(one.fighter.ready, waiting.flies):
+	hasBow := one.carried.HasBow()
+	if hasBow && game.tick < waiting.flies {
 		return
 	}
 	effort, refusal := game.weighUp(one, waiting)
-	switch {
-	case refusal != items.None:
-	case isPutAway:
+	if refusal == items.None && !hasBow {
 		refusal = items.Interrupted // Something else is ready to shoot now, and nobody has asked for that.
-	case starts:
-		game.draw(one, effort.to)
-		return
 	}
 	one.hero.waiting = nil
 	if refusal == items.None {

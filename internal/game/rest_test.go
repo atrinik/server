@@ -327,7 +327,7 @@ func TestCreaturesFindWhoeverSits(t *testing.T) {
 	health := hero.me().fighter.health
 	hero.until("a blow", 60*ticksPerSecond, func() bool { return hero.me().fighter.health < health && !hero.me().isSitting() })
 	hero.isDown()
-	if hero.target.ID == 0 || hero.target.Attacks {
+	if hero.target != (Target{}) {
 		t.Errorf("%+v", hero.target)
 	}
 }
@@ -369,22 +369,11 @@ func TestShotsAndSpellsEndSitting(t *testing.T) {
 	if refusal := hero.ask(Request{Act: Cast, Spell: spell}); refusal != items.None || hero.isDown() {
 		t.Error("casts and sits", refusal)
 	}
-	// One that waits is dropped.
-	hero.me().hero.mana = hero.me().fighter.MaxMana
-	waits := hero.begin(Request{Act: Cast, Spell: spell})
-	if hero.me().hero.waiting == nil {
-		t.Fatal("does not wait")
-	}
-	hero.request++
-	hero.visit.Ask(Request{Number: hero.request, Act: Rest, Down: true})
-	hero.tick()
-	if refusal, isThere := hero.laterAnswer(waits); !isThere || refusal != items.Interrupted || !hero.isDown() {
-		t.Error(refusal, isThere, hero.me().sits)
-	}
-	// And one that waits makes the character stand up as it arrives.
-	hero.me().fighter.ready = hero.game.tick + 20
-	if hero.begin(Request{Act: Cast, Spell: spell}); hero.isDown() {
-		t.Error("waits for its turn and sits")
+	// One that is too early does not. Shots are tested with what ends a drawing.
+	hero.sitDown()
+	hero.me().fighter.ready, hero.me().hero.mana = hero.game.tick+20, hero.me().fighter.MaxMana
+	if refusal := hero.ask(Request{Act: Cast, Spell: spell}); refusal != items.Interrupted || !hero.isDown() {
+		t.Error("too early:", refusal)
 	}
 }
 

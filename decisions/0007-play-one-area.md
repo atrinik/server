@@ -342,9 +342,10 @@ The world's factions decide who is an enemy of whom.
 
 **The player** clicks a creature or takes the next one with a key. While attacking is on,
 the character strikes whenever the target is within 1.5 tiles, nothing is between them, and
-the last action is over. The player walks freely meanwhile. Whoever is attacked without a
-target gets the attacker as target, as in Classic. Bows, thrown weapons and spells need a
-press for each shot. All actions share one timer. A bow is [drawn before each arrow](#drawing-a-bow).
+the last action is over. The player walks freely meanwhile. Being hit starts
+no fight: it changes neither the target nor whether one attacks. Only who has attacking on, but no target, gets the attacker
+as target. Bows, thrown weapons and spells need a press for each shot, and
+[nothing waits](#nothing-waits). All actions share one timer. A bow is [drawn before each arrow](#drawing-a-bow).
 
 **The rules** are new and short. The world has the values, and `WORLD_FIELDS.md` in
 `atrinik/content` says what they mean:
@@ -454,15 +455,19 @@ player. Health and mana come back by themselves.
   The skill does not add to the range.
 - What has been shot breaks by the chance that the world gives, or lies where the way ended and can be picked up. A weapon that
   returns stays with its owner, and only its picture flies, so nothing can happen to it on the way. A crash loses what is in the air, like all that lies on the ground, but nothing is ever there twice.
-- A press that comes too early waits for its turn, and goes before the next strike. A newer one replaces it. Other
-  requests are answered meanwhile. What somebody had in the air does no more harm once they have died. Death, or being taken to another place, ends the waiting.
+- <a id="nothing-waits"></a>**Nothing waits**, decided by the user on 2026-12-28: a press that comes before the last action is over is refused, for thrown weapons, wands, rods, spells
+  and bows. Only with a bow the last 0.4 seconds count already, because it is [drawn](#drawing-a-bow) in them. It costs nothing, and does not make anybody stand up. Before, the newest press waited for its turn and went before the next strike.
+  That includes the pause after a blow, and the next blow comes as soon as it is over. So whoever attacks has to switch that off, and let the pause end, to cast, throw, or use a wand or rod. The user decided that too. Potions and
+  scrolls that help work at any time, and a bow can be drawn at the end of the pause after a blow like after any other.
+  The browser is told how long each action takes, so it can show that. What somebody had in the air does no more harm once they have died.
 
 <a id="drawing-a-bow"></a>*Drawing a bow*, decided by the user on 2026-12-28
 
 - Archers draw the bow before every shot, so that everybody sees the whole movement. It takes 0.4 seconds, which is one value in
   [`shots.go`](../internal/game/shots.go). So the first arrow of a fight, or after a break, flies that much later than before.
-- The pause from one arrow to the next stays the same. If a shot waits, the drawing begins so early that it ends together with the pause.
-- What a shot needs is checked when it is asked for, when the drawing begins, and when the arrow flies. Only then is the arrow used up. It leaves from where the archer is then,
+- The drawing begins with the press. A press in the last 0.4 seconds of the pause counts, and an earlier one is refused. So archers are as fast as without the drawing. That time is the same value as
+  the one for drawing, so they cannot drift apart.
+- What a shot needs is checked when it is asked for, and when the arrow flies. Only then is the arrow used up. It leaves from where the archer is then,
   towards where the target is then. Changing one bow for another meanwhile changes nothing about the time.
 - Whoever stands turns to the target when the drawing begins, and again when the arrow flies.
 - Walking and being hit do not end the drawing. Death, sitting down, being taken to another plane, a spell, and something else in the place of the bow do. If the target is gone
@@ -486,8 +491,8 @@ player. Health and mana come back by themselves.
 
 - Wands and rods are worn at the bow's place and used by shooting. They need no mana. A wand loses a charge each time and does
   nothing without one. The charges of a rod come back before it can be used again, so they are not counted.
-- A scroll or potion that heals or cures works at once on whoever uses it. A scroll whose spell flies goes to the target, and takes its
-  turn like a shot, but is refused instead of waiting.
+- A scroll or potion that heals or cures works at once on whoever uses it. A scroll whose spell flies goes to the target, and is refused
+  before the last action is over.
 - Once identified, a scroll or potion with a spell that does not work here is not shown as usable. Before that, trying says so, and it is kept.
 
 *Quick slots*
@@ -596,7 +601,7 @@ is seen and takes its time.
 | Standing up | Takes no time |
 
 - **The faster recovery begins** with the first whole second on the ground. So sitting down for a moment gives nothing.
-- **It is possible in a fight**, but sitting down ends the attack, and a shot or spell that waits is dropped. Creatures notice whoever sits like anybody else.
+- **It is possible in a fight**, but sitting down ends the attack, and no arrow flies from a bow that is being drawn. Creatures notice whoever sits like anybody else.
 - **It ends** with walking, attacking, shooting, casting, an exit, death, and a blow, shot, spell or trap that does harm. Talking, trading, and sorting and
   using items go on. A blow that misses and poison do not end it, and poison does no more harm than usual.
 - **A step counts only if it was made after the wish to sit down.** The request names the last step before it, because steps and requests can overtake each other. The

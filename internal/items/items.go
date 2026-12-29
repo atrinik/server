@@ -206,7 +206,7 @@ const (
 	PriceChanged
 	NotTaken // Nobody here buys it, or it brings less than a coin.
 	AlreadyKnown
-	Interrupted // by a newer shot or spell, a death or another plane
+	Interrupted // by a newer shot or spell, a death or another plane, or the last action is not over
 	TooLittleMana
 	TooWet        // for a flame
 	WeatherCalled // not long ago, here or by this character
