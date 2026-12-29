@@ -332,7 +332,7 @@ func TestTurningWithTheTarget(t *testing.T) {
 	}
 }
 
-// Nor do they count when a spell takes the place of the drawing.
+// Steps from the drawing do not count when a spell takes its place.
 func TestStepsFromBeforeASpell(t *testing.T) {
 	t.Parallel()
 	state := caster("secret_magic_dart")
