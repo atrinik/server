@@ -5,6 +5,7 @@ import (
 
 	saved "github.com/atrinik/server/internal/character"
 	"github.com/atrinik/server/internal/items"
+	"github.com/seraphinastudios/tilewright-world/go/walk"
 )
 
 // runner is a shooter whose player holds the key to the east all the time.
@@ -263,6 +264,71 @@ func TestStepsFromBeforeTheShot(t *testing.T) {
 	}
 	if runner.me().lastStep != runner.last+4 || runner.me().facing != 128 {
 		t.Error("the last step is", runner.me().lastStep, "and it looks to", runner.me().facing)
+	}
+}
+
+// The same holds for a scroll. It turns whoever uses it, like all that lets
+// something fly, but a spell that helps turns nobody.
+func TestTurningToWhatFlies(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		weapon saved.Item
+		does   func(runner *runner) Request
+		facing uint8
+	}{
+		"a star":  {worn("star", "ranged", 5), func(*runner) Request { return Request{Act: Shoot} }, 128},
+		"a wand":  {worn("dart_wand", "ranged", 1), func(*runner) Request { return Request{Act: Shoot} }, 128},
+		"a spell": {worn("star", "ranged", 5), func(runner *runner) Request { return Request{Act: Cast, Spell: runner.spell("magic dart")} }, 128},
+		"a scroll": {worn("dart_scroll", "", 1), func(runner *runner) Request {
+			return Request{Act: UseItem, Item: one(runner.carried, "scroll").ID}
+		}, 128},
+		"a spell that helps": {worn("star", "ranged", 5), func(runner *runner) Request { return Request{Act: Cast, Spell: runner.spell("mend")} }, 64},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			state := caster("secret_magic_dart", "secret_mend")
+			state.Items = archer(test.weapon).Items
+			runner := newRunner(t, state)
+			rat := runner.game.awake[0].who
+			rat.fighter.Damage, rat.fighter.MaxHealth, rat.fighter.health = 0, 1e9, 1e9
+			runner.ask(Request{Act: Aim, Thing: runner.foe2()})
+			runner.run()
+			runner.me().late = 0
+			east := Direction{X: 127}
+			runner.visit.Steps(runner.last+3, []Direction{east, east, east})
+			before := runner.me().at.X
+			runner.begin(test.does(runner))
+			first := runner.me().at.X - before
+			for range 3 {
+				runner.tick()
+			}
+			if walked := runner.me().at.X - before; first <= 0 || walked != 3*first {
+				t.Error("has walked", walked, "after", first)
+			}
+			// The rat follows, so it is not quite in the south any more.
+			if turn := int8(runner.me().facing - test.facing); turn < -32 || turn > 32 {
+				t.Error("looks to", runner.me().facing)
+			}
+		})
+	}
+}
+
+// An archer turns again to a target that has moved while the bow was drawn.
+func TestTurningWithTheTarget(t *testing.T) {
+	t.Parallel()
+	runner := newRunner(t, archer(worn("bow", "ranged", 1), worn("arrow", "ammunition", 5)))
+	rat, me := runner.game.awake[0].who, runner.me()
+	rat.fighter.Damage, rat.fighter.MaxHealth, rat.fighter.health = 0, 1e9, 1e9
+	runner.begin(Request{Act: Shoot, Thing: runner.foe2()})
+	if me.facing != 128 {
+		t.Fatal("draws to", me.facing)
+	}
+	for me.isDrawing() {
+		rat.at.X, rat.at.Y = me.at.X-walk.UnitsPerTile, me.at.Y
+		runner.tick()
+	}
+	if len(runner.shots()) != 1 || me.facing != 192 {
+		t.Error("shoots over the shoulder:", me.facing)
 	}
 }
 

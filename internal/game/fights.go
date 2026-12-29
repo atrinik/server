@@ -91,7 +91,7 @@ type hero struct {
 	// waiting is the shot for which the bow is drawn.
 	waiting *wanted
 	// stillUntil is the tick in which the character can walk again after a shot
-	// or spell. Steps up to lastFree count all the same.
+	// or spell, if no bow is drawn then. Steps up to lastFree count all the same.
 	stillUntil, lastFree uint32
 	// isAimless: the player has to be told that there is no target, even if it
 	// was so before.
