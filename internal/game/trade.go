@@ -116,7 +116,7 @@ func (game *Game) keepShop(one *character) {
 	case !game.canTalk(one, shop.keeper) || one.view.finds(shop.keeper) != shop.thing:
 		one.shop, one.shopEnded = nil, true
 	default:
-		shop.keeper.creature.listens = game.tick + 1
+		shop.keeper.creature.stay(game.tick + 1)
 	}
 }
 

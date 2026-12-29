@@ -93,9 +93,12 @@ func (game *Game) keepTalk(one *character) {
 	case !game.canTalk(one, talk.beside):
 		one.talk, one.talkEnded = nil, true
 	default:
-		talk.beside.creature.listens = game.tick + 1
+		talk.beside.creature.stay(game.tick + 1)
 	}
 }
+
+// stay keeps a creature that is calm where it is, up to a tick.
+func (creature *creature) stay(until uint32) { creature.listens = max(creature.listens, until) }
 
 // startTalk talks to somebody.
 func (game *Game) startTalk(one *character, thing uint32) items.Refusal {
@@ -208,6 +211,7 @@ func (game *Game) say(one *character, next talk, topic string, isAnswer bool) it
 			level = speaker.fighter.level
 		}
 		game.shows(speaker, casts)
+		speaker.creature.stay(game.tick + castTicks - 1)
 		game.help(reply.Cast, level, speaker, one)
 	}
 	if next.beside != nil && game.canTalk(one, speaker) {
