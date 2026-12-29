@@ -88,7 +88,7 @@ type hero struct {
 
 	target  *character
 	attacks bool
-	// waiting is a shot or spell that waits until the last action is over.
+	// waiting is the shot for which the bow is drawn.
 	waiting *wanted
 	// stillUntil is the tick in which the character can walk again after a shot
 	// or spell. Steps up to lastFree count all the same.
@@ -316,7 +316,8 @@ func (game *Game) strike(one, target *character, blow fight.Blow, skill string) 
 		if target.seesFights {
 			target.hero.isFighting(game.tick)
 		}
-		if target.hero.target == nil && target.view.finds(one) != 0 {
+		// Being hit starts no fight. Only who wants to strike anyway gets a target.
+		if target.hero.attacks && target.hero.target == nil && target.view.finds(one) != 0 {
 			target.hero.target = one
 		}
 	}

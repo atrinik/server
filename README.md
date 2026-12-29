@@ -303,6 +303,7 @@ design](decisions/0007-play-one-area.md#fighting) says why they are so.
 
 - **Whoever attacks** strikes whenever the target is within 1.5 tiles, nothing is between them, and the last
   action is over. Only creatures whom the world makes enemies of players can be attacked.
+- **Being hit** starts no fight. Only who has attacking on, but no target, gets whoever strikes them as target.
 - **Only pages that can show a fight** are in one. For others creatures run after the player and do nothing.
 - **Experience** goes to the skill of the weapon and to the character. Where several fought, each gets the part that
   they did.
@@ -318,8 +319,8 @@ design](decisions/0007-play-one-area.md#fighting) says why they are so.
 - **Health and mana** come back within 2 minutes, and within 40 seconds for whoever sits.
 - **Sitting down** takes 1.5 seconds and is possible at any time. A blow at somebody who sits, or is sitting down, does half as much harm again and
   makes them stand up. So do walking, attacking, shooting and casting. [`internal/game/rest.go`](internal/game/rest.go) has the rules.
-- **Bows, thrown weapons, wands and rods** need a request for each shot. It hits the first enemy on its way, and walls stop it. A request that comes early
-  waits for its turn, and a newer one replaces it. A bow is drawn for 0.4 seconds before each arrow, but the pause between arrows does not grow by it. Whoever shoots or casts stands still while the bow is drawn, for 0.3 seconds from a shot on, and for 0.6 seconds from a spell on. What was shot lies on the ground afterwards, if it is not broken.
+- **Bows, thrown weapons, wands and rods** need a request for each shot. It hits the first enemy on its way, and walls stop it. Before
+  the last action is over it is refused, as spells are. A bow is drawn for 0.4 seconds before each arrow, and the last 0.4 seconds of the pause can be used for that. The next blow comes as soon as the last is over, so whoever attacks has to stop that before they can cast or throw. Whoever shoots or casts stands still while the bow is drawn, for 0.3 seconds from a shot on, and for 0.6 seconds from a spell on. What was shot lies on the ground afterwards, if it is not broken.
 - **Spells** cost mana. Those work that fly in a line and hurt the first enemy, and those that heal or cure poison: in the
   world today magic bullet, cause light wounds, minor and greater healing, and cure poison. All others are refused.
 - **Quick slots** are kept with the character, also when what was in one is used up.

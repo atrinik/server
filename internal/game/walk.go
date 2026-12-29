@@ -129,7 +129,7 @@ type character struct {
 	pilesFrom  Tile
 	pilesRooms int
 	answer     *Answer
-	// later are answers to shots and spells that have waited.
+	// later are answers to shots for which a bow was drawn.
 	later []Answer
 	talk  *talk
 	// speech, lines and talkEnded are what the player is to be told of talks.

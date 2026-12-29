@@ -51,7 +51,7 @@ type Update struct {
 	Speech     *Speech
 	// TalkEnded: the talk that was open is over.
 	TalkEnded bool
-	// Later are answers to shots and spells that have waited. They come before
+	// Later are answers to shots for which a bow was drawn. They come before
 	// Answer.
 	Later  []Answer
 	Answer *Answer

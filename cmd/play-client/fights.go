@@ -33,6 +33,7 @@ var errTooCold = errors.New("you are too cold to recover outside; go indoors or 
 // it.
 type arms struct {
 	vitals   *playv1alpha1.Vitals
+	recovers time.Time // when the last action is over
 	cold     *playv1alpha1.Cold
 	progress *playv1alpha1.Progress
 	skills   map[uint32]*playv1alpha1.Skill
@@ -120,6 +121,9 @@ func (client *client) hearFights(message *playv1alpha1.ServerMessage) {
 			foes := client.foes
 			client.forgetFights()
 			client.foes = foes
+		}
+		if busy := own.GetBusyTicks(); busy > 0 {
+			client.recovers = time.Now().Add(time.Duration(busy) * time.Second / 20)
 		}
 		client.vitals, client.cold = cmp.Or(own.GetVitals(), client.vitals), cmp.Or(own.GetCold(), client.cold)
 		if progress := own.GetProgress(); progress != nil {
@@ -220,6 +224,13 @@ func (client *client) shootOrCast(words []string) error {
 	if len(numbers) > 1 || len(numbers) == 0 && word != "" || words[0] == "slot" && len(numbers) == 1 && word != "item" && word != "spell" ||
 		words[0] != "slot" && (word == "item" || word == "spell") {
 		return errItemUsage
+	}
+	if words[0] != "slot" {
+		// The server refuses what comes before the last action is over.
+		client.mu.Lock()
+		recovers := client.recovers
+		client.mu.Unlock()
+		time.Sleep(time.Until(recovers))
 	}
 	err := client.ask(func() bool { return client.done == client.request }, func(request uint32) *playv1alpha1.ClientMessage {
 		switch words[0] {

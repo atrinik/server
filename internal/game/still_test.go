@@ -173,7 +173,7 @@ func TestTalkingToWhoeverCasts(t *testing.T) {
 	}
 }
 
-// While the arrow waits for the end of the pause, the archer runs, and stops only to draw.
+// In the pause between two arrows the archer runs, also after a press that is too early, and stops only to draw.
 func TestRunningBetweenArrows(t *testing.T) {
 	t.Parallel()
 	runner := newRunner(t, archer(worn("bow", "ranged", 1), worn("arrow", "ammunition", 5)))
@@ -184,12 +184,15 @@ func TestRunningBetweenArrows(t *testing.T) {
 		t.Fatal("runs and looks to", runner.me().facing)
 	}
 	ready := runner.me().fighter.ready
-	runner.begin(ahead)
-	for runner.game.tick < ready-drawTicks {
+	if refusal := runner.ask(ahead); refusal != items.Interrupted {
+		t.Fatal("too early:", refusal)
+	}
+	for runner.game.tick < ready-drawTicks-1 {
 		if !runner.run() {
 			t.Fatal("stands", ready-runner.game.tick, "ticks before the end of the pause")
 		}
 	}
+	runner.begin(ahead)
 	if !runner.me().isDrawing() || runner.me().facing != 128 {
 		t.Fatal("does not draw, or looks to", runner.me().facing)
 	}
@@ -260,6 +263,29 @@ func TestStepsFromBeforeTheShot(t *testing.T) {
 	}
 	if runner.me().lastStep != runner.last+4 || runner.me().facing != 128 {
 		t.Error("the last step is", runner.me().lastStep, "and it looks to", runner.me().facing)
+	}
+}
+
+// Nor do they count when a spell takes the place of the drawing.
+func TestStepsFromBeforeASpell(t *testing.T) {
+	t.Parallel()
+	state := caster("secret_magic_dart")
+	state.Items = archer(worn("bow", "ranged", 1), worn("arrow", "ammunition", 5)).Items
+	runner := newRunner(t, state)
+	runner.begin(Request{Act: Shoot, HasDirection: true, Direction: 128})
+	before := runner.me().at.X
+	runner.me().late = -1 // So they are still there when the spell comes.
+	east := Direction{X: 127}
+	runner.visit.Steps(4, []Direction{east, east, east, east})
+	runner.begin(Request{Act: Cast, Spell: runner.spell("magic dart"), HasDirection: true})
+	if runner.me().isDrawing() || runner.me().lastStep == 4 {
+		t.Fatal("still draws, or the last step is", runner.me().lastStep)
+	}
+	for range castTicks - 1 {
+		runner.tick()
+	}
+	if runner.me().lastStep != 4 || runner.me().at.X != before {
+		t.Error("has walked", runner.me().at.X-before, "by step", runner.me().lastStep)
 	}
 }
 

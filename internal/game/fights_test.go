@@ -385,6 +385,40 @@ func TestAPlayerBeatsARat(t *testing.T) {
 	}
 }
 
+// Only who has said that they attack gets whoever strikes them as target. Being hit
+// changes nothing for anybody else.
+func TestBeingHitStartsNoFight(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		attacks, hasTarget, isSelf bool
+	}{
+		"at peace": {}, "ready": {attacks: true, isSelf: true},
+		"looks at another": {hasTarget: true}, "attacks another": {attacks: true, hasTarget: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			game := newArena(t, spawnAt(beside(1, 0), kindOf(t, "big rat")))
+			hero := fightWith(t, game, 1, arena, nil)
+			friend := fightWith(t, game, 2, beside(-3, 0), nil)
+			hero.until("a rat", 5, func() bool { return game.awake != nil && game.awake[0].who != nil })
+			rat, me := game.awake[0].who, hero.me()
+			me.hero.attacks = test.attacks
+			var before *character
+			if test.hasTarget {
+				before = friend.me()
+			}
+			me.hero.target = before
+			game.strike(rat, me, fight.Blow{IsHit: true, Harm: 10}, "")
+			if test.isSelf {
+				before = rat
+			}
+			if me.hero.target != before || me.hero.attacks != test.attacks {
+				t.Error("the target is another now, or", me.hero.attacks)
+			}
+		})
+	}
+}
+
 func TestARatBeatsAPlayer(t *testing.T) {
 	t.Parallel()
 	game := newArena(t, spawnAt(beside(2, 0), kindOf(t, "big rat")))
@@ -395,9 +429,9 @@ func TestARatBeatsAPlayer(t *testing.T) {
 		}
 	}
 	hero := fightWith(t, game, 1, arena, nil)
-	hero.until("is struck", 200, func() bool { return hero.target.ID != 0 })
-	if hero.target.Attacks {
-		t.Error("strikes back without being asked")
+	hero.until("is struck", 200, func() bool { return hero.me().hero.hasFought })
+	if hero.tick(); hero.target != (Target{}) || hero.me().hero.attacks {
+		t.Errorf("has a target without being asked: %+v", hero.target)
 	}
 	rat := game.creature(0)
 	hero.until("dies", 180*ticksPerSecond, func() bool { return len(hero.died) > 0 })
@@ -893,7 +927,7 @@ func TestLeavingAFight(t *testing.T) {
 	if got := wait(1); got != "0s" {
 		t.Error("before the fight:", got)
 	}
-	hero.until("is struck", 200, func() bool { return hero.target.ID != 0 })
+	hero.until("is struck", 200, func() bool { return hero.me().hero.hasFought })
 	if got := wait(1); got != "30s" {
 		t.Error("in the fight:", got)
 	}
@@ -1204,7 +1238,7 @@ func TestChangingThePageInAFight(t *testing.T) {
 	t.Parallel()
 	game := newArena(t, spawnAt(beside(1, 0), kindOf(t, "big rat")))
 	hero := fightWith(t, game, 1, arena, nil)
-	hero.until("is struck", 200, func() bool { return hero.target.ID != 0 })
+	hero.until("is struck", 200, func() bool { return hero.me().hero.hasFought })
 	fought := hero.me().hero.fought
 	page := &carrier{T: t, game: game, id: 1}
 	page.visit = game.Enter(Entry{ID: 1, Seat: 2, Strength: 4, SeesItems: true, KnowsSpeed: true})
